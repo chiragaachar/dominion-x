@@ -124,6 +124,9 @@ async def maintain():
         i += 1
         try:
             await asyncio.to_thread(feed.conditions, s)
+        except Exception:
+            pass
+        try:
             if refreshed.get(s) != int(time.time() / 86400):
                 await asyncio.to_thread(feed.history, s, "1d")
                 refreshed[s] = int(time.time() / 86400)
@@ -192,6 +195,8 @@ async def metrics(user=Depends(member)):
         backend="Online",
         connections=len(clients),
         upstream=feed.state,
+        historyCount=len(feed.historical),
+        liveCount=len(feed.received),
         symbols=feed.mapping,
         reconnects=feed.reconnects,
         gaps=feed.gaps,
