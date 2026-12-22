@@ -16,3 +16,4 @@ __pycache__/
 .pytest_cache/
 test-results/
 playwright-report/
+.ruff_cache/
