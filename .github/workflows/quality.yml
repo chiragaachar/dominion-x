@@ -1,0 +1,44 @@
+name: Verify Dominion X
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_SUPABASE_URL: https://test-dx.supabase.co
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_isolated_test
+      NEXT_PUBLIC_API_URL: https://test-dx.example
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci --prefix frontend
+      - run: npm audit --prefix frontend --audit-level=high
+      - run: npm run lint --prefix frontend
+      - run: npm run typecheck --prefix frontend
+      - run: npm test --prefix frontend
+      - run: npm run build --prefix frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: npm run e2e --prefix frontend
+      - run: npm install --no-save --prefix supabase @electric-sql/pglite@0.6.4
+      - run: node supabase/tests/security.mjs
+      - run: python -m pip install -r requirements.txt pytest ruff pip-audit
+        working-directory: backend
+      - run: ruff check --select E9,F,I backend
+      - run: python -m pytest -q
+        working-directory: backend
+      - run: python -m pip_audit -r backend/requirements.txt
