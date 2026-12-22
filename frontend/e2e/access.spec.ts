@@ -1,0 +1,142 @@
+import { test, expect, Page } from "@playwright/test";
+const profile = {
+  id: "00000000-0000-4000-8000-000000000003",
+  role: "member",
+  email: "test@example.invalid",
+  status: "approved",
+  can_alert: true,
+  can_share: true,
+};
+const time = (Date.now() / 1000) | 0;
+async function fixture(page: Page, status = "approved") {
+  let body: Record<string, unknown> | undefined,
+    rev = 0;
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.stack || e.message));
+  await page.route("https://test-dx.supabase.co/**", async (route) => {
+    const r = route.request(),
+      path = new URL(r.url()).pathname;
+    let result: unknown = [];
+    if (path === "/auth/v1/token")
+      result = {
+        access_token: "isolated-test",
+        refresh_token: "test",
+        expires_in: 3600,
+        token_type: "bearer",
+        user: {
+          id: profile.id,
+          email: profile.email,
+          app_metadata: {},
+          user_metadata: {},
+          aud: "authenticated",
+          created_at: new Date().toISOString(),
+        },
+      };
+    if (path.endsWith("/profiles")) result = [{ ...profile, status }];
+    if (path.endsWith("/workspaces")) {
+      if (["POST", "PATCH"].includes(r.method())) {
+        body = r.postDataJSON().body;
+        rev++;
+      }
+      result = body ? [{ revision: rev, body }] : [];
+    }
+    await route.fulfill({ json: result });
+  });
+  await page.routeWebSocket("wss://test-dx.example/**", (ws) => {
+    ws.onMessage(() =>
+      ws.send(
+        JSON.stringify({
+          states: { XAUUSD: "Market closed" },
+          quotes: [],
+          previous: {},
+        }),
+      ),
+    );
+  });
+  await page.route("https://test-dx.example/**", async (route) => {
+    const until = new URL(route.request().url()).searchParams.get("before");
+    const bars = until
+      ? []
+      : Array.from({ length: 320 }, (_, i) => {
+          const open = 110 + Math.sin(i / 6) * 2 + i / 30,
+            close = open + Math.cos(i / 3) * 0.6;
+          return {
+            time: (Math.floor(time / 900) - 320 + i) * 900,
+            open,
+            high: Math.max(open, close) + 0.3,
+            low: Math.min(open, close) - 0.3,
+            close,
+          };
+        });
+    await route.fulfill({ json: { bars, digits: 2 } });
+  });
+  await page.goto("/");
+  await page.getByPlaceholder("you@example.com").fill(profile.email);
+  await page.getByPlaceholder("Enter your password").fill("isolated-test");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  return { errors, body: () => body };
+}
+test("access, verification form and phone", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("Welcome back")).toBeVisible();
+  if (process.env.DX_SHOTS) await page.screenshot({ path: "../../access.png" });
+  await page.getByText("Request access").click();
+  await expect(page.getByPlaceholder("At least 10 characters")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(() => document.body.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await page.getByText("Back to sign in").click();
+  await page.getByText("Forgot password?").click();
+  await expect(page.getByText("Send reset link")).toBeVisible();
+});
+test("pending account cannot load terminal", async ({ page }) => {
+  const t = await fixture(page, "pending");
+  await expect(page.getByText("Approval pending")).toBeVisible();
+  await expect(page.locator(".charts")).toHaveCount(0);
+  expect(t.errors).toEqual([]);
+});
+test("chart tools, workspace sync, indicators, replay and mobile", async ({
+  page,
+}) => {
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await expect(page.getByTitle("Administration")).toHaveCount(0);
+  await page.getByTitle("Trend line", { exact: true }).click();
+  const box = await page.locator(".ink").boundingBox();
+  expect(box?.width).toBeGreaterThan(200);
+  await page.mouse.move(box!.x + 70, box!.y + 80);
+  await page.mouse.down();
+  await page.mouse.move(box!.x + 220, box!.y + 150, { steps: 5 });
+  await page.mouse.up();
+  await expect
+    .poll(() => JSON.stringify(t.body() || {}))
+    .toContain("Trend line");
+  await page.getByTitle("Indicators", { exact: true }).click();
+  await page.getByText("RSI", { exact: true }).click();
+  await expect(page.locator(".plotNote")).toContainText("RSI");
+  await page.getByTitle("Close", { exact: true }).click();
+  await page.locator('select[title="Chart type"]').selectOption("Line");
+  await page.locator('select[title="Chart type"]').selectOption("Heikin Ashi");
+  await page.getByTitle("Layout").click();
+  await page.getByText("2 charts", { exact: true }).click();
+  await expect(page.locator(".chart")).toHaveCount(2);
+  await page.getByTitle("Layout").click();
+  await page.getByText("1 chart", { exact: true }).click();
+  await page.getByTitle("Replay").click();
+  await page.getByText("Pick a candle").click();
+  await page.locator(".surface").click({ position: { x: 320, y: 140 } });
+  await expect(page.getByTitle("Step", { exact: true })).toBeVisible();
+  await page.getByTitle("Step", { exact: true }).click();
+  await expect(page.locator("progress")).toHaveAttribute("value", "2");
+  await page.getByText("Exit", { exact: true }).click();
+  await expect(page.locator(".ohlc")).toBeVisible();
+  if (process.env.DX_SHOTS)
+    await page.screenshot({ path: "../../workspace.png" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTitle("Indicators", { exact: true })).toBeVisible();
+  await page.getByTitle("Watchlist", { exact: true }).click();
+  await page.getByTitle("Watchlist", { exact: true }).click();
+  if (process.env.DX_SHOTS) await page.screenshot({ path: "../../mobile.png" });
+  expect(t.errors).toEqual([]);
+});

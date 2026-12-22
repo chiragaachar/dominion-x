@@ -1,0 +1,369 @@
+export const groups = {
+  Metals: ["XAUUSD", "XAGUSD"],
+  Cryptocurrencies: ["BTCUSD", "ETHUSD"],
+  "Forex majors": [
+    "EURUSD",
+    "GBPUSD",
+    "USDJPY",
+    "USDCHF",
+    "USDCAD",
+    "AUDUSD",
+    "NZDUSD",
+  ],
+};
+export const symbols = Object.values(groups).flat();
+export const names = [
+  "Gold / US Dollar",
+  "Silver / US Dollar",
+  "Bitcoin / US Dollar",
+  "Ether / US Dollar",
+  "Euro / US Dollar",
+  "Pound / US Dollar",
+  "US Dollar / Yen",
+  "US Dollar / Swiss Franc",
+  "US Dollar / Canadian Dollar",
+  "Australian Dollar / US Dollar",
+  "New Zealand Dollar / US Dollar",
+];
+export const frames =
+  "1s 5s 10s 15s 30s 45s 1m 2m 3m 5m 10m 15m 20m 30m 45m 1h 2h 3h 4h 6h 8h 12h 1d 1w 1M".split(
+    " ",
+  );
+export type Bar = {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume?: number;
+};
+export type Quote = {
+  symbol: string;
+  price: number;
+  stamp: number;
+  digits: number;
+  bar?: Bar;
+};
+export type Series = { name: string; values: number[]; hist?: boolean };
+export const studies = [
+  "SMA",
+  "EMA",
+  "WMA",
+  "HMA",
+  "DEMA",
+  "TEMA",
+  "SMMA",
+  "RSI",
+  "MACD",
+  "Stochastic",
+  "Stochastic RSI",
+  "Momentum",
+  "ROC",
+  "CCI",
+  "Williams %R",
+  "Bollinger Bands",
+  "ATR",
+  "Keltner Channels",
+  "Donchian Channels",
+  "Standard Deviation",
+  "ADX",
+  "DMI",
+  "Supertrend",
+  "Ichimoku Cloud",
+  "Parabolic SAR",
+  "Aroon",
+  "Volume",
+  "Volume MA",
+  "VWAP",
+  "OBV",
+  "MFI",
+];
+export const overlays = [
+  ...studies.slice(0, 7),
+  "Bollinger Bands",
+  "Keltner Channels",
+  "Donchian Channels",
+  "Supertrend",
+  "Ichimoku Cloud",
+  "Parabolic SAR",
+  "VWAP",
+];
+export type Study = {
+  id: string;
+  name: string;
+  n: number;
+  slow: number;
+  smooth: number;
+  factor: number;
+  color: string;
+  frame: string;
+  show: boolean;
+};
+export const tools = [
+  "Trend line",
+  "Horizontal line",
+  "Horizontal ray",
+  "Vertical line",
+  "Parallel channel",
+  "Rectangle",
+  "Ellipse",
+  "Fib retracement",
+  "Fib extension",
+  "Fib time zones",
+  "Long position",
+  "Short position",
+  "Price range",
+  "Date range",
+  "Brush",
+  "Freehand",
+  "Arrow",
+  "Text",
+];
+export type Style = {
+  color: string;
+  width: number;
+  opacity: number;
+  dash: string;
+  label: string;
+  size: number;
+  levels: string;
+};
+export type Point = { t: number; p: number };
+export type Shape = Style & {
+  id: string;
+  tool: string;
+  points: Point[];
+  locked: boolean;
+};
+export type Cell = {
+  symbol: string;
+  frame: string;
+  type: string;
+  studies: Study[];
+};
+export type Layout = { cells: Cell[]; count: number };
+export type Template = {
+  kind: "layout" | "indicators" | "drawing";
+  title: string;
+  body: Layout | Study[] | Style;
+};
+export const style: Style = {
+  color: "#82e8cf",
+  width: 2,
+  opacity: 90,
+  dash: "Solid",
+  label: "",
+  size: 13,
+  levels: "0,0.236,0.382,0.5,0.618,0.786,1,1.618",
+};
+export const defaults = {
+  cells: symbols
+    .slice(0, 8)
+    .map((symbol) => ({
+      symbol,
+      frame: "15m",
+      type: "Candles",
+      studies: [] as Study[],
+    })),
+  count: 1,
+  stars: ["XAUUSD", "BTCUSD", "EURUSD"],
+  favFrames: ["1m", "5m", "15m", "1h", "4h", "1d"],
+  favStudies: [] as string[],
+  theme: "Dark",
+  zone: "Asia/Kolkata",
+  grid: true,
+  separators: false,
+  mode: "Linear",
+  up: "#39c9a0",
+  down: "#f2777e",
+  wick: "#94a6b5",
+  border: "#778595",
+  customWick: false,
+  customBorder: false,
+  bg: "#0d1219",
+  gridColor: "#1a222c",
+  syncTime: true,
+  syncFrame: false,
+  syncSymbol: false,
+  syncCross: true,
+  draw: {} as Record<string, Shape[]>,
+  templates: [] as Template[],
+  style,
+  displayName: "",
+};
+export type Pref = typeof defaults;
+export function period(f: string) {
+  return (
+    Number(f.slice(0, -1)) *
+    (
+      { s: 1, m: 60, h: 3600, d: 86400, w: 604800, M: 2592000 } as Record<
+        string,
+        number
+      >
+    )[f.slice(-1)]
+  );
+}
+export function bucket(t: number, f: string) {
+  const n = +f.slice(0, -1),
+    unit = f.slice(-1);
+  if (unit === "M") {
+    const d = new Date(t * 1000),
+      i = d.getUTCFullYear() * 12 + d.getUTCMonth();
+    return (
+      Date.UTC(0 + Math.floor((i - (i % n)) / 12), (i - (i % n)) % 12, 1) / 1000
+    );
+  }
+  const offset = unit === "w" ? 345600 : 0;
+  return Math.floor((t - offset) / period(f)) * period(f) + offset;
+}
+export function closeAt(t: number, f: string) {
+  if (f.endsWith("M")) {
+    const d = new Date(t * 1000);
+    d.setUTCMonth(d.getUTCMonth() + parseInt(f));
+    return +d / 1000;
+  }
+  return t + period(f);
+}
+export function applyTick(a: Bar[], q: Quote, f: string) {
+  const time = bucket(q.stamp / 1000, f),
+    b = a.at(-1),
+    v = q.price,
+    source = q.bar;
+  if (b && b.time > time) return a;
+  const high = Math.max(v, source?.high ?? v),
+    low = Math.min(v, source?.low ?? v);
+  if (b && b.time === time)
+    return [
+      ...a.slice(0, -1),
+      {
+        ...b,
+        close: v,
+        high: Math.max(b.high, high),
+        low: Math.min(b.low, low),
+      },
+    ];
+  return [...a, { time, open: source?.open ?? v, high, low, close: v }];
+}
+export function ha(bars: Bar[]) {
+  let prev: Bar | undefined;
+  return bars.map((b) => {
+    const close = (b.open + b.high + b.low + b.close) / 4,
+      open = prev ? (prev.open + prev.close) / 2 : (b.open + b.close) / 2;
+    prev = {
+      time: b.time,
+      open,
+      close,
+      high: Math.max(b.high, close, open),
+      low: Math.min(b.low, close, open),
+    };
+    return prev;
+  });
+}
+export function stamp(t: number, zone: string, day = false) {
+  return new Date(t * 1000).toLocaleString("en-GB", {
+    timeZone: zone,
+    ...(day ? { day: "2-digit", month: "short", year: "2-digit" } : {}),
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+export function duration(sec: number) {
+  return [
+    Math.floor(sec / 3600),
+    Math.floor(sec / 60) % 60,
+    Math.floor(sec) % 60,
+  ]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+}
+export function sessions(now: number) {
+  return [
+    ["Sydney", "Australia/Sydney", 8, 17],
+    ["Tokyo", "Asia/Tokyo", 9, 18],
+    ["London", "Europe/London", 8, 17],
+    ["New York", "America/New_York", 8, 17],
+  ].map(([name, zone, open, end]) => {
+    const fmt = new Intl.DateTimeFormat("en-US", {
+      timeZone: String(zone),
+      hourCycle: "h23",
+      hour: "2-digit",
+      weekday: "short",
+    });
+    const active = (t: number) => {
+      const parts = fmt.formatToParts(t);
+      const hour = Number(parts.find((x) => x.type === "hour")!.value);
+      return (
+        !["Sat", "Sun"].includes(
+          parts.find((x) => x.type === "weekday")!.value,
+        ) &&
+        hour >= +open &&
+        hour < +end
+      );
+    };
+    const on = active(now);
+    let change = now - (now % 3600000) + 3600000;
+    while (change - now < 4 * 86400000 && active(change) === on)
+      change += 3600000;
+    return { name: String(name), zone: String(zone), on, change };
+  });
+}
+export function validFrame(f: string) {
+  return (
+    /^[1-9]\d{0,3}[smhdwM]$/.test(f) &&
+    period(f) <= (f.endsWith("M") ? 120 * 2592000 : 366 * 86400)
+  );
+}
+export function validStudies(x: unknown): x is Study[] {
+  return (
+    Array.isArray(x) &&
+    x.length <= 20 &&
+    x.every(
+      (s) =>
+        s &&
+        studies.includes(s.name) &&
+        typeof s.id === "string" &&
+        [s.n, s.slow, s.smooth].every(
+          (y) => Number.isInteger(y) && y >= 2 && y <= 500,
+        ) &&
+        Number.isFinite(s.factor) &&
+        s.factor > 0 &&
+        s.factor <= 100 &&
+        /^#[\da-f]{6}$/i.test(s.color) &&
+        typeof s.show === "boolean" &&
+        (s.frame === "" || validFrame(s.frame)),
+    )
+  );
+}
+export function validTemplate(t: Template) {
+  const b = t.body as Layout,
+    style = t.body as Style;
+  if (t.kind === "indicators") return validStudies(b);
+  if (t.kind === "drawing")
+    return (
+      style &&
+      /^#[\da-f]{6}$/i.test(style.color) &&
+      [style.width, style.size, style.opacity].every(
+        (x) => Number.isFinite(x) && x >= 0 && x <= 100,
+      ) &&
+      typeof style.label === "string" &&
+      typeof style.levels === "string" &&
+      style.levels.length < 256 &&
+      typeof style.dash === "string"
+    );
+  return (
+    t.kind === "layout" &&
+    b &&
+    [1, 2, 4, 8].includes(b.count) &&
+    Array.isArray(b.cells) &&
+    b.cells.length === 8 &&
+    b.cells.every(
+      (c) =>
+        symbols.includes(c.symbol) &&
+        validFrame(c.frame) &&
+        ["Candles", "Line", "Heikin Ashi"].includes(c.type) &&
+        validStudies(c.studies),
+    )
+  );
+}
