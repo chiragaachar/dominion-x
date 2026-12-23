@@ -186,6 +186,10 @@ class Feed:
         self.seen = {s: deque(maxlen=256) for s in SYMBOLS}
         self.buffers = {s: deque(maxlen=20000) for s in SYMBOLS}
         self.candles = {}
+        self.received = set()
+        self.historical = set()
+        self.stage = "configuration"
+        self.reported = set()
         self.requests = deque(maxlen=50000)
         self.limits = {}
         self.lock = threading.Lock()
@@ -200,6 +204,22 @@ class Feed:
         self.enabled = approved("EXN_PROCESSING_APPROVED") and all(
             os.getenv(k) for k in ["EXN_API_KEY", "EXN_PRIVATE_KEY", "EXN_ACCOUNT_ID"]
         )
+
+    def event(self, stage, symbol=None):
+        # Log one bounded event per stage and canonical symbol, never upstream content.
+        key = (stage, symbol)
+        if key not in self.reported:
+            self.reported.add(key)
+            print(
+                json.dumps(
+                    {
+                        "component": "market",
+                        "stage": stage,
+                        "instrument": symbol if symbol in SYMBOLS else None,
+                    }
+                ),
+                flush=True,
+            )
 
     def status(self, s, now=None):
         if s in self.closed:
@@ -250,7 +270,6 @@ class Feed:
         self.prices[s] = quote
         if self.retention:
             self.buffers[s].append((stamp, price))
-            self.purge()
         bar = self.candles.get(s)
         if not bar or bar["time"] != stamp // 1000:
             bar = dict(
@@ -265,6 +284,8 @@ class Feed:
             }
         self.candles[s] = bar
         if self.status(s) == "Live":
+            self.received.add(s)
+            self.event("fresh_tick", s)
             self.send({**quote, "bar": bar})
 
     def purge(self):
@@ -353,6 +374,9 @@ class Feed:
                     if bars[-1]["time"] == bucket(now, f)
                     else bars[-1]["close"]
                 )
+            if bars:
+                self.historical.add(s)
+                self.event("ohlc", s)
             if self.ttl and before and end < now - 60:
                 self.cache[key] = (time.monotonic() + self.ttl, bars)
                 if len(self.cache) > 96:
@@ -370,12 +394,15 @@ class Feed:
         self.key = signing_key(os.environ["EXN_PRIVATE_KEY"])
         gateway = origin(os.getenv("EXN_DISCOVERY_BASE_URL", "https://api.exness.com"))
         with self.lock:
+            self.stage = "discovery"
             d = self.rest(
                 "/v1/trading/access-point?"
                 + url.urlencode({"account_id": self.account}),
                 gateway,
             )
             self.host = origin(d["access_point"])
+            self.event("discovered")
+            self.stage = "limits"
             self.base = "/v1/configuration/accounts/" + self.account
             self.limits = self.rest(self.base + "/limits")["limits"]["rest"]
             self.cap = next(
@@ -387,7 +414,11 @@ class Feed:
                 ),
                 300,
             )
+            self.event("signed_limits")
+            self.stage = "symbols"
             self.mapping = resolve(self.rest(self.base + "/instruments")["instruments"])
+            for symbol in self.mapping:
+                self.event("resolved", symbol)
             if not self.mapping:
                 raise ValueError()
 
@@ -413,6 +444,7 @@ class Feed:
     def stream(self):
         # Same signed websocket-client handshake and subscription as Lab v1.4.
         path = "/v1/server-events/accounts/" + self.account + "/ws/ticks"
+        self.stage = "handshake"
         ws = websocket.create_connection(
             "wss://" + url.urlsplit(self.host).hostname + path,
             header=headers(self.api, self.key, path),
@@ -421,6 +453,8 @@ class Feed:
             suppress_origin=True,
         )
         try:
+            self.event("handshake")
+            self.stage = "subscription"
             ws.send(
                 json.dumps(
                     {
@@ -458,6 +492,7 @@ class Feed:
                     return
                 if code not in (0, 200, "0", "200", "OK", "SUCCESS", "not supplied"):
                     raise ConnectionError()
+                self.stage = "stream"
                 self.state = "Live"
                 for tick in ticks(msg):
                     self.accept(tick)
@@ -472,9 +507,11 @@ class Feed:
             self.state = "Reconnecting" if self.reconnects else "Connecting"
             start = time.monotonic()
             try:
+                self.stage = "configuration"
                 self.discover()
                 self.stream()
             except Exception as e:
+                self.event("failure_" + self.stage)
                 if (
                     getattr(e, "status_code", None) == 429
                     or self.state == "Rate limited"

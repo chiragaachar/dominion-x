@@ -151,3 +151,152 @@ def test_history(monkeypatch):
 
     f.rest = response
     assert f.history("EURUSD", "10s")[0]["high"] == 5
+
+
+def test_stream_protocol_no_leak(monkeypatch, capsys):
+    f = market.Feed()
+    f.host = "https://api.exness.com"
+    f.api = "fake-key"
+    f.account = "123456789"
+    f.key = Ed25519PrivateKey.generate()
+    f.mapping = {"XAUUSD": "XAUUSDm"}
+
+    class Fake:
+        def send(self, text):
+            event = json.loads(text)["subscribe"]
+            assert event["instruments"] == ["XAUUSDm"]
+
+        def settimeout(self, t):
+            pass
+
+        def recv_data(self, control_frame):
+            f.stop.set()
+            return 1, json.dumps(
+                {
+                    "payload": {
+                        "tick": {
+                            "timestamp": int(time.time() * 1000),
+                            "instrument": "XAUUSDm",
+                            "bid": "100.1",
+                        }
+                    }
+                }
+            )
+
+        def close(self, timeout):
+            pass
+
+    def connect(target, **kwargs):
+        assert target.startswith("wss://api.exness.com/v1/server-events/accounts/")
+        assert kwargs["redirect_limit"] == 0 and kwargs["header"]["EXN-SIGN"]
+        return Fake()
+
+    monkeypatch.setattr(market.websocket, "create_connection", connect)
+    f.stream()
+    assert "XAUUSD" in f.received
+    out = capsys.readouterr().out
+    assert "fresh_tick" in out and all(
+        x not in out for x in ("fake-key", "123456789", "100.1")
+    )
+
+
+def test_history_limits():
+    f = market.Feed()
+    f.limits = {"global_account_rate": {"limit": 1, "window_seconds": 60}}
+    f.requests.append((time.monotonic(), "/test"))
+    with pytest.raises(market.Limited):
+        f.rest("/test")
+
+
+def test_reconnect(monkeypatch):
+    f = market.Feed()
+    f.enabled = True
+    calls = []
+
+    def handshake():
+        calls.append(True)
+        if len(calls) == 1:
+            raise ConnectionError()
+        f.stop.set()
+
+    monkeypatch.setattr(f, "discover", lambda: None)
+    monkeypatch.setattr(f, "stream", handshake)
+    monkeypatch.setattr(f.stop, "wait", lambda timeout: None)
+    f.run()
+    assert f.reconnects == 1 and len(calls) == 2
+
+
+def test_revoked_socket(monkeypatch):
+    from starlette.websockets import WebSocketDisconnect
+
+    monkeypatch.setattr(main, "origins", ["https://example.org"])
+    monkeypatch.setenv("EXN_DISTRIBUTION_APPROVED", "true")
+    calls = []
+
+    async def fake(token):
+        calls.append(1)
+        if len(calls) > 1:
+            raise HTTPException(403)
+        return {"id": "test", "role": "member"}
+
+    monkeypatch.setattr(main, "verify", fake)
+    with TestClient(main.app).websocket_connect(
+        "/stream", headers={"Origin": "https://example.org"}
+    ) as socket:
+        socket.send_text("test")
+        with pytest.raises(WebSocketDisconnect) as err:
+            for _ in range(6):
+                socket.receive_json()
+        assert err.value.code == 4403
+
+
+def test_vendor_contract(monkeypatch):
+    import asyncio
+    from datetime import date
+
+    import httpx
+
+    import providers
+
+    monkeypatch.setenv("TE_KEY", "fixture")
+    monkeypatch.setenv("FMP_KEY", "fixture")
+    monkeypatch.setenv("TE_DISTRIBUTION_APPROVED", "true")
+    monkeypatch.setenv("FMP_DISTRIBUTION_APPROVED", "true")
+
+    def mock(req):
+        if req.url.host == "api.tradingeconomics.com":
+            return httpx.Response(
+                200,
+                json=[
+                    dict(
+                        Date="2024-01-01T12:00:00",
+                        Event="Test",
+                        Country="United States",
+                        Importance=2,
+                    )
+                ],
+            )
+        return httpx.Response(
+            200,
+            json=[
+                dict(
+                    url="https://example.invalid/a",
+                    title="Test",
+                    publishedDate="2024-01-01 12:00:00",
+                    symbol="XAUUSD",
+                ),
+                dict(url="javascript:alert(1)"),
+            ],
+        )
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(mock)) as h:
+            a = await providers.load(h, "calendar", date(2024, 1, 1))
+            b = await providers.load(h, "news", date(2024, 1, 1))
+            assert (
+                a[0]["currency"] == "USD"
+                and len(b) == 1
+                and b[0]["at"].startswith("2024-01-01T17")
+            )
+
+    asyncio.run(run())
