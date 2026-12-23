@@ -923,95 +923,280 @@ export function Feed({ kind, zone }: { kind: string; zone: string }) {
     </>
   );
 }
+type Health = {
+  backend: string;
+  upstream: string;
+  distribution: boolean;
+  checkedAt: number;
+  freshCount: number;
+  connections: number;
+  symbols: Record<string, string>;
+  states: Record<string, string>;
+  received: Record<string, number>;
+  historySymbols: string[];
+  reconnects: number;
+  gaps: number;
+  alertErrors: number;
+  alertQueue: number;
+  notificationQueue: number;
+};
+function Monitor({ health: r }: { health: Health }) {
+  const checked = new Date(r.checkedAt);
+  return (
+    <section className="monitor">
+      <div className="between">
+        <b>
+          Backend <span className="positive">{r.backend}</span>
+        </b>
+        <span>{r.connections} connected</span>
+      </div>
+      <small>Checked at {checked.toISOString().slice(11, 19)} UTC</small>
+      <div className="between">
+        Market feed{" "}
+        <b className={r.upstream === "Live" ? "positive" : "gold"}>
+          {r.upstream}
+        </b>
+      </div>
+      <div className="between">
+        Community data <b>{r.distribution ? "Enabled" : "Off"}</b>
+      </div>
+      <div className="healthStats">
+        <div>
+          <b>
+            {Object.keys(r.symbols).length}/{symbols.length}
+          </b>
+          Resolved
+        </div>
+        <div>
+          <b>
+            {r.freshCount}/{symbols.length}
+          </b>
+          Live now
+        </div>
+        <div>
+          <b>
+            {r.historySymbols.length}/{symbols.length}
+          </b>
+          History seen
+        </div>
+      </div>
+      <details>
+        <summary>Instrument status</summary>
+        <table>
+          <thead>
+            <tr>
+              <th>Symbol</th>
+              <th>State</th>
+              <th>Last tick</th>
+              <th>OHLC</th>
+            </tr>
+          </thead>
+          <tbody>
+            {symbols.map((s) => {
+              const age = r.received[s]
+                ? Math.max(0, Math.floor((r.checkedAt - r.received[s]) / 1000))
+                : null;
+              const state = r.states[s] || "Market data unavailable";
+              return (
+                <tr key={s}>
+                  <th>{s}</th>
+                  <td className={state === "Live" ? "positive" : ""}>
+                    {state === "Market data unavailable"
+                      ? "Unavailable"
+                      : state}
+                  </td>
+                  <td>
+                    {age === null
+                      ? "—"
+                      : age < 60
+                        ? age + "s"
+                        : age < 3600
+                          ? Math.floor(age / 60) + "m"
+                          : Math.floor(age / 3600) + "h"}
+                  </td>
+                  <td>{r.historySymbols.includes(s) ? "Seen" : "—"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <small>
+          Tick age at the last check. History shows which instruments returned
+          candles since the backend started.
+        </small>
+        <div className="between">
+          Reconnects <b>{r.reconnects}</b>
+        </div>
+        <div className="between">
+          Tick gaps over 60s <b>{r.gaps}</b>
+        </div>
+        <div className="between">
+          Alert errors <b>{r.alertErrors}</b>
+        </div>
+        <div className="between">
+          Ticks awaiting evaluation <b>{r.alertQueue}</b>
+        </div>
+        <div className="between">
+          Pending notifications <b>{r.notificationQueue}</b>
+        </div>
+      </details>
+    </section>
+  );
+}
 export function Admin({ notice }: { notice: Notice }) {
   const [list, refresh] = useState<User[]>([]),
-    [health, report] = useState("Checking backend…");
+    [health, report] = useState<Health | null>(),
+    [filter, setFilter] = useState("All"),
+    [query, search] = useState(""),
+    [busy, setBusy] = useState(false),
+    [failure, failed] = useState(false);
   const load = useCallback(async () => {
-    const { data, error } = await db!
-      .from("profiles")
-      .select("*")
-      .order("registered", { ascending: false });
-    if (error) notice("Could not load users");
-    else refresh(data);
+    setBusy(true);
     try {
-      const r = await get("/admin/health");
-      report(
-        r.backend +
-          " · " +
-          r.upstream +
-          " · " +
-          r.connections +
-          " connections · " +
-          Object.keys(r.symbols).length +
-          "/11 symbols · " +
-          r.reconnects +
-          " reconnects · " +
-          r.alertErrors +
-          " alert errors",
-      );
-    } catch {
-      report("Health unavailable");
+      const users = db!
+        .from("profiles")
+        .select("*")
+        .order("registered", { ascending: false });
+      const info = get("/admin/health")
+        .then((r: Health) => {
+          if (
+            !r.states ||
+            !Array.isArray(r.historySymbols) ||
+            !Number.isFinite(r.checkedAt)
+          )
+            return null;
+          return r;
+        })
+        .catch(() => null);
+      const [{ data, error }, result] = await Promise.all([users, info]);
+      failed(!!error);
+      if (!error) refresh(data);
+      report(result);
+    } finally {
+      setBusy(false);
     }
-  }, [notice]);
+  }, []);
   useEffect(() => {
     void load();
   }, [load]);
-  async function change(id: string, x: Partial<User>) {
+  async function change(
+    id: string,
+    x: Partial<Pick<User, "status" | "can_alert" | "can_share">>,
+  ) {
+    if (busy) return;
+    setBusy(true);
     const { data, error } = await db!
       .from("profiles")
       .update(x)
       .eq("id", id)
+      .eq("role", "member")
       .select();
-    if (error || !data.length) notice("Permission update failed");
-    else await load();
+    if (error || data?.length !== 1) {
+      notice("Permission update failed");
+      setBusy(false);
+    } else await load();
   }
+  const matches = list.filter(
+    (u) =>
+      (filter === "All" || u.status === filter) &&
+      u.email.toLowerCase().includes(query.trim().toLowerCase()),
+  );
   return (
     <>
       <div className="between">
-        {list.length} registered ·{" "}
-        {list.filter((x) => x.status === "approved").length} approved
-        <button onClick={load}>Refresh</button>
+        <b>Service status</b>
+        <button className="accent" disabled={busy} onClick={load}>
+          {busy ? "Checking…" : "Refresh"}
+        </button>
       </div>
-      <p>{health}</p>
-      {list.map((u) => (
-        <section key={u.id}>
-          <b>{u.email}</b>
-          <small>
-            {u.role} · {u.status} · {u.registered.slice(0, 10)}
-          </small>
-          {u.role === "member" && (
-            <>
-              <div className="row">
-                {["approved", "rejected", "suspended"].map((s, i) => (
-                  <button
-                    disabled={u.status === s}
-                    onClick={() => change(u.id, { status: s })}
-                    key={s}
-                  >
-                    {
-                      [
-                        u.status === "suspended" ? "Restore" : "Approve",
-                        "Reject",
-                        "Suspend",
-                      ][i]
-                    }
-                  </button>
-                ))}
-              </div>
-              {(["can_share", "can_alert"] as const).map((k) => (
-                <label className="check" key={k}>
-                  <input
-                    type="checkbox"
-                    checked={u[k]}
-                    onChange={() => change(u.id, { [k]: !u[k] })}
-                  />
-                  {k === "can_share" ? "Sharing" : "Alerts"}
-                </label>
-              ))}
-            </>
-          )}
-        </section>
-      ))}
+      {health ? (
+        <Monitor health={health} />
+      ) : (
+        <p>
+          {health === undefined ? "Checking backend…" : "Health unavailable"}
+        </p>
+      )}
+      <h3>Membership</h3>
+      {failure ? (
+        <p>Could not load members. Refresh to try again.</p>
+      ) : (
+        health !== undefined && (
+          <>
+            <div className="between">
+              <b>{list.length} registered</b>
+              <span>
+                {list.filter((u) => u.status === "approved").length} approved
+              </span>
+              <span className="gold">
+                {list.filter((u) => u.status === "pending").length} pending
+              </span>
+            </div>
+            <div className="memberSearch">
+              <input
+                type="search"
+                aria-label="Find member"
+                placeholder="Search by email"
+                value={query}
+                onChange={(e) => search(e.target.value)}
+              />
+              <select
+                aria-label="Membership status"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+              >
+                {["All", "pending", "approved", "rejected", "suspended"].map(
+                  (v) => (
+                    <option key={v} value={v}>
+                      {v[0].toUpperCase() + v.slice(1)}
+                    </option>
+                  ),
+                )}
+              </select>
+            </div>
+            {!matches.length && <p>No matching members</p>}
+            {matches.map((u) => (
+              <section key={u.id}>
+                <b>{u.email}</b>
+                <small>
+                  {u.role} · {u.status} · {u.registered.slice(0, 10)}
+                </small>
+                {u.role === "member" && (
+                  <>
+                    <div className="row">
+                      {["approved", "rejected", "suspended"].map((s, i) => (
+                        <button
+                          disabled={busy || u.status === s}
+                          onClick={() => change(u.id, { status: s })}
+                          key={s}
+                        >
+                          {
+                            [
+                              u.status === "suspended" ? "Restore" : "Approve",
+                              "Reject",
+                              "Suspend",
+                            ][i]
+                          }
+                        </button>
+                      ))}
+                    </div>
+                    {(["can_share", "can_alert"] as const).map((k) => (
+                      <label className="check" key={k}>
+                        <input
+                          type="checkbox"
+                          disabled={busy}
+                          checked={u[k]}
+                          onChange={() => change(u.id, { [k]: !u[k] })}
+                        />
+                        {k === "can_share" ? "Sharing" : "Alerts"}
+                      </label>
+                    ))}
+                  </>
+                )}
+              </section>
+            ))}
+          </>
+        )
+      )}
     </>
   );
 }

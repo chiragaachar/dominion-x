@@ -117,3 +117,27 @@ def test_alert_failures_are_isolated_and_throttled():
     assert len(calls) == 1
     assert [x["rule_id"] for x in posted] == [2, 3]
     assert worker.errors == 2 and not worker.rules[3]["enabled"]
+
+
+def test_admin_health_distinguishes_live_stale_and_closed(monkeypatch):
+    f = market.Feed()
+    f.mapping = {s: s for s in market.SYMBOLS}
+    f.state = "Live"
+    now = int(time.time() * 1000)
+    f.historical.add("EURUSD")
+    f.closed.add("XAUUSD")
+    f.prices["EURUSD"] = dict(stamp=now, price=1.2)
+    f.prices["XAGUSD"] = dict(stamp=now - 60000, price=33.1)
+    f.received.update(f.prices)
+    monkeypatch.setattr(main, "feed", f)
+    monkeypatch.delenv("EXN_DISTRIBUTION_APPROVED", raising=False)
+    result = asyncio.run(main.metrics({"role": "admin"}))
+    assert result["distribution"] is False
+    assert (result["freshCount"], result["liveCount"]) == (1, 2)
+    assert result["states"]["XAUUSD"] == "Market closed"
+    assert result["states"]["XAGUSD"] == "Stale data"
+    assert result["historySymbols"] == ["EURUSD"]
+    assert "price" not in str(result)
+    with pytest.raises(main.HTTPException) as err:
+        asyncio.run(main.metrics({"role": "member"}))
+    assert err.value.status_code == 403

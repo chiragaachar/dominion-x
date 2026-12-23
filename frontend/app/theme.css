@@ -1101,3 +1101,57 @@ input[type="checkbox"] {
     min-height: 38px;
   }
 }
+
+.monitor .between {
+  padding-block: 3px;
+}
+.healthStats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 12px 0;
+}
+.healthStats div {
+  padding: 10px 2px;
+  background: var(--bg);
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted);
+}
+.healthStats b {
+  display: block;
+  font: 15px var(--mono);
+  color: var(--text);
+  margin-bottom: 3px;
+}
+.monitor summary {
+  color: var(--mint);
+  cursor: pointer;
+  padding: 6px 0;
+}
+.monitor table {
+  width: 100%;
+  font-size: 10px;
+  margin-block: 6px;
+  text-align: left;
+}
+.monitor th,
+.monitor td {
+  border-bottom: 1px solid var(--edge);
+  padding: 6px 2px;
+}
+.monitor thead th {
+  color: var(--muted);
+  font-weight: 500;
+}
+.monitor tbody th {
+  font: 11px var(--mono);
+}
+.memberSearch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 106px;
+  gap: 7px;
+  margin-top: 8px;
+}

@@ -196,8 +196,16 @@ async def health():
 async def metrics(user=Depends(member)):
     if user["role"] != "admin":
         raise HTTPException(403)
+    states = {s: feed.status(s) for s in SYMBOLS}
     return dict(
         backend="Online",
+        distribution=approved("EXN_DISTRIBUTION_APPROVED"),
+        checkedAt=int(time.time() * 1000),
+        states=states,
+        freshCount=sum(state == "Live" for state in states.values()),
+        historySymbols=sorted(feed.historical),
+        alertQueue=alerts.jobs.qsize(),
+        notificationQueue=alerts.notifications.qsize(),
         connections=len(clients),
         upstream=feed.state,
         historyCount=len(feed.historical),
@@ -206,7 +214,7 @@ async def metrics(user=Depends(member)):
         reconnects=feed.reconnects,
         gaps=feed.gaps,
         alertErrors=alerts.errors,
-        received={k: v["stamp"] for k, v in feed.prices.items()},
+        received={k: v["stamp"] for k, v in feed.prices.copy().items()},
     )
 
 

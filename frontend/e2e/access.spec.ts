@@ -6,15 +6,22 @@ const profile = {
   status: "approved",
   can_alert: true,
   can_share: true,
+  registered: "2026-12-01T00:00:00Z",
 };
 const time = (Date.now() / 1000) | 0;
 async function fixture(
   page: Page,
   status = "approved",
-  mode: "closed" | "delayed" | "unavailable" | "multi" = "closed",
+  mode: "closed" | "delayed" | "unavailable" | "multi" | "admin" = "closed",
 ) {
   let requests = 0,
     sourceReads = 0;
+  const applicant = {
+    ...profile,
+    id: "00000000-0000-4000-8000-000000000004",
+    status: "pending",
+    email: "member@example.invalid",
+  };
   const liveStamp = Date.now() - 500;
   let resume!: () => void;
   const waiting = new Promise<void>((resolve) => {
@@ -43,7 +50,20 @@ async function fixture(
           created_at: new Date().toISOString(),
         },
       };
-    if (path.endsWith("/profiles")) result = [{ ...profile, status }];
+    if (path.endsWith("/profiles")) {
+      result = [{ ...profile, status }];
+      if (mode === "admin") {
+        const admin = { ...profile, role: "admin" };
+        const params = new URL(r.url()).searchParams;
+        if (r.method() === "PATCH") {
+          expect(params.get("id")).toBe("eq." + applicant.id);
+          expect(params.get("role")).toBe("eq.member");
+          expect(r.postDataJSON()).not.toHaveProperty("role");
+          Object.assign(applicant, r.postDataJSON());
+          result = [applicant];
+        } else result = params.has("id") ? [admin] : [applicant, admin];
+      }
+    }
     if (path.endsWith("/workspaces")) {
       if (["POST", "PATCH"].includes(r.method())) {
         body = r.postDataJSON().body;
@@ -89,7 +109,31 @@ async function fixture(
     );
   });
   await page.route("https://test-dx.example/**", async (route) => {
-    const query = new URL(route.request().url()).searchParams;
+    const url = new URL(route.request().url());
+    if (mode === "admin" && url.pathname === "/admin/health") {
+      return route.fulfill({
+        json: {
+          backend: "Online",
+          upstream: "Market data unavailable",
+          distribution: false,
+          checkedAt: Date.now(),
+          connections: 1,
+          symbols: {},
+          freshCount: 0,
+          historySymbols: [],
+          received: {},
+          states: {},
+          reconnects: 0,
+          gaps: 0,
+          alertErrors: 0,
+          alertQueue: 0,
+          notificationQueue: 0,
+        },
+      });
+    }
+    if (mode === "admin")
+      return route.fulfill({ status: 503, json: { detail: "Unavailable" } });
+    const query = url.searchParams;
     const until = query.get("before");
     requests++;
     if (mode === "unavailable" && requests === 1)
@@ -336,5 +380,45 @@ test("replay reuses completed indicator history through speed changes and restar
   await expect(when).toHaveText(initial);
   await expect(page.locator("progress")).toHaveAttribute("value", "1");
   expect(t.sourceReads()).toBe(reads);
+  expect(t.errors).toEqual([]);
+});
+
+test("administrator can inspect availability and manage only member profiles", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const t = await fixture(page, "approved", "admin");
+  await page.getByTitle("Administration", { exact: true }).click();
+  const panel = page.locator(".panel");
+  await expect(panel.locator(".monitor")).toContainText("Community data Off");
+  await expect(panel.locator(".healthStats b")).toHaveText([
+    "0/11",
+    "0/11",
+    "0/11",
+  ]);
+  await panel.getByText("Instrument status").click();
+  await expect(panel.locator("tbody tr")).toHaveCount(11);
+  await expect(panel.locator("tbody tr").first()).toContainText("Unavailable");
+  await panel.getByText("Instrument status").click();
+  await expect(
+    panel.getByRole("button", { name: "Approve", exact: true }),
+  ).toHaveCount(1);
+  if (process.env.DX_SHOTS) await page.screenshot({ path: "../../admin.png" });
+  await panel.getByLabel("Membership status").selectOption("pending");
+  await panel.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(panel.getByText("No matching members")).toBeVisible();
+  await panel.getByLabel("Membership status").selectOption("All");
+  await panel.getByLabel("Find member").fill("member@");
+  await expect(panel.getByText("member@example.invalid")).toBeVisible();
+  await expect(panel.getByText("test@example.invalid")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Suspend" }).click();
+  await panel.getByRole("button", { name: "Restore" }).click();
+  await expect(panel.getByText(/member · approved/)).toBeVisible();
+  await panel.getByRole("checkbox", { name: "Sharing" }).click();
+  await expect(
+    panel.getByRole("checkbox", { name: "Sharing" }),
+  ).not.toBeChecked();
+  await panel.getByRole("button", { name: "Reject" }).click();
+  await expect(panel.getByText(/member · rejected/)).toBeVisible();
   expect(t.errors).toEqual([]);
 });
