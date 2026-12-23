@@ -99,12 +99,17 @@ async function fixture(
         symbol,
         stamp: liveStamp,
         price: i === 2 ? 112345.67 : i < 4 ? 121.03 + i : 1.01234 + i / 100,
+        ask: i === 0 ? 121.05 : undefined,
         digits: i < 4 ? 2 : 5,
       }));
       ws.onMessage(() =>
         ws.send(
           JSON.stringify({
             quotes,
+            screen: {
+              XAUUSD: { rsi: 55.2, atr: 4.5, day: time - 86400 },
+              XAGUSD: { rsi: 48, day: time - 86400 },
+            },
             states: Object.fromEntries(symbols.map((s) => [s, "Live"])),
             previous: Object.fromEntries(
               quotes.map(({ symbol, price }, i) => [
@@ -246,7 +251,8 @@ async function fixture(
 test("access, verification form and phone", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText("Welcome back")).toBeVisible();
-  if (process.env.DX_SHOTS) await page.screenshot({ path: "../../access.png" });
+  if (process.env.DX_SHOTS)
+    await page.screenshot({ animations: "disabled", path: "../../access.png" });
   await page.getByText("Request access").click();
   await expect(page.getByPlaceholder("At least 10 characters")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -285,10 +291,10 @@ test("chart tools, workspace sync, indicators, replay and mobile", async ({
   await page.getByTitle("Close", { exact: true }).click();
   await page.locator('select[title="Chart type"]').selectOption("Line");
   await page.locator('select[title="Chart type"]').selectOption("Heikin Ashi");
-  await page.getByTitle("Layout").click();
+  await page.getByTitle("Layout", { exact: true }).click();
   await page.getByText("2 charts", { exact: true }).click();
   await expect(page.locator(".chart")).toHaveCount(2);
-  await page.getByTitle("Layout").click();
+  await page.getByTitle("Layout", { exact: true }).click();
   await page.getByText("1 chart", { exact: true }).click();
   await page.getByTitle("Replay").click();
   await page.getByText("Pick a candle").click();
@@ -299,12 +305,16 @@ test("chart tools, workspace sync, indicators, replay and mobile", async ({
   await page.getByText("Exit", { exact: true }).click();
   await expect(page.locator(".ohlc")).toBeVisible();
   if (process.env.DX_SHOTS)
-    await page.screenshot({ path: "../../workspace.png" });
+    await page.screenshot({
+      animations: "disabled",
+      path: "../../workspace.png",
+    });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByTitle("Indicators", { exact: true })).toBeVisible();
   await page.getByTitle("Watchlist", { exact: true }).click();
   await page.getByTitle("Watchlist", { exact: true }).click();
-  if (process.env.DX_SHOTS) await page.screenshot({ path: "../../mobile.png" });
+  if (process.env.DX_SHOTS)
+    await page.screenshot({ animations: "disabled", path: "../../mobile.png" });
   expect(t.errors).toEqual([]);
 });
 test("confirmation resend is user initiated and keeps the terminal locked", async ({
@@ -357,7 +367,8 @@ test("unavailable history shows no prices and recovers from a phone", async ({
   );
   await expect(page.locator(".ohlc")).toHaveCount(0);
   await expect(page.getByTitle("More tools")).toBeInViewport();
-  if (process.env.DX_SHOTS) await page.screenshot({ path: "../../empty.png" });
+  if (process.env.DX_SHOTS)
+    await page.screenshot({ animations: "disabled", path: "../../empty.png" });
   await page.getByTitle("More tools").click();
   await expect(page.getByTitle("Screenshot")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -370,10 +381,10 @@ test("unavailable history shows no prices and recovers from a phone", async ({
 test("eight charts, chart export, and Ichimoku fill", async ({ page }) => {
   const t = await fixture(page);
   await expect(page.locator(".ohlc")).toBeVisible();
-  await page.getByTitle("Layout").click();
+  await page.getByTitle("Layout", { exact: true }).click();
   await page.getByText("8 charts", { exact: true }).click();
   await expect(page.locator(".chart .ohlc")).toHaveCount(8);
-  await page.getByTitle("Layout").click();
+  await page.getByTitle("Layout", { exact: true }).click();
   await page.getByText("1 chart", { exact: true }).click();
   await page.getByTitle("Indicators").click();
   await page.getByText("Ichimoku Cloud", { exact: true }).click();
@@ -388,7 +399,8 @@ test("eight charts, chart export, and Ichimoku fill", async ({ page }) => {
       }),
     )
     .toBe(true);
-  if (process.env.DX_SHOTS) await page.screenshot({ path: "../../cloud.png" });
+  if (process.env.DX_SHOTS)
+    await page.screenshot({ animations: "disabled", path: "../../cloud.png" });
   const started = page.waitForEvent("download");
   await page.getByTitle("Screenshot").click();
   const download = await started;
@@ -404,7 +416,9 @@ test("replay reuses completed indicator history through speed changes and restar
   await expect(page.locator(".ohlc")).toBeVisible();
   await page.getByTitle("Indicators", { exact: true }).click();
   await page.getByText("SMA", { exact: true }).click();
-  await page.locator(".formGrid select").selectOption("1h");
+  await page
+    .getByRole("combobox", { name: "Interval", exact: true })
+    .selectOption("1h");
   await page.getByTitle("Close", { exact: true }).click();
   await expect.poll(t.sourceReads).toBeGreaterThan(0);
   await page.getByTitle("Replay").click();
@@ -448,7 +462,8 @@ test("administrator can inspect availability and manage only member profiles", a
   await expect(
     panel.getByRole("button", { name: "Approve", exact: true }),
   ).toHaveCount(1);
-  if (process.env.DX_SHOTS) await page.screenshot({ path: "../../admin.png" });
+  if (process.env.DX_SHOTS)
+    await page.screenshot({ animations: "disabled", path: "../../admin.png" });
   await panel.getByLabel("Membership status").selectOption("pending");
   await panel.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(panel.getByText("No matching members")).toBeVisible();
@@ -526,7 +541,10 @@ test("chart toolbar searches, sorts, changes intervals and edits studies", async
   await expect(search).toBeFocused();
   await expect(page.locator(".symbolRows button")).toHaveCount(11);
   if (process.env.DX_SHOTS)
-    await page.screenshot({ path: "../../symbols.png" });
+    await page.screenshot({
+      animations: "disabled",
+      path: "../../symbols.png",
+    });
   await page.getByRole("dialog").getByText("Metals", { exact: true }).click();
   await expect(page.locator(".symbolRows button")).toHaveCount(2);
   await search.press("ArrowDown");
@@ -546,7 +564,10 @@ test("chart toolbar searches, sorts, changes intervals and edits studies", async
   await page.getByTitle("Fit loaded history").click();
   await page.getByTitle("Indicators", { exact: true }).click();
   if (process.env.DX_SHOTS)
-    await page.screenshot({ path: "../../studies.png" });
+    await page.screenshot({
+      animations: "disabled",
+      path: "../../studies.png",
+    });
   await page.getByPlaceholder("Search indicators").fill("relative strength");
   await page.getByText("RSI", { exact: true }).click();
   await page.getByTitle("Close", { exact: true }).click();
@@ -564,9 +585,10 @@ test("chart toolbar searches, sorts, changes intervals and edits studies", async
   await page
     .getByRole("combobox", { name: "Theme", exact: true })
     .selectOption("Light");
-  await page.getByTitle("Close", { exact: true }).click();
+  await page.getByRole("button", { name: "OK", exact: true }).click();
   await expect(page.locator("main.light")).toBeVisible();
-  if (process.env.DX_SHOTS) await page.screenshot({ path: "../../light.png" });
+  if (process.env.DX_SHOTS)
+    await page.screenshot({ animations: "disabled", path: "../../light.png" });
   expect(t.errors).toEqual([]);
 });
 
@@ -623,7 +645,10 @@ test("phone chart keeps the interval visible and opens drawing tools on demand",
   await page.getByTitle("Drawing tools", { exact: true }).click();
   await page.getByLabel("Fibonacci tools").click();
   if (process.env.DX_SHOTS)
-    await page.screenshot({ path: "../../phoneTools.png" });
+    await page.screenshot({
+      animations: "disabled",
+      path: "../../phoneTools.png",
+    });
   await page.locator(".toolMenu").getByText("Fib retracement").click();
   await expect(page.getByLabel("Drawing toolbar")).toBeHidden();
   const box = (await page.locator(".ink").boundingBox())!;
@@ -633,7 +658,10 @@ test("phone chart keeps the interval visible and opens drawing tools on demand",
   await page.mouse.up();
   await expect(page.locator(".drawingBar")).toBeVisible();
   if (process.env.DX_SHOTS)
-    await page.screenshot({ path: "../../phoneEdit.png" });
+    await page.screenshot({
+      animations: "disabled",
+      path: "../../phoneEdit.png",
+    });
   await page.getByTitle("Deselect drawing").click();
   await page.getByTitle("Symbol search", { exact: true }).click();
   await page.getByPlaceholder("Search symbols").fill("silver");
@@ -678,6 +706,384 @@ test("watchlist shows all 11 quote precisions and resizes without clipping", asy
     ),
   ).toBe(true);
   if (process.env.DX_SHOTS)
-    await page.screenshot({ path: "../../watchMobile.png" });
+    await page.screenshot({
+      animations: "disabled",
+      path: "../../watchMobile.png",
+    });
+  expect(t.errors).toEqual([]);
+});
+
+test("workspace appearance changes are transactional and survive a new session", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const storage: Workspace = { rev: 0 };
+  const t = await fixture(page, "approved", "closed", storage);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  const settings = page.getByTitle("Chart settings", { exact: true });
+  await settings.click();
+  await page.getByLabel("Theme", { exact: true }).selectOption("Light");
+  if (process.env.DX_SHOTS)
+    await page.screenshot({
+      path: "../../settings.png",
+      animations: "disabled",
+    });
+  await page.getByText("Cancel", { exact: true }).click();
+  await expect(page.locator(".terminal")).not.toHaveClass(/light/);
+  await page.emulateMedia({ colorScheme: "light" });
+  await settings.click();
+  await page.getByLabel("Theme", { exact: true }).selectOption("System");
+  await page.getByRole("button", { name: "Scales", exact: true }).click();
+  await page.getByLabel("Price scale side").selectOption("Left");
+  await page
+    .getByLabel("Scale", { exact: true })
+    .selectOption("Indexed to 100");
+  await page.getByLabel("Invert price scale").check();
+  await page.getByRole("button", { name: "Canvas", exact: true }).click();
+  await page.getByLabel("Symbol watermark").check();
+  await page.getByText("Save as default", { exact: true }).click();
+  await page.getByRole("button", { name: "OK", exact: true }).click();
+  await expect(page.locator("main.light")).toBeVisible();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator(".terminal")).not.toHaveClass(/light/);
+  await expect.poll(() => storage.body?.scaleSide).toEqual("Left");
+  await expect
+    .poll(() =>
+      page
+        .locator(".ink")
+        .evaluate(
+          (e) =>
+            e.getBoundingClientRect().left -
+            e.parentElement!.getBoundingClientRect().left,
+        ),
+    )
+    .toBeGreaterThan(20);
+  const other = await browser.newPage({ baseURL });
+  const t2 = await fixture(other, "approved", "closed", storage);
+  await expect(other.locator(".ohlc")).toBeVisible();
+  await other.getByTitle("Chart settings", { exact: true }).click();
+  await expect(other.getByLabel("Theme", { exact: true })).toHaveValue(
+    "System",
+  );
+  await other.getByText("Scales", { exact: true }).click();
+  await expect(other.getByLabel("Invert price scale")).toBeChecked();
+  await other.close();
+  expect(t.errors.concat(t2.errors)).toEqual([]);
+});
+test("all price renderers, pane layouts, inspector and keyboard interval", async ({
+  page,
+}) => {
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  const select = page.getByTitle("Chart type", { exact: true });
+  const types = await select.locator("option").allTextContents();
+  expect(types.length).toBe(11);
+  for (const type of types) {
+    await select.selectOption(type);
+    await expect(page.locator(".surface canvas").first()).toBeAttached();
+    await expect(page.locator(".ohlc")).toBeVisible();
+    if (type === "Heikin Ashi")
+      await expect(page.getByText(/Synthetic/)).toBeVisible();
+  }
+  await select.selectOption("Candles");
+  await page.locator(".surface").click();
+  await page.keyboard.type("45");
+  await page.getByLabel("Search or enter interval").press("Enter");
+  await expect(page.locator(".venue")).toContainText("45m");
+  await page.getByTitle("Data window", { exact: true }).click();
+  await page.locator(".surface").hover({ position: { x: 350, y: 220 } });
+  await expect(page.locator(".dataWindow")).toContainText("Exness");
+  await page.getByTitle("Close data window").click();
+  for (const n of [2, 3, 4, 6, 8, 9, 12, 16, 1]) {
+    await page.getByTitle("Layout", { exact: true }).click();
+    await page
+      .getByText(n + " chart" + (n === 1 ? "" : "s"), { exact: true })
+      .click();
+    await expect(page.locator(".chart .ohlc")).toHaveCount(n);
+    if (n === 3) {
+      await page.getByTitle("Maximize chart").nth(1).click();
+      await expect(page.locator(".chart")).toHaveCount(1);
+      await page.getByTitle("Restore grid").click();
+      await expect(page.locator(".chart")).toHaveCount(3);
+    }
+  }
+  expect(t.errors).toEqual([]);
+});
+test("template creation, private import guard, applying and restoring a named chart", async ({
+  page,
+}) => {
+  const t = await fixture(page);
+  await page.getByTitle("Templates", { exact: true }).click();
+  await expect(page.locator(".templateTitle")).toHaveCount(11);
+  await page.getByPlaceholder("Template name").fill("My chart");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByTitle("Manage My chart").click();
+  await page.getByText("Set as default", { exact: true }).click();
+  await page.getByTitle("Manage My chart").click();
+  const started = page.waitForEvent("download");
+  await page.getByText("Export", { exact: true }).click();
+  expect((await started).suggestedFilename()).toBe("Dominion-X-chart.json");
+  await page.locator(".libraryPanel input[type=file]").setInputFiles({
+    name: "bad.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      '{"version":2,"template":{"title":"Bad","__proto__":{"theme":"Light"}}}',
+    ),
+  });
+  await expect(page.locator(".libraryPanel")).toContainText(
+    "Invalid or incompatible",
+  );
+  await page.getByTitle("Apply Pure White").click();
+  await expect(page.locator("main.light")).toBeVisible();
+  await page.getByTitle("Templates", { exact: true }).click();
+  await page.getByText("Load default · My chart").click();
+  await expect(page.locator("main.light")).toHaveCount(0);
+  await expect.poll(() => t.body()?.defaultLook).toBe("My chart");
+  expect(t.errors).toEqual([]);
+});
+
+test("named lists keep order and columns in an independent browser and reject foreign symbols", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const storage: Workspace = { rev: 0 },
+    t = await fixture(page, "approved", "watch", storage);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  page.once("dialog", (d) => d.accept("Metals desk"));
+  await page.getByTitle("New watchlist").click();
+  for (const name of ["XAUUSD", "XAGUSD"])
+    await page.locator(".symbolsGrid").getByText(name).click();
+  await page.getByLabel("Watchlist columns").selectOption("Quotes");
+  const rows = page.locator(".instrument");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText("121.03121.050.02");
+  await page.getByText("Manual order").click();
+  await page.getByTitle("Move up XAGUSD").click();
+  await expect(rows.first()).toContainText("XAGUSD");
+  const started = page.waitForEvent("download");
+  await page.getByTitle("Export watchlist").click();
+  expect((await started).suggestedFilename()).toBe("Dominion-X-watchlist.json");
+  await page.getByLabel("Import list file").setInputFiles({
+    name: "list.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        kind: "watchlist",
+        version: 1,
+        name: "Bad",
+        items: ["XYZ"],
+      }),
+    ),
+  });
+  await expect(page.getByText("Invalid Dominion X watchlist")).toBeVisible();
+  await expect
+    .poll(() => JSON.stringify(t.body()?.lists))
+    .toContain('"XAGUSD","XAUUSD"');
+  const other = await browser.newPage({ baseURL });
+  const t2 = await fixture(other, "approved", "watch", storage);
+  await expect(other.locator(".instrument").first()).toContainText("XAGUSD");
+  await expect(other.getByTitle("Sort by Ask")).toBeVisible();
+  await expect(other.locator(".instrument")).toHaveCount(2);
+  expect([...t.errors, ...t2.errors]).toEqual([]);
+  await other.close();
+});
+test("new tool geometry, persistent mode, tree grouping, visibility and locked objects", async ({
+  page,
+}) => {
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Stay in drawing mode").click();
+  await page.getByLabel("Line tools", { exact: true }).click();
+  await page.getByLabel("Favorite Ray", { exact: true }).click();
+  await page.locator(".toolMenu").getByText("Ray", { exact: true }).click();
+  const b = (await page.locator(".ink").boundingBox())!;
+  for (const n of [0, 1]) {
+    await page.mouse.move(b.x + 80, b.y + 80 + 100 * n);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 300, b.y + 160 + 100 * n, { steps: 4 });
+    await page.mouse.up();
+  }
+  await page.keyboard.press("Escape");
+  await expect(page.getByLabel("Favorite drawing tools")).toBeVisible();
+  await page.locator(".rail").getByTitle("Drawings").click();
+  const tree = page.locator(".objectTree");
+  await expect(tree.getByLabel("Select Ray")).toHaveCount(2);
+  await tree.getByLabel("Select Ray").first().check();
+  await tree.getByLabel("Select Ray").last().check();
+  page.once("dialog", (d) => d.accept("Session"));
+  await tree.getByTitle("Group selected", { exact: true }).click();
+  await expect(tree.getByTitle("Select group Session")).toHaveCount(2);
+  await tree.getByTitle("Hide object").first().click();
+  await tree.getByTitle("Show object").click();
+  await tree.getByTitle("Lock object", { exact: true }).first().click();
+  await tree.getByTitle("Remove selected").click();
+  await expect(tree.getByTitle("Unlock object")).toHaveCount(1);
+  await expect(tree.getByLabel("Select Ray")).toHaveCount(1);
+  await tree.getByTitle("Unlock object").click();
+  await tree.locator(".treeName").click();
+  await page.getByText("Coordinates · UTC").click();
+  await page.getByLabel("Price 1", { exact: true }).fill("119.78");
+  await page.getByText("Apply coordinates").click();
+  await expect.poll(() => JSON.stringify(t.body()?.draw)).toContain("119.78");
+  await page.getByTitle("Close", { exact: true }).click();
+  await page.keyboard.press("Control+c");
+  await page.keyboard.press("Control+v");
+  await page.locator(".rail").getByTitle("Drawings").click();
+  await expect(tree.getByLabel("Select Ray")).toHaveCount(2);
+  expect(t.errors).toEqual([]);
+});
+test("study inputs, style, visibility, saved defaults and tablet rotation", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 820, height: 1180 });
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Indicators", { exact: true }).click();
+  await page.getByPlaceholder("Search indicators").fill("ALMA");
+  await page.getByText("ALMA", { exact: true }).click();
+  await page.getByTitle("Close", { exact: true }).click();
+  const chip = page.locator(".studyChip");
+  await chip.hover();
+  await chip.getByTitle("ALMA settings").click();
+  await page.getByLabel("Indicator source").selectOption("HL2");
+  await page.locator(".studySwitch").getByText("Style").click();
+  await page.getByLabel("Indicator pane").selectOption("Separate");
+  await page.locator(".studySwitch").getByText("Visibility").click();
+  await page.getByLabel("Visible on").selectOption("15m");
+  await page.getByText("Save as default", { exact: true }).click();
+  await page.getByTitle("Close", { exact: true }).click();
+  await expect
+    .poll(() => JSON.stringify(t.body()?.studyDefaults))
+    .toContain('"source":"HL2"');
+  await expect
+    .poll(() => JSON.stringify(t.body()?.studyDefaults))
+    .toContain('"pane":"Separate"');
+  if (process.env.DX_SHOTS)
+    await page.screenshot({ animations: "disabled", path: "../../tablet.png" });
+  for (const [width, height] of [
+    [1180, 820],
+    [844, 390],
+    [393, 852],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(page.locator(".surface").first()).toBeInViewport();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+  }
+  expect(t.errors).toEqual([]);
+});
+test("service worker keeps only public shell resources and serves an offline page", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  const files = await page.evaluate(async () => {
+    const urls = [];
+    for (const name of await caches.keys())
+      for (const req of await (await caches.open(name)).keys())
+        urls.push(new URL(req.url).pathname);
+    return urls.sort();
+  });
+  expect(files).toEqual([
+    "/icon-192.png",
+    "/icon-512.png",
+    "/manifest.webmanifest",
+    "/mark.svg",
+    "/offline.html",
+  ]);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(
+    page.getByText(/Offline · Live market data unavailable/),
+  ).toBeVisible();
+  await context.setOffline(false);
+  await page.getByText("Reconnect").click();
+  await expect(page.getByPlaceholder("you@example.com")).toBeVisible();
+});
+test("measure chart frame intervals during zoom in a bounded fixture", async ({
+  page,
+}) => {
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  console.log(
+    "DX interactive fixture ms",
+    await page.evaluate(() => Math.round(performance.now())),
+  );
+  for (const n of [1, 4]) {
+    if (n !== 1) {
+      await page.getByTitle("Layout", { exact: true }).click();
+      await page.getByText(n + " charts", { exact: true }).click();
+    }
+    await expect(page.locator(".ohlc")).toHaveCount(n);
+    const sample = await page
+      .locator(".surface")
+      .first()
+      .evaluate(async (el) => {
+        const a: number[] = [],
+          b = el.getBoundingClientRect();
+        for (let i = 0; i < 61; i++) {
+          a.push(await new Promise<number>((r) => requestAnimationFrame(r)));
+          el.querySelector("canvas:last-child")?.dispatchEvent(
+            new WheelEvent("wheel", {
+              bubbles: true,
+              cancelable: true,
+              deltaY: i % 20 < 10 ? -40 : 40,
+              clientX: b.x + b.width / 2,
+              clientY: b.y + b.height / 2,
+            }),
+          );
+        }
+        const dt = a
+          .slice(1)
+          .map((x, i) => x - a[i])
+          .sort((x, y) => x - y);
+        const memory = (
+          performance as Performance & { memory?: { usedJSHeapSize: number } }
+        ).memory?.usedJSHeapSize;
+        return {
+          median: dt[30],
+          p95: dt[56],
+          total: a[60] - a[0],
+          heapMiB: memory ? Math.round(memory / 1048576) : undefined,
+        };
+      });
+    console.log("DX sample", n, JSON.stringify(sample));
+    expect(sample.total).toBeGreaterThan(0);
+  }
+  expect(t.errors).toEqual([]);
+});
+test("screener handles absent studies, thresholds, saved filters, order and symbol selection", async ({
+  page,
+}) => {
+  const t = await fixture(page, "approved", "watch");
+  await page.getByTitle("Screener", { exact: true }).click();
+  const rows = page.locator(".screenTable tbody tr");
+  await expect(rows).toHaveCount(11);
+  await page.getByLabel("Screen metric").selectOption("rsi");
+  await page.getByLabel("Threshold").fill("50");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText(["XAUUSD"]);
+  await page.getByText("Columns and order").click();
+  await page.getByTitle("Move right Bid", { exact: true }).click();
+  await page.getByText("Columns and order").click();
+  await expect(page.locator(".screenTable th").nth(2)).toContainText("Change");
+  page.once("dialog", (d) => d.accept("Momentum"));
+  await page.getByTitle("Save screen").click();
+  await page.getByText("Reset", { exact: true }).click();
+  await expect(rows).toHaveCount(11);
+  await page.getByLabel("Screener presets").selectOption("Momentum");
+  await expect(rows).toHaveCount(1);
+  await page.getByLabel("Comparison", { exact: true }).selectOption("<");
+  await expect(rows).toHaveCount(1);
+  await rows.getByText("XAGUSD", { exact: true }).click();
+  await expect(page.locator(".legend b")).toHaveText("XAGUSD");
   expect(t.errors).toEqual([]);
 });

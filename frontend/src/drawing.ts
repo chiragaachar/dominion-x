@@ -69,7 +69,101 @@ export function drawing(
     )
       hit = true;
   }
-  if (t === "Horizontal line" || t === "Horizontal ray")
+  function extend(x: number, y: number, both = false) {
+    const dx = x - a.x,
+      dy = y - a.y,
+      len = Math.hypot(dx, dy);
+    if (len < 0.01) return;
+    const k = (Math.hypot(w, h) + Math.hypot(a.x, a.y) + 1) / len;
+    line(
+      both ? a.x - k * dx : a.x,
+      both ? a.y - k * dy : a.y,
+      a.x + k * dx,
+      a.y + k * dy,
+    );
+  }
+  function circle(r: number) {
+    if (!r || !Number.isFinite(r)) return;
+    ctx.beginPath();
+    ctx.arc(a.x, a.y, r, 0, Math.PI * 2);
+    ctx.stroke();
+    if (pick && Math.abs(dist(a, pick) - r) < 7) hit = true;
+  }
+  if (t === "Ray" || t === "Extended line")
+    extend(b.x, b.y, t === "Extended line");
+  else if (t === "Cross line") {
+    line(a.x, 0, a.x, h);
+    line(0, a.y, w, a.y);
+  } else if (t === "Circle") circle(dist(a, b));
+  else if (t === "Triangle") {
+    line(a.x, a.y, b.x, b.y);
+    line(b.x, b.y, c.x, c.y);
+    line(c.x, c.y, a.x, a.y);
+  } else if (t === "Flat channel") {
+    const delta = c.y - a.y;
+    line(a.x, a.y, b.x, b.y);
+    line(a.x, a.y + delta, b.x, a.y + delta);
+  } else if (t === "Cyclic lines" || t === "Time cycles") {
+    const step = Math.abs(b.x - a.x);
+    if (step >= 2) {
+      for (
+        let x = a.x + Math.floor(-a.x / step) * step, count = 0;
+        x <= w && count < 3000;
+        x += step, count++
+      ) {
+        if (t === "Cyclic lines") line(x, 0, x, h);
+        else {
+          ctx.beginPath();
+          ctx.arc(x + step / 2, a.y, step / 2, Math.PI, 2 * Math.PI);
+          ctx.stroke();
+          if (
+            pick &&
+            pick.y <= a.y &&
+            Math.abs(
+              Math.hypot(x + step / 2 - pick.x, a.y - pick.y) - step / 2,
+            ) < 7
+          )
+            hit = true;
+        }
+      }
+    } else line(a.x, a.y, b.x, b.y);
+  } else if (t === "Gann box") {
+    for (const k of [0, 0.125, 0.25, 1 / 3, 0.5, 2 / 3, 0.75, 0.875, 1]) {
+      const x = a.x + (b.x - a.x) * k,
+        y = a.y + (b.y - a.y) * k;
+      line(x, a.y, x, b.y);
+      line(a.x, y, b.x, y);
+    }
+    line(a.x, a.y, b.x, b.y);
+    line(a.x, b.y, b.x, a.y);
+  } else if (t === "Gann fan") {
+    for (const k of [1 / 8, 1 / 4, 1 / 3, 1 / 2, 1, 2, 3, 4, 8]) {
+      const y = a.y + (b.y - a.y) * k;
+      extend(b.x, y);
+      ctx.fillText(k < 1 ? "1×" + Math.round(1 / k) : k + "×1", b.x + 3, y - 3);
+    }
+  } else if (
+    t === "Info line" ||
+    t === "Date and price range" ||
+    t === "Trend angle"
+  ) {
+    const [first, last = first] = d.points;
+    const change = last.p - first.p;
+    const label =
+      t === "Trend angle"
+        ? ((Math.atan2(a.y - b.y, b.x - a.x) * 180) / Math.PI).toFixed(1) + "°"
+        : (change > 0 ? "+" : "") +
+          Number(change.toPrecision(6)) +
+          (first.p ? " (" + ((change / first.p) * 100).toFixed(2) + "%)" : "") +
+          " · " +
+          Math.abs(Math.round(last.t - first.t)) +
+          "s";
+    if (t === "Date and price range") {
+      box(a.x, a.y, b.x, b.y, d.color);
+      ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+    }
+    line(a.x, a.y, b.x, b.y, label);
+  } else if (t === "Horizontal line" || t === "Horizontal ray")
     line(t === "Horizontal ray" ? a.x : 0, a.y, w, a.y);
   else if (t === "Vertical line") line(a.x, 0, a.x, h);
   else if (t === "Rectangle") {
@@ -95,7 +189,18 @@ export function drawing(
         : d.levels.split(",").slice(0, 35).map(Number).filter(Number.isFinite);
     line(a.x, a.y, b.x, b.y);
     for (const k of levels) {
-      if (t === "Fib time zones") {
+      if (t === "Fib fan") {
+        extend(b.x, a.y + (b.y - a.y) * k);
+        ctx.fillText(String(k), b.x + 4, a.y + (b.y - a.y) * k - 3);
+      } else if (t === "Fib circles") {
+        const r = dist(a, b) * Math.abs(k);
+        circle(r);
+        ctx.fillText(String(k), a.x + r + 2, a.y - 3);
+      } else if (t === "Fib channel") {
+        const dx = (c.x - a.x) * k,
+          dy = (c.y - a.y) * k;
+        line(a.x + dx, a.y + dy, b.x + dx, b.y + dy, String(k));
+      } else if (t === "Fib time zones") {
         const x = a.x + (b.x - a.x) * k;
         line(x, 0, x, h);
         ctx.fillText(String(k), x + 4, 32);
@@ -109,14 +214,17 @@ export function drawing(
     const right = Math.max(b.x, a.x + 70),
       stop = b.y,
       target = c.y;
-    box(a.x, a.y, right, stop, "#ff546d");
-    box(a.x, a.y, right, target, "#25dca1");
+    box(a.x, a.y, right, stop, "#888888");
+    box(a.x, a.y, right, target, "#c8c8c8");
     line(
       a.x,
       a.y,
       right,
       a.y,
-      "R/R  " + rr(d.points[0], d.points[1], d.points[2]).toFixed(2),
+      "R/R  " +
+        (d.points[0].p === d.points[1].p
+          ? "—"
+          : rr(d.points[0], d.points[1], d.points[2]).toFixed(2)),
     );
     line(
       a.x,
@@ -178,7 +286,7 @@ export function drawing(
     ctx.globalAlpha = 1;
     ctx.setLineDash([]);
     for (const p of ps) {
-      ctx.fillStyle = "#111821";
+      ctx.fillStyle = "#111111";
       ctx.beginPath();
       ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
       ctx.fill();
@@ -197,12 +305,16 @@ export function newDrawing(tool: string, p: Point, style: Style): Shape {
       "Horizontal line",
       "Horizontal ray",
       "Vertical line",
+      "Cross line",
       "Brush",
       "Freehand",
     ].includes(tool)
       ? [p]
       : [
             "Parallel channel",
+            "Triangle",
+            "Fib channel",
+            "Flat channel",
             "Fib extension",
             "Long position",
             "Short position",
@@ -230,6 +342,8 @@ export function stretch(s: Shape, p: Point, offset: Point): Shape {
       ],
     };
   }
+  if (s.tool === "Triangle")
+    return { ...s, points: [a, p, { t: a.t, p: p.p }] };
   return {
     ...s,
     points: s.points.length === 3 ? [a, p, { t: a.t, p: offset.p }] : [a, p],

@@ -25,12 +25,29 @@ export function sameValue(a: unknown, b: unknown): boolean {
 
 type Key = keyof Pref;
 const units: [string, Key[]][] = [
-  ["chart layout and indicators", ["cells", "count"]],
-  ["theme and background", ["theme", "bg", "gridColor"]],
-  ["wick colours", ["wick", "customWick"]],
-  ["border colours", ["border", "customBorder"]],
+  ["chart layout and indicators", ["cells", "count", "arrangement"]],
+  [
+    "theme and background",
+    [
+      "theme",
+      "bg",
+      "gridColor",
+      "axisColor",
+      "crossColor",
+      "lineColor",
+      "axisBorder",
+    ],
+  ],
+  ["wick colours", ["wick", "downWick", "customWick"]],
+  ["border colours", ["border", "downBorder", "customBorder"]],
+  ["chart templates", ["looks", "defaultLook"]],
+  [
+    "templates",
+    ["templates", "defaultLayout", "defaultStudy", "defaultDrawing"],
+  ],
   ["favourite intervals", ["favFrames"]],
   ["favourite studies", ["favStudies"]],
+  ["custom watchlists", ["lists", "activeList"]],
   ["watchlist favourites", ["stars"]],
   ["display name", ["displayName"]],
   ["time zone", ["zone"]],

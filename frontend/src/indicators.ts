@@ -1,3 +1,5 @@
+import { sourceValue } from "./appearance";
+import { usesSource } from "./domain";
 import { Bar, Study, Series, closeAt } from "./domain";
 type V = number[];
 function roll(x: V, n: number, fn: (w: V) => number) {
@@ -49,7 +51,8 @@ function stoch(c: V, h: V, l: V, n: number) {
   );
 }
 export function calc(b: Bar[], s: Study): Series[] {
-  const c = b.map((x) => x.close),
+  const priceSource = usesSource.includes(s.name) ? s.source : undefined;
+  const c = b.map((x) => sourceValue(x, priceSource)),
     h = b.map((x) => x.high),
     l = b.map((x) => x.low),
     vol = b.map((x) => x.volume ?? NaN),
@@ -67,7 +70,10 @@ export function calc(b: Bar[], s: Study): Series[] {
       Math.abs(l[i] - (c[i - 1] ?? c[i])),
     ),
   );
-  const atr = wild(tr, n),
+  const atr = wild(
+      tr.map((v, i) => (i ? v : NaN)),
+      n,
+    ),
     mid = (n: number) => {
       const a = roll(h, n, high),
         d = roll(l, n, low);
@@ -78,7 +84,283 @@ export function calc(b: Bar[], s: Study): Series[] {
       const m = avg(w);
       return Math.sqrt(avg(w.map((v) => (v - m) ** 2)));
     });
+  const ratio = (a: number, d: number) =>
+    d !== 0 && Number.isFinite(a) && Number.isFinite(d) ? a / d : NaN;
+  const diff = (v: V) => v.map((x, i) => x - v[i - 1]);
+  const roc = (v: V, m: number) =>
+    v.map((x, i) => 100 * (ratio(x, v[i - m]) - 1));
+  const midpoint = () => h.map((v, i) => (v + l[i]) / 2);
   switch (s.name) {
+    case "RMA":
+      return [line(wild(c, n))];
+    case "ALMA": {
+      const weights = Array.from({ length: n }, (_, i) =>
+        Math.exp(-((i - 0.85 * (n - 1)) ** 2) / (2 * (n / 6) ** 2)),
+      );
+      const den = sum(weights);
+      return [
+        line(roll(c, n, (w) => sum(w.map((v, i) => v * weights[i])) / den)),
+      ];
+    }
+    case "KAMA": {
+      const noise = roll(diff(c).map(Math.abs), n, sum);
+      let last = c[n - 1];
+      return [
+        line(
+          c.map((v, i) => {
+            if (i < n) return NaN;
+            const er = noise[i] === 0 ? 0 : Math.abs(v - c[i - n]) / noise[i];
+            const alpha = (er * (2 / 3 - 2 / 31) + 2 / 31) ** 2;
+            last += alpha * (v - last);
+            return last;
+          }),
+        ),
+      ];
+    }
+    case "Moving Average Ribbon":
+      return [1, 2, 3, 4].map((m) => line(sma(c, m * n), "SMA " + m * n));
+    case "Linear Regression": {
+      const center = (n - 1) / 2,
+        ss = (n * (n * n - 1)) / 12;
+      return [
+        line(
+          roll(
+            c,
+            n,
+            (w) =>
+              avg(w) + (center * sum(w.map((v, i) => v * (i - center)))) / ss,
+          ),
+        ),
+      ];
+    }
+    case "Moving Average Envelopes": {
+      const m = sma(c, n);
+      return [
+        line(m),
+        line(
+          m.map((v) => v * (1 + k / 100)),
+          "Upper",
+        ),
+        line(
+          m.map((v) => v * (1 - k / 100)),
+          "Lower",
+        ),
+      ];
+    }
+    case "Awesome Oscillator":
+    case "Accelerator Oscillator": {
+      const m = midpoint(),
+        long = sma(m, 34),
+        ao = sma(m, 5).map((v, i) => v - long[i]),
+        sig = sma(ao, 5);
+      return [
+        line(
+          s.name === "Awesome Oscillator" ? ao : ao.map((v, i) => v - sig[i]),
+          s.name,
+          true,
+        ),
+      ];
+    }
+    case "TRIX":
+      return [line(roc(ema(ema(ema(c, n), n), n), 1))];
+    case "Chande Momentum Oscillator": {
+      const delta = diff(c),
+        a = wild(delta, n),
+        d = wild(delta.map(Math.abs), n);
+      return [line(a.map((v, i) => (d[i] === 0 ? 0 : 100 * ratio(v, d[i]))))];
+    }
+    case "PPO": {
+      const long = ema(c, slow),
+        base = ema(c, n).map((v, i) => 100 * ratio(v - long[i], long[i])),
+        signal = ema(base, smooth);
+      return [
+        line(base),
+        line(signal, "Signal"),
+        line(
+          base.map((v, i) => v - signal[i]),
+          "Histogram",
+          true,
+        ),
+      ];
+    }
+    case "Balance of Power":
+      return [
+        line(
+          b.map((x) =>
+            x.high === x.low ? 0 : (x.close - x.open) / (x.high - x.low),
+          ),
+        ),
+      ];
+    case "True Strength Index": {
+      const d = diff(c),
+        twice = (x: V) => ema(ema(x, slow), n),
+        m = twice(d.map(Math.abs));
+      return [line(twice(d).map((v, i) => 100 * ratio(v, m[i])))];
+    }
+    case "Coppock Curve": {
+      const r = roc(c, 11);
+      return [
+        line(
+          wma(
+            roc(c, 14).map((v, i) => v + r[i]),
+            10,
+          ),
+        ),
+      ];
+    }
+    case "Ultimate Oscillator": {
+      const bp = c.map((v, i) => v - Math.min(l[i], c[i - 1])),
+        legs = [7, 14, 28].map((n) => {
+          const den = roll(tr, n, sum);
+          return roll(bp, n, sum).map((v, i) => ratio(v, den[i]));
+        });
+      return [
+        line(
+          c.map(
+            (_, i) =>
+              (100 * (4 * legs[0][i] + 2 * legs[1][i] + legs[2][i])) / 7,
+          ),
+        ),
+      ];
+    }
+    case "Know Sure Thing": {
+      const a = [10, 15, 20, 30].map((p, i) =>
+        sma(roc(c, p), i === 3 ? 15 : 10),
+      );
+      const v = c.map(
+        (_, i) => a[0][i] + 2 * a[1][i] + 3 * a[2][i] + 4 * a[3][i],
+      );
+      return [line(v), line(sma(v, 9), "Signal")];
+    }
+    case "Fisher Transform": {
+      const m = midpoint(),
+        lo = roll(m, n, low),
+        hi = roll(m, n, high);
+      let smoothed = 0,
+        fish = 0;
+      const out = m.map((v, i) => {
+        if (i < n - 1) return NaN;
+        const pos = hi[i] === lo[i] ? 0 : (v - lo[i]) / (hi[i] - lo[i]) - 0.5;
+        smoothed = Math.max(
+          -0.999,
+          Math.min(0.999, 0.66 * pos + 0.67 * smoothed),
+        );
+        return (fish = Math.atanh(smoothed) + 0.5 * fish);
+      });
+      return [
+        line(out),
+        line(
+          out.map((_, i) => (i ? out[i - 1] : NaN)),
+          "Trigger",
+        ),
+      ];
+    }
+    case "Bollinger Band Width":
+    case "Bollinger %B": {
+      const m = sma(c, n),
+        d = sd();
+      return [
+        line(
+          m.map((v, i) =>
+            s.name === "Bollinger %B"
+              ? ratio(c[i] - v + k * d[i], 2 * k * d[i])
+              : 100 * ratio(2 * k * d[i], v),
+          ),
+        ),
+      ];
+    }
+    case "ATR Percentage":
+      return [line(atr.map((v, i) => 100 * ratio(v, c[i])))];
+    case "Chandelier Exit":
+      return [
+        line(
+          roll(h, n, high).map((v, i) => v - k * atr[i]),
+          "Long",
+        ),
+        line(
+          roll(l, n, low).map((v, i) => v + k * atr[i]),
+          "Short",
+        ),
+      ];
+    case "Chaikin Volatility":
+      return [
+        line(
+          roc(
+            ema(
+              h.map((v, i) => v - l[i]),
+              n,
+            ),
+            slow,
+          ),
+        ),
+      ];
+    case "Historical Volatility": {
+      const ret = c.map((x, i) => Math.log(x / c[i - 1]));
+      return [
+        line(
+          roll(ret, n, (w) => {
+            const m = avg(w);
+            return (
+              100 * Math.sqrt((252 * sum(w.map((x) => (x - m) ** 2))) / (n - 1))
+            );
+          }),
+        ),
+      ];
+    }
+    case "VWMA": {
+      const den = roll(vol, n, sum);
+      return [
+        line(
+          roll(
+            c.map((v, i) => v * vol[i]),
+            n,
+            sum,
+          ).map((v, i) => ratio(v, den[i])),
+        ),
+      ];
+    }
+    case "Chaikin Money Flow":
+    case "Accumulation/Distribution": {
+      const flow = c.map(
+        (v, i) =>
+          vol[i] * (h[i] === l[i] ? 0 : (2 * v - h[i] - l[i]) / (h[i] - l[i])),
+      );
+      if (s.name === "Accumulation/Distribution") {
+        let total = 0;
+        return [line(flow.map((x) => (total += x)))];
+      }
+      const den = roll(vol, n, sum);
+      return [line(roll(flow, n, sum).map((v, i) => ratio(v, den[i])))];
+    }
+    case "Volume Oscillator": {
+      const long = ema(vol, slow);
+      return [
+        line(ema(vol, n).map((v, i) => 100 * ratio(v - long[i], long[i]))),
+      ];
+    }
+    case "Price Volume Trend": {
+      let total = 0;
+      return [
+        line(
+          c.map(
+            (v, i) =>
+              (total += vol[i] * (i ? ratio(v - c[i - 1], c[i - 1]) : 0)),
+          ),
+        ),
+      ];
+    }
+    case "Ease of Movement":
+      return [
+        line(
+          sma(
+            diff(midpoint()).map((v, i) =>
+              ratio(v * (h[i] - l[i]) * 1e8, vol[i]),
+            ),
+            n,
+          ),
+        ),
+      ];
+
     case "SMA":
       return [line(sma(c, n))];
     case "EMA":

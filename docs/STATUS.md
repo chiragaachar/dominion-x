@@ -1,3 +1,5 @@
+> Historical baseline. For the professional workspace see [implementation status](IMPLEMENTATION_CHECKLIST.md) and [verification](TEST_RESULTS.md).
+
 # Dominion X v4.0 · release and verification report
 
 23 December 2026 · Private analysis workspace. The login site and API service are deployed. The owner account has a verified email, an approved profile and the administrator role. Community market distribution remains disabled. The private Exness check below was a point-in-time server check.

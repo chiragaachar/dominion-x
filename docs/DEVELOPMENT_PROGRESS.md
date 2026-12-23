@@ -1,0 +1,29 @@
+# Development progress
+
+## 23 December 2026 · Audit and design decisions
+
+- Phase 1 inspected the existing private repository, production revision 430409f, preview b150ba1, Railway service and milestones, Vercel deployment and variable names, Supabase project health, migrations, approval role count and policy metadata. No secret values, account rows or user content were exported. The current service logged separate resolution, fresh tick and OHLC milestones for all eleven names at startup. These events are emitted once per process.
+- Phase 2 established the [parity inventory](FEATURE_PARITY.md). Keep the approved stack and one privately synced workspace. Use a versioned document reader rather than altering the accounts database for preferences. Keep data-dependent controls honest and unsupported services off.
+
+## First implementation checkpoint
+
+- Phase 3 introduced a neutral token palette, white vector logo, raster PWA icons, responsive sign-in and loading identity, dark, light and system appearance, and offline gating. No splash delay. The authentication workflow remains intact.
+- Phase 4 added validation of optional two-sided ticks, 11 time-based price views, 32 preset intervals, typed interval shortcuts, recent selections and more scales. Ask is optional. Source access and retention flags are unchanged.
+- Phases 5–6 introduced settings drafts, named presets, management and import, 16-cell versioned preferences, a crosshair data window and grid focus. Existing private drawing data survives upgrades. No new database objects.
+- The original 14 browser cases were rerun. Two selectors needed exact matches after Save layout was added. All affected cases passed on rerun. Isolated tests covered 11 price renderers, 9 grid counts, template management and independent session restoration of applied settings. All 21 local frontend tests, 33 backend tests and local SQL policies passed. See TEST_RESULTS.md for final checks.
+
+## Second implementation checkpoint · 23 December 2026
+
+- Phase 4 added bounded price-free milestones to distinguish an initial quote from a subsequent valid event at least a minute later. The earlier process recorded a stream interruption. Post-deployment verification must use new event times.
+- Phase 5 expanded to 34 drawings and 60 studies. Added a searchable drawing and study tree, UTC coordinate editing, groups, persistent mode, favourites, stacking, locks, same-symbol clipboard and visibility. Added source, pane and interval control, study descriptions and independent numerical checks. Aligned ATR seeding with the first full set of prior-close ranges.
+- Phases 6–7 added named watchlists, list file validation, order and two column sets. Added a screener using completed daily measures derived from authorized reads that the service already performs. Technical snapshots are separate from current quotes. No new upstream subscriptions.
+- Phases 8–9 added multi-size, offline/cache, geometry, study, list, screener, performance and security checks. See the test report for scope and the open acceptance matrix. The full local suite passed after disambiguating the Group and Ungroup controls in the browser test.
+- Phase 10 is gated on the new candidate's preview, PR and CI, followed by service health, authentication boundaries and all eleven instrument milestones. No credentials, membership records, service subscriptions, database schema or distribution settings changed.
+
+## Next development sequence
+
+1. Check the latest deployment record and the [checklist](IMPLEMENTATION_CHECKLIST.md) before changing code. Confirm private owner chart prices, stale transitions and same-symbol timestamps against the authorized source. Do not infer distribution rights.
+2. Add instrument comparison with a shared starting timestamp, pane-specific appearances, manual grid splitters and independent drawing scopes. Migrate the version 2 document additively, preserve default symbol-scoped drawings and extend conflict tests.
+3. Finish numerical references and per-plot style controls. Add separate synthetic bar constructors only after defining path, reversal, timestamp and replay policies with no invented intrabar history.
+4. Design the isolated paper ledger, instrument metadata, conversion and cost rules, partial fills and replay accounts. Test all simulation invariants with fixtures before presenting orders. Do not route any real-money orders.
+5. Extend durable server alerts, touch menus and device acceptance. Keep vendor adapters gated until the owner has approved any necessary service and the license covers intended use.

@@ -10,29 +10,19 @@ import {
   ShieldCheck,
   Clock3,
 } from "lucide-react";
-import Landscape from "../src/Landscape";
+import { Brand, Motto, Opening } from "../src/Brand";
 import { db, User } from "../src/cloud";
 const Terminal = dynamic(() => import("../src/Terminal"), {
   ssr: false,
-  loading: () => <div className="center">Opening workspace…</div>,
+  loading: () => <Opening />,
 });
-function Brand() {
-  return (
-    <div className="brand">
-      <img src="/mark.svg" alt="" width="39" height="38" />
-      <div>
-        DOMINION <em>X</em>
-        <small>Powered by ICT Dominions</small>
-      </div>
-    </div>
-  );
-}
 export default function Access() {
   const [user, setUser] = useState<User | null>(null),
     [mode, setMode] = useState("Sign in"),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
     [show, setShow] = useState(false),
+    [checking, checked] = useState(true),
     [online, setOnline] = useState(true),
     [signed, setSigned] = useState(false);
   const resend = mode === "Resend confirmation",
@@ -50,9 +40,13 @@ export default function Access() {
       version = 0;
     async function refresh() {
       const id = ++version;
-      if (!db) return;
+      if (!db || !navigator.onLine) {
+        checked(false);
+        return;
+      }
       const session = (await db.auth.getSession()).data.session;
       if (!alive || id !== version) return;
+      checked(false);
       setSigned(!!session);
       if (!session) {
         setUser(null);
@@ -64,6 +58,7 @@ export default function Access() {
         .eq("id", session.user.id)
         .maybeSingle();
       if (!alive || id !== version) return;
+      if (!navigator.onLine) return;
       setUser(error ? null : data);
       if (error || !data)
         setMessage("Could not verify membership. Please sign in again.");
@@ -77,9 +72,12 @@ export default function Access() {
       } else setTimeout(refresh, 0);
     });
     const timer = setInterval(refresh, 15000);
+    window.addEventListener("online", refresh);
+    void refresh();
     return () => {
       alive = false;
       clearInterval(timer);
+      window.removeEventListener("online", refresh);
       sub?.data.subscription.unsubscribe();
       window.removeEventListener("online", status);
       window.removeEventListener("offline", status);
@@ -147,8 +145,23 @@ export default function Access() {
       setBusy(false);
     }
   }
-  if (online && user?.status === "approved" && !recovery)
-    return <Terminal key={user.id} user={user} logout={logout} />;
+  if (checking) return <Opening />;
+  if (user?.status === "approved" && !recovery)
+    return (
+      <>
+        <div
+          inert={!online}
+          style={{ visibility: online ? "visible" : "hidden" }}
+        >
+          <Terminal key={user.id} user={user} logout={logout} />
+        </div>
+        {!online && (
+          <div className="offlineVeil">
+            <Opening>Offline · Waiting for reconnection</Opening>
+          </div>
+        )}
+      </>
+    );
   const switchTo = (m: string) => {
     setMode(m);
     setMessage("");
@@ -157,28 +170,11 @@ export default function Access() {
   return (
     <main className="access">
       <section className="art">
-        <div className="graticule" />
-        <Landscape />
-        <div className="scales" />
         <Brand />
-        <div className="caption">
-          <div className="kicker">
-            <i /> PRIVATE WORKSPACE
-          </div>
-          <h1>
-            Market analysis
-            <br />
-            in <em>focus.</em>
-          </h1>
-        </div>
-        <footer>
-          ICT DOMINIONS <span> / </span> RESEARCH TERMINAL
-        </footer>
+        <Motto />
+        <footer>Powered by ICT Dominions</footer>
       </section>
       <section className="entry">
-        <div className="mobileBrand">
-          <Brand />
-        </div>
         <div className="signin">
           {signed && !recovery ? (
             <>
@@ -317,9 +313,6 @@ export default function Access() {
             </>
           )}
         </div>
-        <footer>
-          DOMINION X <span> / </span> V4.0
-        </footer>
       </section>
     </main>
   );

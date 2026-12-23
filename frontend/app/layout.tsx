@@ -2,6 +2,7 @@ import "@fontsource-variable/inter/wght.css";
 import "@fontsource/ibm-plex-mono/latin-400.css";
 import "./theme.css";
 import "./workspace.css";
+import "./terminal.css";
 import { connection } from "next/server";
 export const metadata = {
   title: "Dominion X · ICT Dominions",
@@ -11,7 +12,7 @@ export const metadata = {
   robots: { index: false, follow: false },
 };
 export const viewport = {
-  themeColor: "#0c1116",
+  themeColor: "#000000",
   width: "device-width",
   initialScale: 1,
 };

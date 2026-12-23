@@ -1,6 +1,10 @@
+import { lineStyle, sourceValue } from "./appearance";
 import { useEffect, useRef, useState, useMemo, useCallback } from "react";
 import {
   createChart,
+  BarSeries,
+  AreaSeries,
+  BaselineSeries,
   LineSeries,
   CandlestickSeries,
   HistogramSeries,
@@ -25,6 +29,7 @@ import {
   duration,
   ha,
   overlays,
+  volumeStudies,
   period,
   stamp,
 } from "./domain";
@@ -40,12 +45,19 @@ import {
   RotateCcw,
   Minus,
   Camera,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import { fillBand, Band } from "./cloudBand";
 import { drawing, dist, newDrawing, snap, stretch, XY } from "./drawing";
 import { QuoteWindow, applyUpdates, mergeHistory } from "./stream";
 import { get, api } from "./cloud";
-type Main = ISeriesApi<"Candlestick"> | ISeriesApi<"Line">;
+type Main =
+  | ISeriesApi<"Candlestick">
+  | ISeriesApi<"Line">
+  | ISeriesApi<"Bar">
+  | ISeriesApi<"Area">
+  | ISeriesApi<"Baseline">;
 export type Replay = {
   digits?: number;
   bars: Bar[];
@@ -65,6 +77,12 @@ type Props = {
   p: Pref;
   activate: () => void;
   quote?: QuoteWindow;
+  previous?: number;
+  inspect: boolean;
+  dismissInspector: () => void;
+  maximize?: () => void;
+  focusedPane: boolean;
+  notify: (message: string) => void;
   state: string;
   now: number;
   tool: string;
@@ -146,14 +164,26 @@ export default function Chart(props: Props) {
     first = useRef(true),
     prepend = useRef(0);
   const shapes = p.draw[symbol] || [];
-  const studyKey = JSON.stringify(cell.studies.filter((x) => x.show)),
+  const [readings, setReadings] = useState<{
+    key: string;
+    results: Series[][];
+    bars: Bar[];
+  } | null>(null);
+  const studyKey = JSON.stringify(
+      cell.studies.filter(
+        (x) => x.show && (!x.visibleFrame || x.visibleFrame === frame),
+      ),
+    ),
     sourceKey = cell.studies
       .filter((x) => x.show && x.frame && x.frame !== frame)
       .map((x) => x.frame)
       .sort()
       .join(",");
   const playing = !!replay;
-  const precision = replay?.digits ?? quote?.digits ?? digits;
+  const precision =
+    p.pricePrecision < 0
+      ? (replay?.digits ?? quote?.digits ?? digits)
+      : p.pricePrecision;
   const precisionRef = useRef(precision);
   precisionRef.current = precision;
   const bands = useRef<Band[]>([]);
@@ -379,6 +409,8 @@ export default function Chart(props: Props) {
         .reverse()
         .find(
           (d) =>
+            !d.hidden &&
+            (!d.frame || d.frame === v.cell.frame) &&
             (!v.replay || d.points.every((pt) => pt.t <= end.time)) &&
             drawing(ctx, d, xy, width, height, false, at),
         );
@@ -408,10 +440,10 @@ export default function Chart(props: Props) {
       autoSize: true,
       layout: {
         background: { type: ColorType.Solid, color: p.bg },
-        textColor: "#8c9ba9",
+        textColor: "#a0a0a0",
         fontFamily: "IBM Plex Mono",
         fontSize: 11,
-        panes: { separatorColor: "#374350", enableResize: true },
+        panes: { separatorColor: "#737373", enableResize: true },
       },
       rightPriceScale: { borderVisible: false },
       timeScale: {
@@ -427,10 +459,26 @@ export default function Chart(props: Props) {
       },
     });
     chart.current = ch;
+    const side = p.scaleSide.toLowerCase(),
+      config = { priceScaleId: side };
     const series: Main =
-      type === "Line"
-        ? ch.addSeries(LineSeries, { color: p.up, lineWidth: 2 })
-        : ch.addSeries(CandlestickSeries);
+      type === "OHLC bars" || type === "HLC bars"
+        ? ch.addSeries(BarSeries, {
+            ...config,
+            openVisible: type === "OHLC bars",
+          })
+        : type === "Area"
+          ? ch.addSeries(AreaSeries, config)
+          : type === "Baseline"
+            ? ch.addSeries(BaselineSeries, config)
+            : ["Line", "Line with markers", "Step line"].includes(type)
+              ? ch.addSeries(LineSeries, {
+                  ...config,
+                  pointMarkersVisible: type === "Line with markers",
+                  pointMarkersRadius: 2,
+                  lineType: type === "Step line" ? 1 : 0,
+                })
+              : ch.addSeries(CandlestickSeries, config);
     main.current = series;
     first.current = true;
     setReady((v) => v + 1);
@@ -442,6 +490,9 @@ export default function Chart(props: Props) {
         { width: w, height: h } = ch.paneSize(),
         ratio = window.devicePixelRatio;
       if (!w || !h) return;
+      const left = ch.priceScale("left").width();
+      overlay.style.left = left + "px";
+      node.parentElement?.style.setProperty("--scaleInset", left + "px");
       if (
         overlay.width !== Math.round(w * ratio) ||
         overlay.height !== Math.round(h * ratio)
@@ -455,7 +506,47 @@ export default function Chart(props: Props) {
       ctx.clearRect(0, 0, w, h);
       const v = live.current;
       const visible = ch.timeScale().getVisibleLogicalRange();
+      if (v.p.watermark) {
+        ctx.save();
+        ctx.fillStyle = v.p.axisColor;
+        ctx.globalAlpha = v.p.watermarkOpacity / 100;
+        ctx.font = "bold " + Math.min(w / 7, h / 4) + "px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText(symbol, w / 2, h * 0.53);
+        ctx.restore();
+      }
       if (visible) {
+        if (v.p.showExtremes && shown.current.length) {
+          let hi = -Infinity,
+            lo = Infinity;
+          for (
+            let i = Math.max(0, Math.ceil(visible.from));
+            i <= Math.min(shown.current.length - 1, visible.to);
+            i++
+          ) {
+            const bar = shown.current[i];
+            hi = Math.max(hi, bar.high);
+            lo = Math.min(lo, bar.low);
+          }
+          ctx.save();
+          ctx.font = "11px Arial";
+          ctx.textAlign = "right";
+          for (const [label, value] of [
+            ["H", hi],
+            ["L", lo],
+          ] as const) {
+            if (!Number.isFinite(value)) continue;
+            const y = series.priceToCoordinate(value);
+            if (y === null || y < 0 || y > h) continue;
+            ctx.fillStyle = v.p.axisColor;
+            ctx.fillText(
+              label + " " + value.toFixed(precisionRef.current),
+              w - 6,
+              Math.max(11, Math.min(h - 3, y + (label === "H" ? -5 : 12))),
+            );
+          }
+          ctx.restore();
+        }
         for (const band of bands.current) {
           fillBand(
             ctx,
@@ -464,8 +555,8 @@ export default function Chart(props: Props) {
             Math.min(visible.to, raw.current.length - 1),
             (i) => ch.timeScale().logicalToCoordinate(i as Logical),
             (price) => series.priceToCoordinate(price),
-            v.p.up,
-            v.p.down,
+            v.p.lineColor,
+            "#737373",
           );
         }
       }
@@ -496,6 +587,8 @@ export default function Chart(props: Props) {
       if (!v.hidden && raw.current.length) {
         for (const d of v.p.draw[v.cell.symbol] || [])
           if (
+            !d.hidden &&
+            (!d.frame || d.frame === v.cell.frame) &&
             d.id !== draft.current?.id &&
             (!v.replay ||
               d.points.every((pt) => pt.t <= raw.current.at(-1)!.time))
@@ -603,10 +696,16 @@ export default function Chart(props: Props) {
       paint();
       const shot = ch.takeScreenshot();
       const ctx = shot.getContext("2d")!;
-      ctx.drawImage(overlay, 0, 0);
-      ctx.fillStyle = p.up;
-      ctx.font = "bold 18px sans-serif";
-      ctx.fillText("Dominion X · " + symbol + " · " + frame, 20, 30);
+      ctx.drawImage(
+        overlay,
+        Math.round(ch.priceScale("left").width() * window.devicePixelRatio),
+        0,
+      );
+      if (live.current.p.brandSnapshot) {
+        ctx.fillStyle = live.current.p.axisColor;
+        ctx.font = "bold 18px sans-serif";
+        ctx.fillText("Dominion X · " + symbol + " · " + frame, 20, 30);
+      }
       const link = document.createElement("a");
       link.download = symbol + "-" + frame + ".png";
       link.href = shot.toDataURL();
@@ -624,26 +723,79 @@ export default function Chart(props: Props) {
       main.current = null;
       ch.remove();
     };
-  }, [symbol, frame, type, p.zone, index, p.bg, p.up, xy, findDrawing]);
+  }, [
+    symbol,
+    frame,
+    type,
+    p.zone,
+    index,
+    p.bg,
+    p.scaleSide,
+    p.source,
+    p.lineColor,
+    xy,
+    findDrawing,
+  ]);
   useEffect(() => {
     const ch = chart.current!,
       series = main.current!;
-    const grid = { color: p.gridColor, visible: p.grid };
+    const grid = { color: p.gridColor };
+    const axis = { borderVisible: p.scaleBorder, borderColor: p.axisBorder };
+    const mode =
+      p.mode === "Percentage"
+        ? PriceScaleMode.Percentage
+        : p.mode === "Log"
+          ? PriceScaleMode.Logarithmic
+          : p.mode === "Indexed to 100"
+            ? PriceScaleMode.IndexedTo100
+            : PriceScaleMode.Normal;
+    const price = {
+      ...axis,
+      mode,
+      invertScale: p.invert,
+      scaleMargins: { top: p.marginTop / 100, bottom: p.marginBottom / 100 },
+    };
+    const cross = {
+      color: p.crossColor,
+      style: lineStyle(p.crossStyle),
+      width: p.crossWidth as 1 | 2 | 3 | 4,
+      labelVisible: p.crossLabels,
+      labelBackgroundColor: p.theme === "Light" ? "#525252" : "#555555",
+    };
     ch.applyOptions({
       layout: {
         background: { type: ColorType.Solid, color: p.bg },
-        textColor: p.theme === "Dark" ? "#8c9aa8" : "#4c5a66",
+        textColor: p.axisColor,
+        fontSize: p.axisSize,
+        panes: {
+          separatorColor: p.axisBorder,
+          separatorHoverColor: p.crossColor,
+        },
       },
-      grid: { horzLines: grid, vertLines: grid },
+      grid: {
+        horzLines: { ...grid, visible: p.grid && p.gridHorizontal },
+        vertLines: { ...grid, visible: p.grid && p.gridVertical },
+      },
+      crosshair: {
+        mode: p.crosshair === "Magnet" ? 1 : p.crosshair === "Hidden" ? 2 : 0,
+        horzLine: cross,
+        vertLine: cross,
+      },
+      handleScale: {
+        axisPressedMouseMove: { time: true, price: !p.scaleLock },
+      },
       rightPriceScale: {
-        mode:
-          p.mode === "Percentage"
-            ? PriceScaleMode.Percentage
-            : p.mode === "Log"
-              ? PriceScaleMode.Logarithmic
-              : PriceScaleMode.Normal,
+        ...price,
+        visible: p.scaleVisible && p.scaleSide === "Right",
+      },
+      leftPriceScale: {
+        ...price,
+        visible: p.scaleVisible && p.scaleSide === "Left",
       },
       timeScale: {
+        ...axis,
+        visible: p.showTime,
+        secondsVisible: p.showSeconds && frame.endsWith("s"),
         tickMarkFormatter: (t: Time) =>
           period(frame) >= 86400
             ? new Date(Number(t) * 1000).toLocaleDateString("en-GB", {
@@ -655,28 +807,109 @@ export default function Chart(props: Props) {
       },
     });
     series.applyOptions({
-      upColor: p.up,
-      downColor: p.down,
-      color: p.up,
+      upColor: type.endsWith("bars")
+        ? p.lineColor
+        : !p.bodies || type === "Hollow candles"
+          ? "transparent"
+          : p.up,
+      downColor: type.endsWith("bars")
+        ? p.axisColor
+        : !p.bodies
+          ? "transparent"
+          : p.down,
+      color: p.lineColor,
+      lineColor: p.lineColor,
+      lineWidth: p.lineWidth as 1 | 2 | 3 | 4,
+      lineStyle: lineStyle(p.lineStyle),
+      topColor: p.lineColor + "45",
+      bottomColor: p.lineColor + "04",
+      topLineColor: p.lineColor,
+      bottomLineColor: p.axisColor,
+      topFillColor1: p.lineColor + "34",
+      topFillColor2: p.lineColor + "05",
+      bottomFillColor1: p.axisColor + "05",
+      bottomFillColor2: p.axisColor + "40",
+      borderVisible: p.borders,
+      wickVisible: p.wicks,
       borderUpColor: p.customBorder ? p.border : p.up,
-      borderDownColor: p.customBorder ? p.border : p.down,
+      borderDownColor: p.customBorder ? p.downBorder : p.down,
       wickUpColor: p.customWick ? p.wick : p.up,
-      wickDownColor: p.customWick ? p.wick : p.down,
+      wickDownColor: p.customWick ? p.downWick : p.down,
       priceFormat: { type: "price", precision, minMove: 10 ** -precision },
-      lastValueVisible: !!replay || isLive,
-      priceLineVisible: !!replay || isLive,
+      lastValueVisible: p.priceLabels && (!!replay || isLive),
+      priceLineVisible: p.lastPrice && (!!replay || isLive),
+      priceLineColor: p.lineColor,
+      priceLineWidth: p.priceWidth as 1 | 2 | 3 | 4,
+      priceLineStyle: lineStyle(p.priceStyle),
     });
     repaint.current();
-  }, [p, precision, ready, frame, replay, isLive]);
+  }, [p, precision, ready, frame, replay, isLive, type]);
+  useEffect(() => {
+    const s = main.current!,
+      active = !replay && isLive && p.showQuotes;
+    const items = [
+      ["Bid", active ? quote?.price : undefined],
+      ["Ask", active ? quote?.ask : undefined],
+      ["Prev", !replay && p.previousClose ? props.previous : undefined],
+    ] as const;
+    const levels = items.flatMap(([title, value]) =>
+      typeof value === "number" && Number.isFinite(value)
+        ? [
+            s.createPriceLine({
+              price: value,
+              title,
+              color: p.axisColor,
+              lineStyle: title === "Ask" ? 2 : 1,
+              lineWidth: 1,
+              axisLabelVisible: true,
+            }),
+          ]
+        : [],
+    );
+    return () => {
+      if (main.current === s)
+        for (const line of levels) s.removePriceLine(line);
+    };
+  }, [
+    ready,
+    replay,
+    isLive,
+    quote?.price,
+    quote?.ask,
+    p.showQuotes,
+    p.previousClose,
+    props.previous,
+    p.axisColor,
+  ]);
+  useEffect(() => {
+    chart.current?.timeScale().applyOptions({ rightOffset: p.rightSpace });
+  }, [ready, p.rightSpace]);
   const lastView = useRef<Bar[]>([]);
   useEffect(() => {
     const series = main.current!,
       scale = chart.current!.timeScale(),
       a = lastView.current;
+    if (type === "Baseline" && view.length)
+      series.applyOptions({
+        baseValue: { type: "price", price: sourceValue(view[0], p.source) },
+      });
     const convert = (b: Bar) =>
-      type === "Line"
-        ? { value: b.close, time: ts(b.time) }
-        : { ...b, time: ts(b.time) };
+      ["Line", "Line with markers", "Step line", "Area", "Baseline"].includes(
+        type,
+      )
+        ? { time: ts(b.time), value: sourceValue(b, p.source) }
+        : type === "High-low"
+          ? {
+              time: ts(b.time),
+              low: b.low,
+              high: b.high,
+              open: b.low,
+              close: b.high,
+              color: p.lineColor,
+              borderColor: p.lineColor,
+              wickColor: p.lineColor,
+            }
+          : { ...b, time: ts(b.time) };
     if (playing && view.length < a.length) {
       for (const plot of plots.current) plot.setData([]);
       bands.current = [];
@@ -697,7 +930,7 @@ export default function Chart(props: Props) {
     else series.setData(view.map(convert) as never);
     lastView.current = view;
     if (view.length && first.current) {
-      scale.scrollToPosition(5, false);
+      scale.scrollToPosition(p.rightSpace, false);
       first.current = false;
     }
     if (range && prepend.current)
@@ -707,10 +940,12 @@ export default function Chart(props: Props) {
       });
     prepend.current = 0;
     repaint.current();
-  }, [view, type, ready, playing]);
+  }, [view, type, ready, playing, p.source, p.lineColor, p.rightSpace]);
   useEffect(() => {
     setHover(undefined);
-    chart.current?.timeScale().scrollToPosition(5, false);
+    chart.current
+      ?.timeScale()
+      .scrollToPosition(live.current.p.rightSpace, false);
   }, [playing]);
   const submit = useRef<
     | ((data: {
@@ -760,42 +995,46 @@ export default function Chart(props: Props) {
       let pane = 0,
         idx = 0;
       const results = e.data.results as Series[][];
+      setReadings({ key: studyKey, results, bars: calculated });
       const missing: string[] = [];
       bands.current = [];
       results.forEach((rows, i) => {
         const s = studies[i],
-          layer = overlays.includes(s.name) ? 0 : ++pane;
+          layer =
+            s.pane === "On price" ||
+            (s.pane !== "Separate" && overlays.includes(s.name))
+              ? 0
+              : ++pane;
         if (
           rows.length &&
           !rows.some((row) => row.values.some(Number.isFinite))
         )
           missing.push(s.name);
-        if (s.name === "Ichimoku Cloud" && rows.length >= 4) {
+        if (layer === 0 && s.name === "Ichimoku Cloud" && rows.length >= 4) {
           bands.current.push({ a: rows[2].values, b: rows[3].values });
         }
         rows.forEach((r, j) => {
           let plot = plots.current[idx++];
           if (!plot) {
-            const color =
-              s.name === "Ichimoku Cloud"
-                ? [s.color, "#82aaff", "#39c9a0", "#f2777e"][j]
-                : [s.color, "#f4b663", "#a997ff"][j % 3];
+            const color = [s.color, p.axisColor, "#737373", p.lineColor][j % 4];
+            const base = {
+              color,
+              priceScaleId: p.scaleSide.toLowerCase(),
+              lastValueVisible: p.studyLabels,
+              priceLineVisible: false,
+            };
             plot = r.hist
-              ? ch.addSeries(
-                  HistogramSeries,
-                  { color, priceLineVisible: false, lastValueVisible: false },
-                  layer,
-                )
+              ? ch.addSeries(HistogramSeries, base, layer)
               : ch.addSeries(
                   LineSeries,
                   {
-                    color,
-                    lineWidth: 1,
+                    ...base,
+                    lineWidth: (s.width ?? 1) as 1 | 2 | 3 | 4,
+                    lineStyle: lineStyle(s.dash ?? "Solid"),
                     lineVisible: s.name !== "Parabolic SAR",
                     pointMarkersVisible: s.name === "Parabolic SAR",
                     pointMarkersRadius: 2,
-                    priceLineVisible: false,
-                    lastValueVisible: false,
+
                     title: layer && j === 0 ? s.name : "",
                     crosshairMarkerVisible: false,
                   },
@@ -828,7 +1067,15 @@ export default function Chart(props: Props) {
         for (const plot of plots.current) ch.removeSeries(plot);
       plots.current = [];
     };
-  }, [ready, studyKey, playing]);
+  }, [
+    ready,
+    studyKey,
+    playing,
+    p.axisColor,
+    p.lineColor,
+    p.scaleSide,
+    p.studyLabels,
+  ]);
   const studyEnd = playing
     ? cutoff
     : Math.max(
@@ -846,7 +1093,18 @@ export default function Chart(props: Props) {
       sources,
       end: studyEnd,
     });
-  }, [bars, frame, studyKey, sources, ready, studyEnd]);
+  }, [
+    bars,
+    frame,
+    studyKey,
+    sources,
+    ready,
+    studyEnd,
+    p.axisColor,
+    p.lineColor,
+    p.scaleSide,
+    p.studyLabels,
+  ]);
   useEffect(() => {
     repaint.current();
   }, [props.selected, props.hidden, active]);
@@ -921,7 +1179,11 @@ export default function Chart(props: Props) {
       s &&
       (!s.tool.endsWith("position") || s.points[0].p !== s.points[1].p)
     ) {
-      props.save([...shapes.filter((x) => x.id !== s.id), s]);
+      props.save(
+        shapes.some((x) => x.id === s.id)
+          ? shapes.map((x) => (x.id === s.id ? s : x))
+          : [...shapes, s],
+      );
       props.select(s.id);
     }
     draft.current = null;
@@ -929,11 +1191,35 @@ export default function Chart(props: Props) {
     repaint.current();
   }
   const b = hover && view.includes(hover) ? hover : view.at(-1);
+  const selectedBar = b ? view.lastIndexOf(b) : -1;
+  const at = bars[selectedBar];
+  const seriesAt = (id: string) => {
+    if (
+      !readings ||
+      readings.key !== studyKey ||
+      readings.bars.length > bars.length ||
+      readings.bars[selectedBar]?.time !== at?.time
+    )
+      return [];
+    const index = cell.studies
+      .filter((x) => x.show && (!x.visibleFrame || x.visibleFrame === frame))
+      .findIndex((x) => x.id === id);
+    return (readings.results[index] || []).map((row) => ({
+      name: row.name,
+      value: row.values[selectedBar],
+    }));
+  };
+  const format = (value: number) =>
+    Number.isFinite(value)
+      ? Number(value.toFixed(Math.max(2, precision))).toString()
+      : "—";
   const previous = b ? view[view.lastIndexOf(b) - 1]?.close : undefined;
   const change = b && previous ? b.close - previous : undefined;
   function resetView() {
     chart.current?.timeScale().resetTimeScale();
-    chart.current?.priceScale("right").applyOptions({ autoScale: true });
+    chart.current
+      ?.priceScale(p.scaleSide.toLowerCase())
+      .applyOptions({ autoScale: true });
   }
   function horizontal(at: Point) {
     const line = newDrawing("Horizontal line", at, p.style);
@@ -949,52 +1235,128 @@ export default function Chart(props: Props) {
       onPointerDownCapture={props.activate}
       className={"chart " + (active ? "focused" : "")}
     >
-      <div className="legend">
-        <button
-          className="legendName"
-          title="Change symbol"
-          onClick={props.searchSymbol}
-        >
-          <b>{symbol}</b>
-        </button>
-        <span className="venue">· {frame} · Exness</span>
-
-        <span className={"feedState " + (isLive && !replay ? "positive" : "")}>
-          {replay ? "Replay" : state}
-        </span>
-        {b && (
-          <div className="ohlc">
-            {(["open", "high", "low", "close"] as const).map((k) => (
-              <span key={k}>
-                {k[0].toUpperCase()}{" "}
-                <strong style={{ color: b.close >= b.open ? p.up : p.down }}>
-                  {b[k].toFixed(precision)}
-                </strong>
-              </span>
-            ))}
-            {change !== undefined && previous !== undefined && (
-              <span
-                className="barMove"
-                style={{ color: change >= 0 ? p.up : p.down }}
-              >
-                {change > 0 ? "+" : ""}
-                {change.toFixed(precision)} ({change > 0 ? "+" : ""}
-                {((100 * change) / previous).toFixed(2)}%)
-              </span>
-            )}
+      {active && props.inspect && (
+        <div className="dataWindow">
+          <div className="between">
+            <b>Data window</b>
+            <button title="Close data window" onClick={props.dismissInspector}>
+              <X />
+            </button>
           </div>
-        )}
-        <button
-          onClick={() => {
-            chart.current
-              ?.priceScale("right")
-              .applyOptions({ autoScale: true });
-            chart.current?.timeScale().scrollToPosition(5, false);
-          }}
-        >
-          Auto
-        </button>
-      </div>
+          <b>
+            {symbol} · {frame} {replay ? "· Replay" : ""}
+          </b>
+          {at ? (
+            <>
+              <p>
+                {stamp(at.time, p.zone, true)} · {p.zone}
+              </p>
+              <small>Exness · Bid candles</small>
+              {(["open", "high", "low", "close"] as const).map((k) => (
+                <div className="between" key={k}>
+                  {k}
+                  <strong>{at[k].toFixed(precision)}</strong>
+                </div>
+              ))}
+              {selectedBar > 0 && (
+                <div className="between">
+                  Change{" "}
+                  <strong>
+                    {(at.close - bars[selectedBar - 1].close).toFixed(
+                      precision,
+                    )}{" "}
+                    (
+                    {(
+                      (at.close / bars[selectedBar - 1].close - 1) *
+                      100
+                    ).toFixed(2)}
+                    %)
+                  </strong>
+                </div>
+              )}
+              <div className="between">
+                Tick volume <strong>{at.volume ?? "—"}</strong>
+              </div>
+              {cell.studies
+                .filter((s) => s.show)
+                .map((s) => (
+                  <section key={s.id}>
+                    <b>
+                      {s.name} · {s.n}
+                    </b>
+                    {seriesAt(s.id).map((r, i) => (
+                      <div className="between" key={i}>
+                        {r.name}
+                        <strong>{format(r.value)}</strong>
+                      </div>
+                    ))}
+                  </section>
+                ))}
+            </>
+          ) : (
+            <p>No candle selected</p>
+          )}
+        </div>
+      )}
+      {(p.statusLine || playing || type === "Heikin Ashi") && (
+        <div className="legend">
+          {p.showSymbol && (
+            <button
+              className="legendName"
+              title="Change symbol"
+              onClick={props.searchSymbol}
+            >
+              <b>{symbol}</b>
+            </button>
+          )}
+          {p.showVenue && <span className="venue">· {frame} · Exness</span>}
+          {type === "Heikin Ashi" && (
+            <span className="synthetic">Synthetic · HA</span>
+          )}
+
+          <span
+            className={"feedState " + (isLive && !replay ? "positive" : "")}
+          >
+            {replay ? "Replay" : state}
+          </span>
+          {b && p.showOHLC && (
+            <div className="ohlc">
+              {(["open", "high", "low", "close"] as const).map((k) => (
+                <span key={k}>
+                  {k[0].toUpperCase()}{" "}
+                  <strong>{b[k].toFixed(precision)}</strong>
+                </span>
+              ))}
+              {p.showVolume && <span>Ticks {at?.volume ?? "—"}</span>}
+              {p.showMove && change !== undefined && previous !== undefined && (
+                <span className="barMove">
+                  {change > 0 ? "+" : ""}
+                  {change.toFixed(precision)} ({change > 0 ? "+" : ""}
+                  {((100 * change) / previous).toFixed(2)}%)
+                </span>
+              )}
+            </div>
+          )}
+          <button
+            onClick={() => {
+              chart.current
+                ?.priceScale(p.scaleSide.toLowerCase())
+                .applyOptions({ autoScale: true });
+              chart.current?.timeScale().scrollToPosition(p.rightSpace, false);
+            }}
+          >
+            Auto
+          </button>
+          {props.maximize && (
+            <button
+              title={props.focusedPane ? "Restore grid" : "Maximize chart"}
+              onClick={props.maximize}
+            >
+              {props.focusedPane ? <Minimize2 /> : <Maximize2 />}
+            </button>
+          )}
+        </div>
+      )}
       <div
         className="plot"
         onContextMenu={(e) => {
@@ -1042,7 +1404,7 @@ export default function Chart(props: Props) {
           </div>
         )}
         <div className="surface" ref={host} />
-        {!!bars.length && tool === "Cursor" && !props.pick && (
+        {p.navigation && !!bars.length && tool === "Cursor" && !props.pick && (
           <div className="zoomBar">
             {["−", "+", "‹", "›", "↺"].map((label, k) => (
               <button
@@ -1124,7 +1486,7 @@ export default function Chart(props: Props) {
             )}
           </div>
         )}
-        {!!bars.length && (
+        {p.studyNames && !!bars.length && (
           <small className="plotNote">
             {!collapsed &&
               cell.studies.map((s) => (
@@ -1133,13 +1495,13 @@ export default function Chart(props: Props) {
                   className={"studyChip" + (s.show ? "" : " off")}
                 >
                   <span>
-                    {s.name} {s.n}
-                    {s.frame ? " · " + s.frame : ""}
-                    {["Volume", "Volume MA", "OBV", "MFI", "VWAP"].includes(
-                      s.name,
-                    )
-                      ? " · Tick volume"
-                      : ""}
+                    {s.name} {p.studyArgs ? s.n : ""}{" "}
+                    {p.studyValues &&
+                      seriesAt(s.id)
+                        .map((r) => format(r.value))
+                        .join(" ")}
+                    {p.studyArgs && s.frame ? " · " + s.frame : ""}
+                    {volumeStudies.includes(s.name) ? " · Tick volume" : ""}
                   </span>
                   <span className="chipActions">
                     <button
@@ -1192,7 +1554,9 @@ export default function Chart(props: Props) {
             )}
           </small>
         )}
-        {!!count && <small className="count">{duration(count)}</small>}
+        {p.countdown && !!count && (
+          <small className="count">{duration(count)}</small>
+        )}
       </div>
     </div>
   );

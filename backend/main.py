@@ -271,6 +271,7 @@ async def stream(ws: WebSocket):
         clients.add(q)
         check = time.monotonic()
         beat = 0
+        previous_screen = None
         while True:
             now = time.monotonic()
             if now - check >= 5:
@@ -289,12 +290,12 @@ async def stream(ws: WebSocket):
                         v for s, v in feed.prices.copy().items() if states[s] == "Live"
                     ]
                 )
-                await asyncio.wait_for(
-                    ws.send_json(
-                        dict(states=states, quotes=quotes, previous=feed.daily)
-                    ),
-                    3,
-                )
+                snapshot = dict(states=states, quotes=quotes, previous=feed.daily.copy())
+                metrics = feed.screen.copy()
+                if metrics != previous_screen:
+                    snapshot["screen"] = metrics
+                    previous_screen = metrics
+                await asyncio.wait_for(ws.send_json(snapshot), 3)
                 beat = now
             try:
                 t = await asyncio.wait_for(q.get(), 1)

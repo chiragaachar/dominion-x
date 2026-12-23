@@ -1,26 +1,9 @@
 /* Chart workspace */
-.terminal:not(.light) {
-  --bg: #131722;
-  --paper: #131722;
-  --raised: #2a2e39;
-  --edge: #363a45;
-  --text: #d1d4dc;
-  --muted: #9598a1;
-  --mint: #6291ff;
-}
 .terminal {
-  --divider: #050609;
-  --bull: #26a69a;
-  --bear: #ef5350;
   font:
-    13px Arial,
+    13px "Inter Variable",
+    Arial,
     sans-serif;
-}
-.terminal.light {
-  --divider: #e0e3eb;
-  --mint: #2962ff;
-  --bull: #00897b;
-  --bear: #d53944;
 }
 .terminal .positive {
   color: var(--bull);
@@ -66,7 +49,7 @@
   color: var(--text);
 }
 .terminal .favs button.on {
-  color: var(--mint);
+  color: var(--accent);
 }
 .terminal .chartType {
   border-inline: 1px solid var(--edge);
@@ -215,8 +198,8 @@
   border-bottom: 1px solid color-mix(in srgb, var(--edge) 55%, transparent);
 }
 .terminal .instrument.chosen {
-  box-shadow: inset 0 0 0 1px #2962ff;
-  background: #2962ff18;
+  box-shadow: inset 0 0 0 1px var(--text);
+  background: var(--hover);
 }
 .terminal .instrument b {
   display: flex;
@@ -231,16 +214,16 @@
   height: 19px;
   border-radius: 50%;
   font: 600 9px Arial;
-  background: #445f9e;
+  background: #494949;
   color: white;
 }
 .coin.XAUUSD,
 .coin.BTCUSD {
-  background: #d79223;
+  background: #555555;
 }
 .coin.XAGUSD,
 .coin.ETHUSD {
-  background: #717a95;
+  background: #505050;
 }
 .coin.BTCUSD,
 .coin.ETHUSD {
@@ -450,8 +433,8 @@
 }
 .intervalList .selectedInterval,
 .studyTabs button[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--mint) 16%, var(--paper));
-  color: var(--mint);
+  background: color-mix(in srgb, var(--accent) 16%, var(--paper));
+  color: var(--accent);
 }
 .terminal .panel.layoutPicker {
   top: 0;
@@ -518,7 +501,7 @@
   overflow: hidden;
 }
 .picker::backdrop {
-  background: rgba(10, 13, 21, 0.48);
+  background: rgba(0, 0, 0, 0.48);
 }
 .pickerBody {
   height: min(665px, 89dvh);
@@ -582,13 +565,13 @@
   font-size: 14px;
 }
 .symbolRows .highlight {
-  background: color-mix(in srgb, var(--mint) 12%, var(--paper));
+  background: color-mix(in srgb, var(--accent) 12%, var(--paper));
 }
 .symbolRows b {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: var(--mint);
+  color: var(--accent);
 }
 .symbolRows small {
   grid-column: 4;
@@ -715,7 +698,7 @@
   height: 6px;
 }
 .terminal .feedState.positive:before {
-  box-shadow: 0 0 0 4px #26a69a20;
+  box-shadow: 0 0 0 4px var(--text);
 }
 .terminal .legend {
   background: var(--paper);
@@ -740,7 +723,7 @@
   opacity: 0;
 }
 .chartType:focus-within {
-  outline: 1px solid var(--mint);
+  outline: 1px solid var(--accent);
 }
 .chartType option {
   font-size: 15px;
@@ -1101,7 +1084,7 @@
   .watchDivider:hover,
   .watchDivider:active,
   .watchDivider:focus-visible {
-    border-color: var(--mint);
+    border-color: var(--accent);
   }
 }
 @media (max-height: 570px) {

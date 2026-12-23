@@ -35,7 +35,9 @@ const study: Study = {
   show: true,
 };
 test("timeframes and UTC boundaries", () => {
-  assert.equal(frames.length, 25);
+  assert.equal(new Set(frames).size, 32);
+  for (const f of ["4m", "2d", "3d", "2w", "3M", "6M", "12M"])
+    assert.ok(frames.includes(f));
   for (const f of [...frames, "7s", "7m", "5h", "3d", "2w", "3M"]) {
     const t = 1714560107,
       b = bucket(t, f);
@@ -56,7 +58,7 @@ test("live bars, historical isolation and HA", () => {
   assert.equal(a.at(-1)?.high, 12);
   assert.equal(ha(a)[0].open, 1.5);
 });
-test("all 31 studies are causal and produce values", () => {
+test("all registered studies are causal and produce values", () => {
   for (const name of studies) {
     const x = calc(bars, { ...study, name }),
       y = calc(bars.slice(0, 250), { ...study, name });

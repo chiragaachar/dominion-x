@@ -300,3 +300,50 @@ def test_vendor_contract(monkeypatch):
             )
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("symbol", market.SYMBOLS)
+def test_two_sided_quote_integrity(symbol):
+    f = market.Feed()
+    f.mapping = {symbol: symbol}
+    f.state = "Live"
+    sent = []
+    f.send = sent.append
+    now = int(time.time() * 1000)
+    e = dict(instrument=symbol, bid="12.01", ask="12.015", timestamp=now)
+    f.accept(e)
+    f.accept(e)
+    f.accept({**e, "ask": "12.016"})
+    f.accept({**e, "timestamp": now - 1})
+    assert len(sent) == 2 and sent[-1]["digits"] == 3
+    assert sent[-1]["ask"] == 12.016 and sent[-1]["bar"]["close"] == 12.01
+    for i, invalid in enumerate([None, True, "?", 10, "nan", "inf"]):
+        f.accept({**e, "timestamp": now + 1 + i, "ask": invalid})
+        assert "ask" not in sent[-1] and sent[-1]["price"] == 12.01
+
+
+@pytest.mark.parametrize("symbol", market.SYMBOLS)
+def test_fresh_progress_is_bounded_and_does_not_report_prices(symbol, monkeypatch, capsys):
+    f = market.Feed()
+    f.mapping = {symbol: symbol + "m"}
+    f.state = "Live"
+    start = 1798060000000
+    clock = [start]
+    monkeypatch.setattr(market.time, "time", lambda: clock[0] / 1000)
+    event = dict(instrument=symbol + "m", bid="121.455", timestamp=start)
+    f.accept({**event, "bid": True})
+    assert not f.received
+    f.accept(event)
+    f.accept({**event, "ask": "121.965"})
+    f.accept({**event, "timestamp": start + 60000})
+    first = capsys.readouterr().out
+    assert "two_sided" in first and "tick_progress" not in first
+    f.last_disconnect = start + 15000
+    for t in [59000, 60000, 60100, 60200]:
+        clock[0] = start + t
+        f.accept({**event, "timestamp": clock[0], "ask": "121.965"})
+    second = capsys.readouterr().out
+    assert second.count("tick_progress_60s") == 1
+    assert second.count("fresh_after_reconnect") == 1
+    assert "two_sided" not in second
+    assert all(x not in first + second for x in ["121.455", "121.965", symbol + "m"])

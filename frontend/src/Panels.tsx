@@ -1,3 +1,13 @@
+import { studyGuide } from "./studyGuide";
+import { sources, lines } from "./appearance";
+import {
+  extraMA,
+  extraMomentum,
+  extraVolatility,
+  volumeStudies,
+  usesSource,
+  fixedPeriod,
+} from "./domain";
 import { useState, useEffect, useCallback } from "react";
 import {
   Star,
@@ -6,7 +16,6 @@ import {
   EyeOff,
   Download,
   Upload,
-  Share2,
   Search,
   Activity,
   Layers,
@@ -15,17 +24,15 @@ import {
   Waves,
   TrendingUp,
 } from "lucide-react";
-import { db, get, User, recent } from "./cloud";
+import { db, get, User } from "./cloud";
 import {
   Pref,
   Study,
   studies,
   frames,
   Cell,
-  Template,
   Style,
   validStudies,
-  validTemplate,
   symbols,
   stamp,
   sessions,
@@ -92,13 +99,30 @@ export function Numeric({
 }
 const categories = [
   { title: "All indicators", icon: Activity, items: studies },
-  { title: "Moving averages", icon: ChartSpline, items: studies.slice(0, 7) },
-  { title: "Momentum", icon: Activity, items: studies.slice(7, 16) },
-  { title: "Volatility", icon: Waves, items: studies.slice(16, 21) },
-  { title: "Trend", icon: TrendingUp, items: studies.slice(21, 26) },
-  { title: "Volume", icon: BarChart3, items: studies.slice(26) },
+  {
+    title: "Moving averages",
+    icon: ChartSpline,
+    items: [...studies.slice(0, 7), ...extraMA],
+  },
+  {
+    title: "Momentum",
+    icon: Activity,
+    items: [...studies.slice(7, 15), ...extraMomentum],
+  },
+  {
+    title: "Volatility",
+    icon: Waves,
+    items: [...studies.slice(15, 20), ...extraVolatility],
+  },
+  { title: "Trend", icon: TrendingUp, items: studies.slice(20, 26) },
+  { title: "Volume", icon: BarChart3, items: volumeStudies },
 ];
 const studyTitles: Record<string, string> = {
+  ALMA: "Arnaud Legoux Moving Average",
+  RMA: "Relative Moving Average",
+  KAMA: "Kaufman Adaptive Moving Average",
+  VWMA: "Volume Weighted Moving Average",
+  PPO: "Percentage Price Oscillator",
   SMA: "Simple Moving Average",
   EMA: "Exponential Moving Average",
   WMA: "Weighted Moving Average",
@@ -119,6 +143,8 @@ const studyTitles: Record<string, string> = {
 };
 export function Indicators({
   initialEdit,
+  preferences,
+  remember,
   cell,
   set,
   stars,
@@ -126,6 +152,8 @@ export function Indicators({
   notice,
 }: {
   initialEdit: string;
+  preferences: Record<string, Study>;
+  remember: (x: Record<string, Study>) => void;
   cell: Cell;
   set: (s: Study[]) => void;
   stars: string[];
@@ -133,8 +161,13 @@ export function Indicators({
   notice: Notice;
 }) {
   const [q, search] = useState(""),
-    [edit, choose] = useState(initialEdit),
+    [tab, view] = useState("Inputs"),
+    [edit, changeEdit] = useState(initialEdit),
     [category, pick] = useState(initialEdit ? "On chart" : "All indicators");
+  function choose(id: string) {
+    changeEdit(id);
+    view("Inputs");
+  }
   const current = cell.studies;
   const tabs = [
     { title: "Favourites", icon: Star, items: stars },
@@ -154,9 +187,8 @@ export function Indicators({
   function update(s: Study, a: Partial<Study>) {
     set(current.map((x) => (x.id === s.id ? { ...s, ...a } : x)));
   }
-  function add(name: string) {
-    if (current.length >= 20) return notice("Up to 20 studies per chart");
-    const s = {
+  function original(name: string) {
+    return {
       id: crypto.randomUUID(),
       name,
       n:
@@ -172,7 +204,16 @@ export function Indicators({
       factor: name === "Supertrend" ? 3 : 2,
       frame: "",
       show: true,
-      color: ["#efb566", "#9e8dff", "#5caeff", "#ed88af"][current.length % 4],
+      color: ["#999999", "#686868", "#b5b5b5", "#828282"][current.length % 4],
+    };
+  }
+  function add(name: string) {
+    if (current.length >= 20) return notice("Up to 20 studies per chart");
+    const s = {
+      ...original(name),
+      ...preferences[name],
+      id: crypto.randomUUID(),
+      name,
     };
     set([...current, s]);
     choose(s.id);
@@ -259,10 +300,7 @@ export function Indicators({
           {active.map((s) => (
             <section key={s.id}>
               <div className="row">
-                <button
-                  style={{ color: s.color }}
-                  onClick={() => choose(edit === s.id ? "" : s.id)}
-                >
+                <button onClick={() => choose(edit === s.id ? "" : s.id)}>
                   {s.name} · {s.n}
                 </button>
                 <button
@@ -279,65 +317,211 @@ export function Indicators({
                 </button>
               </div>
               {edit === s.id && (
-                <div className="formGrid">
-                  {!["Volume", "OBV", "VWAP", "Parabolic SAR"].includes(
-                    s.name,
-                  ) && (
-                    <Numeric
-                      label="Period"
-                      v={s.n}
-                      change={(n) => update(s, { n })}
-                    />
-                  )}
-                  {["MACD", "Ichimoku Cloud"].includes(s.name) && (
-                    <Numeric
-                      label="Slow"
-                      v={s.slow}
-                      change={(slow) => update(s, { slow })}
-                    />
-                  )}
-                  {["MACD", "Stochastic", "Stochastic RSI"].includes(
-                    s.name,
-                  ) && (
-                    <Numeric
-                      label="Smoothing"
-                      v={s.smooth}
-                      change={(smooth) => update(s, { smooth })}
-                    />
-                  )}
-                  {[
-                    "Bollinger Bands",
-                    "Supertrend",
-                    "Keltner Channels",
-                  ].includes(s.name) && (
-                    <Numeric
-                      label="Multiplier"
-                      v={s.factor}
-                      min={0.1}
-                      max={100}
-                      step={0.1}
-                      change={(factor) => update(s, { factor })}
-                    />
-                  )}
-                  <label>
-                    Interval
-                    <select
-                      value={s.frame}
-                      onChange={(e) => update(s, { frame: e.target.value })}
+                <>
+                  <p className="studyExplanation">
+                    {studyGuide[s.name]}{" "}
+                    {volumeStudies.includes(s.name) &&
+                      "Requires reported tick volume."}
+                  </p>
+                  <div className="studySwitch">
+                    {["Inputs", "Style", "Visibility"].map((v) => (
+                      <button
+                        key={v}
+                        className={tab === v ? "on" : ""}
+                        onClick={() => view(v)}
+                      >
+                        {v}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="formGrid" key={tab + s.id}>
+                    {tab === "Inputs" ? (
+                      <>
+                        {!fixedPeriod.includes(s.name) && (
+                          <Numeric
+                            label="Period"
+                            v={s.n}
+                            change={(n) => update(s, { n })}
+                          />
+                        )}
+                        {[
+                          "MACD",
+                          "Ichimoku Cloud",
+                          "PPO",
+                          "True Strength Index",
+                          "Chaikin Volatility",
+                          "Volume Oscillator",
+                        ].includes(s.name) && (
+                          <Numeric
+                            label="Slow"
+                            v={s.slow}
+                            change={(slow) => update(s, { slow })}
+                          />
+                        )}
+                        {[
+                          "MACD",
+                          "PPO",
+                          "Stochastic",
+                          "Stochastic RSI",
+                        ].includes(s.name) && (
+                          <Numeric
+                            label="Smoothing"
+                            v={s.smooth}
+                            change={(smooth) => update(s, { smooth })}
+                          />
+                        )}
+                        {[
+                          "Bollinger Bands",
+                          "Supertrend",
+                          "Keltner Channels",
+                          "Bollinger %B",
+                          "Bollinger Band Width",
+                          "Chandelier Exit",
+                          "Moving Average Envelopes",
+                        ].includes(s.name) && (
+                          <Numeric
+                            label="Multiplier"
+                            v={s.factor}
+                            min={0.1}
+                            max={100}
+                            step={0.1}
+                            change={(factor) => update(s, { factor })}
+                          />
+                        )}
+                        <label>
+                          Interval
+                          <select
+                            value={s.frame}
+                            onChange={(e) =>
+                              update(s, { frame: e.target.value })
+                            }
+                          >
+                            <option value="">Chart</option>
+                            <Options items={frames} />
+                          </select>
+                        </label>
+                        {usesSource.includes(s.name) && (
+                          <label>
+                            Source
+                            <select
+                              aria-label="Indicator source"
+                              value={s.source ?? "Close"}
+                              onChange={(e) =>
+                                update(s, { source: e.target.value })
+                              }
+                            >
+                              <Options items={sources} />
+                            </select>
+                          </label>
+                        )}
+                      </>
+                    ) : tab === "Style" ? (
+                      <>
+                        <label>
+                          Colour
+                          <input
+                            type="color"
+                            value={s.color}
+                            onChange={(e) =>
+                              update(s, { color: e.target.value })
+                            }
+                          />
+                        </label>
+                        <label>
+                          Pane
+                          <select
+                            aria-label="Indicator pane"
+                            value={s.pane ?? "Auto"}
+                            onChange={(e) =>
+                              update(s, { pane: e.target.value })
+                            }
+                          >
+                            <Options items={["Auto", "On price", "Separate"]} />
+                          </select>
+                        </label>
+                        {![
+                          "Volume",
+                          "Awesome Oscillator",
+                          "Accelerator Oscillator",
+                          "Parabolic SAR",
+                        ].includes(s.name) && (
+                          <>
+                            <label>
+                              Width
+                              <select
+                                aria-label="Study width"
+                                value={s.width ?? 1}
+                                onChange={(e) =>
+                                  update(s, { width: +e.target.value })
+                                }
+                              >
+                                <Options items={["1", "2", "3", "4"]} />
+                              </select>
+                            </label>
+                            <label>
+                              Line style
+                              <select
+                                value={s.dash ?? "Solid"}
+                                onChange={(e) =>
+                                  update(s, { dash: e.target.value })
+                                }
+                              >
+                                <Options items={lines} />
+                              </select>
+                            </label>
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <label>
+                          Visible on
+                          <select
+                            value={s.visibleFrame ?? ""}
+                            onChange={(e) =>
+                              update(s, { visibleFrame: e.target.value })
+                            }
+                          >
+                            <option value="">Every interval</option>
+                            <Options items={frames} />
+                          </select>
+                        </label>
+                        <label className="check">
+                          <input
+                            type="checkbox"
+                            checked={s.show}
+                            onChange={() => update(s, { show: !s.show })}
+                          />
+                          Show indicator
+                        </label>
+                      </>
+                    )}
+                  </div>
+                  <div className="row">
+                    <button
+                      onClick={() => remember({ ...preferences, [s.name]: s })}
                     >
-                      <option value="">Chart</option>
-                      <Options items={frames} />
-                    </select>
-                  </label>
-                  <label>
-                    Colour
-                    <input
-                      type="color"
-                      value={s.color}
-                      onChange={(e) => update(s, { color: e.target.value })}
-                    />
-                  </label>
-                </div>
+                      Save as default
+                    </button>
+                    <button
+                      onClick={() => {
+                        set(
+                          current.map((v) =>
+                            v.id === s.id
+                              ? {
+                                  ...(preferences[s.name] ?? original(s.name)),
+                                  id: s.id,
+                                }
+                              : v,
+                          ),
+                        );
+                        choose("");
+                      }}
+                    >
+                      Reset to default
+                    </button>
+                  </div>
+                </>
               )}
             </section>
           ))}
@@ -347,7 +531,7 @@ export function Indicators({
               <button onClick={() => add(x)}>
                 <span>{x}</span>
                 {studyTitles[x] && <small>{studyTitles[x]}</small>}
-                {studies.indexOf(x) >= 26 && <em>Tick volume</em>}
+                {volumeStudies.includes(x) && <em>Tick volume</em>}
               </button>
             </div>
           ))}
@@ -429,270 +613,6 @@ export function DrawingStyle({
         />
       </label>
     </div>
-  );
-}
-export function Settings({
-  p,
-  set,
-}: {
-  p: Pref;
-  set: (v: Partial<Pref>) => void;
-}) {
-  const [zones, change] = useState(["UTC", "Asia/Kolkata", p.zone]);
-  useEffect(() => {
-    void recent("tz-v1").then((list) => {
-      const z = list.length
-        ? list
-        : ["UTC", "Asia/Kolkata", ...Intl.supportedValuesOf("timeZone")];
-      change([...new Set(z)]);
-      if (!list) void recent("tz-v1", z);
-    });
-  }, []);
-  return (
-    <>
-      <div className="formGrid">
-        <label>
-          Theme
-          <select
-            value={p.theme}
-            onChange={(e) => {
-              const theme = e.target.value;
-              set({
-                theme,
-                bg: theme === "Dark" ? "#131722" : "#ffffff",
-                gridColor: theme === "Dark" ? "#232733" : "#eaf0f4",
-              });
-            }}
-          >
-            <Options items={["Dark", "Light"]} />
-          </select>
-        </label>
-        <label>
-          Scale
-          <select
-            value={p.mode}
-            onChange={(e) => set({ mode: e.target.value })}
-          >
-            <Options items={["Linear", "Log", "Percentage"]} />
-          </select>
-        </label>
-        <label className="wide">
-          Time zone
-          <select
-            value={p.zone}
-            onChange={(e) => set({ zone: e.target.value })}
-          >
-            <Options items={[...new Set(zones)]} />
-          </select>
-        </label>
-        {(["up", "down", "wick", "border", "bg", "gridColor"] as const).map(
-          (k, i) => (
-            <label key={k}>
-              {
-                ["Bullish", "Bearish", "Wick", "Border", "Background", "Grid"][
-                  i
-                ]
-              }
-              <input
-                type="color"
-                value={p[k]}
-                onChange={(e) =>
-                  set({
-                    [k]: e.target.value,
-                    ...(k === "wick"
-                      ? { customWick: true }
-                      : k === "border"
-                        ? { customBorder: true }
-                        : {}),
-                  })
-                }
-              />
-            </label>
-          ),
-        )}
-      </div>
-      {(
-        [
-          "grid",
-          "separators",
-          "customWick",
-          "customBorder",
-          "syncTime",
-          "syncCross",
-          "syncFrame",
-          "syncSymbol",
-        ] as const
-      ).map((k, i) => (
-        <label className="check" key={k}>
-          <input
-            type="checkbox"
-            checked={p[k]}
-            onChange={() => set({ [k]: !p[k] })}
-          />
-          {
-            [
-              "Grid",
-              "UTC day separators",
-              "Use custom wick",
-              "Use custom border",
-              "Sync time range",
-              "Sync crosshair",
-              "Sync interval",
-              "Sync instrument",
-            ][i]
-          }
-        </label>
-      ))}
-      <h3>Shortcuts</h3>
-      <p>
-        V Cursor · T Trend line · H Horizontal line · Delete Remove · Ctrl Z
-        Undo · Ctrl Shift Z Redo · Esc Close · Space Play or pause replay
-      </p>
-      <p>
-        <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">
-          Lightweight Charts™ by TradingView
-        </a>{" "}
-        · Apache 2.0
-      </p>
-    </>
-  );
-}
-type Shared = Template & { id: string; owner: string };
-export function Templates({
-  p,
-  set,
-  cell,
-  user,
-  notice,
-  apply,
-  style,
-}: {
-  p: Pref;
-  set: (x: Partial<Pref>) => void;
-  cell: Cell;
-  user: User;
-  notice: Notice;
-  apply: (v: Template) => void;
-  style: Style;
-}) {
-  const [kind, choose] = useState<Template["kind"]>("layout"),
-    [title, name] = useState(""),
-    [list, refresh] = useState<Shared[]>([]);
-  const load = useCallback(async () => {
-    const res = await db!
-      .from("shares")
-      .select("*")
-      .order("created", { ascending: false })
-      .limit(100);
-    if (res.error) notice("Cannot load shared items");
-    else
-      refresh(
-        res.data.filter((t) => {
-          try {
-            return validTemplate(t);
-          } catch {
-            return false;
-          }
-        }),
-      );
-  }, [notice]);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  function save() {
-    const { width, opacity, color, dash, size, levels, label } = style;
-    const body =
-      kind === "layout"
-        ? { cells: p.cells, count: p.count }
-        : kind === "drawing"
-          ? { width, opacity, color, dash, size, levels, label }
-          : cell.studies;
-    set({ templates: [...p.templates, { title: title.trim(), kind, body }] });
-    name("");
-  }
-  return (
-    <>
-      <select
-        value={kind}
-        onChange={(e) => choose(e.target.value as Template["kind"])}
-      >
-        <option value="layout">Chart layout</option>
-        <option value="indicators">Indicator configuration</option>
-        <option value="drawing">Drawing style</option>
-      </select>
-      <div className="row">
-        <input
-          value={title}
-          placeholder="Template name"
-          maxLength={64}
-          onChange={(e) => name(e.target.value)}
-        />
-        <button disabled={!title.trim()} onClick={save}>
-          Save
-        </button>
-      </div>
-      <h3>Private</h3>
-      {p.templates.map((t, i) => (
-        <div className="row" key={i}>
-          <button onClick={() => apply(t)}>
-            {t.title} · {t.kind}
-          </button>
-          {user.can_share && (
-            <button
-              title="Share"
-              onClick={async () => {
-                if (
-                  confirm(
-                    "Share this " +
-                      t.kind +
-                      " template, including its settings and labels, with all approved members?",
-                  )
-                ) {
-                  const { error } = await db!
-                    .from("shares")
-                    .insert({ kind: t.kind, title: t.title, body: t.body });
-                  if (error) notice("Sharing failed");
-                  else await load();
-                }
-              }}
-            >
-              <Share2 />
-            </button>
-          )}
-          <button
-            title="Delete"
-            onClick={() =>
-              set({ templates: p.templates.filter((_, j) => j !== i) })
-            }
-          >
-            <Trash2 />
-          </button>
-        </div>
-      ))}
-      <h3>Community</h3>
-      {!list.length && <p>No shared templates.</p>}
-      {list.map((t) => (
-        <div key={t.id} className="row">
-          <button onClick={() => apply(t)}>
-            {t.title} · {t.kind}
-          </button>
-          {user.id === t.owner && (
-            <button
-              onClick={async () => {
-                const { error } = await db!
-                  .from("shares")
-                  .delete()
-                  .eq("id", t.id);
-                if (error) notice("Removal failed");
-                else await load();
-              }}
-            >
-              Unshare
-            </button>
-          )}
-        </div>
-      ))}
-    </>
   );
 }
 type Rule = {
