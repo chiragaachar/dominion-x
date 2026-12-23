@@ -36,3 +36,33 @@ Before promotion the existing Vercel production revision was 430409f and the act
 On the previous Railway process each of XAUUSD, XAGUSD, BTCUSD, ETHUSD, EURUSD, GBPUSD, USDJPY, USDCHF, USDCAD, AUDUSD and NZDUSD had individual resolved, fresh_tick and ohlc events. A failure_stream event at 09:20 UTC made initial milestones insufficient evidence of ongoing delivery. The candidate adds separate bounded evidence for a valid two-sided quote, fresh ticks at least 60 seconds apart and post-disconnect progression. Recheck all symbols against the new deployment before reporting production status.
 
 Follow [release checks](DEPLOYMENT.md) and the latest [progress record](DEVELOPMENT_PROGRESS.md) for promotion status. Open acceptance items include an actual signed-in price comparison, native device installation, end-to-end external notification delivery and full security and performance reviews.
+
+## Production acceptance · 23 December 2026
+
+[PR 4](https://github.com/chiragaachar/dominion-x/pull/4) merged the tested candidate f9f1bf7 as [98dbac1](https://github.com/chiragaachar/dominion-x/commit/98dbac14d8a81e27e86aff8b7370a6f5241ab6d8). GitHub compared the candidate and merge and found zero changed files. The full [develop](https://github.com/chiragaachar/dominion-x/actions/runs/51319372083), [PR](https://github.com/chiragaachar/dominion-x/actions/runs/51319454896) and [main](https://github.com/chiragaachar/dominion-x/actions/runs/51320011800) workflows passed. These include npm high-severity audit, pip-audit, the PostgreSQL harness, frontend build, browser and backend checks. A local pattern scan of 83 tracked files and 25 built JavaScript files found no matching private-key blocks, common token formats, JWTs or literal broker/worker credentials. These are bounded checks, not a comprehensive secrets audit.
+
+- Preview dpl_GcFtSe2xCtbJZwXxQBWK2shXj8wT reached READY. The preview response contained the new brand text, mark and manifest.
+- Production Vercel deployment dpl_4TBamxUJFUaVPSyRTiTLkMAoi4qu reached READY on the merge SHA. The public origin returned HTTP 200 for the page, mark, manifest, both icons, offline page and worker. The response included the new quote, terminal and screener styles, CSP, no-sniff and framing protection. The manifest is standalone with a black theme.
+- The headless browser did not trust the test environment's HTTPS proxy directly. For the public page check, Chromium loaded 12 assets fetched by a TLS-verifying HTTP client from the production origin. Sign-in and registration navigation rendered without page errors. Sign-in had no horizontal overflow at 1440, 820 and 390 px. No production form was submitted. Authenticated charts used isolated fixtures only.
+- Railway deployment e55c1133-3c34-4c3b-af86-cd2aa410b113 reached SUCCESS on the same merge. Public health returned HTTP 200 and ok. Both protected history and administrator health returned HTTP 401 without credentials.
+- The post-deploy read-only database query confirmed the same two migrations, five RLS-enabled tables, eight policies and one approved administrator. No database change was applied.
+
+### Production Exness verification
+
+The read-only backend completed discovery, signed limits, symbol resolution and the tick handshake. Each row is an individual server observation from the new process. Times are Railway log receipt times in India (UTC+05:30). The last column requires a fresh accepted tick with an Exness event timestamp at least 60 seconds beyond the first fresh timestamp. Receipt times may be closer together when the initial snapshot predates subscription. Two-sided means a positive bid and finite ask at least as high as bid. OHLC means a nonempty validated historical response.
+
+| Instrument | Mapped | Fresh tick | Two-sided | OHLC | Later tick |
+| --- | --- | --- | --- | --- | --- |
+| XAUUSD | 16:53:43.193 | 16:53:43.559 | 16:53:43.559 | 16:53:47.805 | 16:54:43.559 |
+| XAGUSD | 16:53:43.193 | 16:53:43.559 | 16:53:43.559 | 16:53:52.902 | 16:54:40.558 |
+| BTCUSD | 16:53:43.193 | 16:53:43.559 | 16:53:43.559 | 16:53:58.061 | 16:54:44.059 |
+| ETHUSD | 16:53:43.193 | 16:53:43.559 | 16:53:43.559 | 16:54:03.169 | 16:54:42.616 |
+| EURUSD | 16:53:43.193 | 16:53:43.558 | 16:53:43.559 | 16:54:08.284 | 16:54:43.558 |
+| GBPUSD | 16:53:43.193 | 16:53:43.559 | 16:53:43.559 | 16:54:13.389 | 16:54:43.559 |
+| USDJPY | 16:53:43.193 | 16:53:43.559 | 16:53:43.559 | 16:54:18.480 | 16:54:44.059 |
+| USDCHF | 16:53:43.193 | 16:53:43.559 | 16:53:43.559 | 16:54:23.592 | 16:54:44.059 |
+| USDCAD | 16:53:43.193 | 16:53:43.559 | 16:53:43.559 | 16:54:28.708 | 16:54:43.558 |
+| AUDUSD | 16:53:43.193 | 16:53:43.559 | 16:53:43.559 | 16:54:34.020 | 16:54:43.558 |
+| NZDUSD | 16:53:43.193 | 16:53:43.559 | 16:53:43.559 | 16:54:39.185 | 16:54:43.558 |
+
+This verifies fresh two-sided server delivery and a nonempty historical result for each symbol during the release window. It does not certify tick-by-tick continuity, exact spreads, all timeframes, numerical history parity or current availability in any specific user's browser. No price payloads, secrets or customer IDs were recorded in these milestones. Community market data remains disabled. Separate authorization is required for redistribution.
