@@ -25,6 +25,7 @@ import {
   Unlock,
   Eye,
   EyeOff,
+  Ellipsis,
   Trash2,
   Redo2,
   Undo2,
@@ -55,6 +56,7 @@ import {
   Activity,
 } from "lucide-react";
 import { api, db, get, User } from "./cloud";
+import { appendQuote, type QuoteWindow } from "./stream";
 import Chart, { Replay } from "./Chart";
 import {
   Admin,
@@ -81,7 +83,6 @@ import {
   stamp,
   Shape,
   Bar,
-  Quote,
   Template,
   Study,
   Layout,
@@ -113,7 +114,9 @@ const icons = [
   Type,
 ];
 const allTools = ["Cursor", "Select", ...tools];
-function useCloud(user: User) {
+function useCloud(user: User, hold: boolean) {
+  const paused = useRef(hold);
+  paused.current = hold;
   const [p, replace] = useState<Pref>(defaults),
     [ready, mark] = useState(false),
     [status, label] = useState("Opening…");
@@ -124,6 +127,8 @@ function useCloud(user: User) {
     latest = useRef(defaults);
   const load = useCallback(
     async (force = false) => {
+      if (!force && paused.current) return;
+      const revisionAtStart = rev.current;
       const { data, error } = await db!
         .from("workspaces")
         .select("revision,body")
@@ -135,7 +140,9 @@ function useCloud(user: User) {
       }
       if (
         !force &&
-        (dirty.current ||
+        (paused.current ||
+          rev.current !== revisionAtStart ||
+          dirty.current ||
           saving.current ||
           rev.current === (data?.revision ?? 0))
       )
@@ -209,7 +216,7 @@ function useCloud(user: User) {
   return { p, update, ready, status, load };
 }
 function useStream() {
-  const [q, quotes] = useState<Record<string, Quote>>({}),
+  const [q, quotes] = useState<Record<string, QuoteWindow>>({}),
     [prev, previous] = useState<Record<string, number>>({}),
     [states, setStates] = useState<Record<string, string>>({}),
     [connection, set] = useState(
@@ -221,7 +228,8 @@ function useStream() {
       attempt = 0,
       retry = 0,
       last = 0,
-      queue: Record<string, Quote> = {};
+      latest: Record<string, QuoteWindow> = {},
+      changed = false;
     const connect = async () => {
       if (!api || stopped) return;
       const token = (await db!.auth.getSession()).data.session?.access_token;
@@ -239,15 +247,27 @@ function useStream() {
           previous(data.previous);
           set("Connecting");
         }
-        for (const x of data.quotes || [])
-          if (!queue[x.symbol] || queue[x.symbol].stamp <= x.stamp)
-            queue[x.symbol] = x;
+        for (const x of data.quotes || []) {
+          if (
+            !symbols.includes(x.symbol) ||
+            !Number.isFinite(x.stamp) ||
+            !(x.price > 0) ||
+            !Number.isFinite(x.price)
+          )
+            continue;
+          const old = latest[x.symbol],
+            next = appendQuote(old, x);
+          if (next === old) continue;
+          latest[x.symbol] = next;
+          changed = true;
+        }
       };
       ws.onclose = (e) => {
         if (stopped) return;
         setStates({});
         quotes({});
-        queue = {};
+        latest = {};
+        changed = false;
         set(e.code === 4403 ? "Market data unavailable" : "Reconnecting");
         retry = window.setTimeout(
           connect,
@@ -257,10 +277,9 @@ function useStream() {
     };
     void connect();
     const timer = setInterval(() => {
-      if (Object.keys(queue).length) {
-        const a = queue;
-        queue = {};
-        quotes((old) => ({ ...old, ...a }));
+      if (changed) {
+        changed = false;
+        quotes({ ...latest });
       }
       if (ws && ws.readyState < 2 && Date.now() - last > 10000) {
         set("Disconnected");
@@ -283,10 +302,9 @@ export default function Terminal({
   user: User;
   logout: () => void;
 }) {
-  const { p, update, ready, status, load } = useCloud(user),
-    { q, prev, states, connection } = useStream();
   const [i, activate] = useState(0),
     [panel, open] = useState(""),
+    [more, showMore] = useState(false),
     [watch, sidebar] = useState(() => innerWidth > 900),
     [search, find] = useState(""),
     [tool, draw] = useState("Cursor"),
@@ -302,11 +320,18 @@ export default function Terminal({
     [events, inbox] = useState<AlertEvent[]>([]),
     [custom, input] = useState(""),
     [day, date] = useState("");
+  const { p, update, ready, status, load } = useCloud(user, !!replay || pick),
+    { q, prev, states, connection } = useStream();
   const index = i < p.count ? i : 0,
     cell = p.cells[index],
     symbol = cell.symbol,
     shapes = p.draw[symbol] || [],
-    active = shapes.find((x) => x.id === selected);
+    visibleShapes = replay
+      ? shapes.filter((d) =>
+          d.points.every((pt) => pt.t <= replay.bars[replay.end - 1].time),
+        )
+      : shapes,
+    active = visibleShapes.find((x) => x.id === selected);
   const past = useRef<Record<string, Shape[][]>>({}),
     future = useRef<Record<string, Shape[][]>>({}),
     shots = useRef<Record<number, () => void>>({});
@@ -445,10 +470,20 @@ export default function Terminal({
     }
   }, [replay?.run, replay?.speed]);
   useEffect(() => {
+    if (!more) return;
+    const close = (e: PointerEvent) => {
+      if (!(e.target as HTMLElement).closest(".moreTools,.extraTools"))
+        showMore(false);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [more]);
+  useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.matches("input,textarea,select")) return;
       if (e.key === "Escape") {
         open("");
+        showMore(false);
         selectTool("Cursor");
         choose(false);
       }
@@ -470,29 +505,43 @@ export default function Terminal({
     return () => window.removeEventListener("keydown", key);
   });
   function start(r: Replay) {
+    select("");
     play(r);
     choose(false);
     open("");
   }
+  const requestId = useRef(0);
+  const [loadingDay, setLoadingDay] = useState(false);
+  useEffect(() => {
+    requestId.current++;
+    setLoadingDay(false);
+  }, [symbol, cell.frame, day, panel, pick]);
   async function fromDay() {
     const t = Date.parse(day + "Z") / 1000,
       now = Date.now() / 1000;
     if (!Number.isFinite(t) || t >= now)
       return notice("Select a past date and time in UTC");
+    const id = ++requestId.current;
+    setLoadingDay(true);
     try {
-      let before = Math.min(now, Math.floor(t + period(cell.frame) * 140)),
+      let digits: number | undefined,
+        before = Math.min(
+          Math.floor(now),
+          Math.floor(t + period(cell.frame) * 140),
+        ),
         bars: Bar[] = [];
       for (let j = 0; j < 10; j++) {
-        const part: Bar[] = (
-          await get(
-            "/history?symbol=" +
-              symbol +
-              "&interval=" +
-              cell.frame +
-              "&before=" +
-              before,
-          )
-        ).bars;
+        const response = await get(
+          "/history?symbol=" +
+            symbol +
+            "&interval=" +
+            cell.frame +
+            "&before=" +
+            before,
+        );
+        if (id !== requestId.current) return;
+        digits ??= response.digits;
+        const part: Bar[] = response.bars;
         if (!part.length) break;
         bars = [
           ...part.filter(
@@ -507,9 +556,11 @@ export default function Terminal({
       const a = bars.findIndex((b) => b.time >= t);
       if (a < 0 || bars[a].time - t > Math.max(4 * 86400, period(cell.frame)))
         return notice("Replay history unavailable for this date");
-      start({ bars, start: a + 1, end: a + 1, speed: 1, run: false });
+      start({ bars, digits, start: a + 1, end: a + 1, speed: 1, run: false });
     } catch {
-      notice("Replay history unavailable");
+      if (id === requestId.current) notice("Replay history unavailable");
+    } finally {
+      if (id === requestId.current) setLoadingDay(false);
     }
   }
   const state = (s: string) =>
@@ -735,9 +786,9 @@ export default function Terminal({
               />
             )}
             <h3>
-              {symbol} · {shapes.length} drawings
+              {symbol} · {visibleShapes.length} drawings
             </h3>
-            {shapes.map((s) => (
+            {visibleShapes.map((s) => (
               <button
                 key={s.id}
                 onClick={() => {
@@ -750,7 +801,7 @@ export default function Terminal({
                 {s.locked && <Lock />}
               </button>
             ))}
-            {!!shapes.length && (
+            {!replay && !!shapes.length && (
               <button
                 disabled={locked}
                 onClick={() => {
@@ -832,8 +883,8 @@ export default function Terminal({
               value={day}
               onChange={(e) => date(e.target.value)}
             />
-            <button disabled={!day} onClick={fromDay}>
-              Load replay
+            <button disabled={!day || loadingDay} onClick={fromDay}>
+              {loadingDay ? "Loading replay…" : "Load replay"}
             </button>
           </>
         )}
@@ -888,24 +939,41 @@ export default function Terminal({
         )}
         <div className="spacer" />
         {!replay && entry("Layout", Grid2x2)}
-        {entry("Templates", LibraryBig)}
-        {entry("Settings", Settings2)}
-        {entry("Screenshot", Camera, () => shots.current[index]?.())}
-        {entry("Fullscreen", Maximize, () => {
-          if (document.fullscreenElement) void document.exitFullscreen();
-          else if (document.documentElement.requestFullscreen)
-            void document.documentElement.requestFullscreen();
-          else notice("Use Add to Home Screen for full-screen viewing");
-        })}
-        {entry("Profile", UserRound)}
+        <button
+          title="More tools"
+          aria-label="More tools"
+          aria-expanded={more}
+          className="moreTools"
+          onClick={() => showMore(!more)}
+        >
+          <Ellipsis />
+        </button>
+        <div className={"extraTools" + (more ? " expanded" : "")}>
+          {entry("Templates", LibraryBig, () => {
+            showMore(false);
+            toggle("Templates");
+          })}
+          {entry("Screenshot", Camera, () => {
+            showMore(false);
+            shots.current[index]?.();
+          })}
+          {entry("Fullscreen", Maximize, () => {
+            showMore(false);
+            if (document.fullscreenElement) void document.exitFullscreen();
+            else if (document.documentElement.requestFullscreen)
+              void document.documentElement.requestFullscreen();
+            else notice("Use Add to Home Screen for full-screen viewing");
+          })}
+        </div>
       </header>
       {(replay || pick) && (
         <div className="playback">
           {replay ? (
             <>
-              {entry("Restart", RotateCcw, () =>
-                play({ ...replay, end: replay.start, run: false }),
-              )}
+              {entry("Restart", RotateCcw, () => {
+                select("");
+                play({ ...replay, end: replay.start, run: false });
+              })}
               {entry(
                 replay.run ? "Pause" : "Play",
                 replay.run ? Pause : Play,
@@ -923,6 +991,9 @@ export default function Terminal({
                   </option>
                 ))}
               </select>
+              <time>
+                {stamp(replay.bars[replay.end - 1].time, p.zone, true)}
+              </time>
               <progress
                 value={replay.end - replay.start + 1}
                 max={replay.bars.length - replay.start + 1}
@@ -973,7 +1044,13 @@ export default function Terminal({
               j < p.count &&
               (!(replay || pick) || index === j) && (
                 <Chart
-                  key={j + "-" + c.symbol + c.frame}
+                  key={[
+                    j,
+                    c.symbol,
+                    c.frame,
+                    reset,
+                    replay ? "replay" : "current",
+                  ].join("-")}
                   index={j}
                   active={index === j}
                   activate={() => {
@@ -998,7 +1075,6 @@ export default function Terminal({
                   pick={pick}
                   onReplay={start}
                   register={(f) => (shots.current[j] = f)}
-                  reset={reset}
                 />
               ),
           )}
@@ -1018,10 +1094,14 @@ export default function Terminal({
         {panel && <aside className="panel">{menu}</aside>}
       </div>
       <footer>
-        <span>{replay ? "Historical replay" : state(symbol)}</span>
+        <span className="footState">
+          {replay ? "Historical replay" : state(symbol)}
+        </span>
         <button
           onClick={() => {
             if (
+              !replay &&
+              !pick &&
               status.startsWith("Conflict") &&
               confirm("Discard local edits and reload the saved workspace?")
             )

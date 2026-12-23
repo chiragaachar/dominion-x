@@ -8,7 +8,18 @@ const profile = {
   can_share: true,
 };
 const time = (Date.now() / 1000) | 0;
-async function fixture(page: Page, status = "approved") {
+async function fixture(
+  page: Page,
+  status = "approved",
+  mode: "closed" | "delayed" | "unavailable" | "multi" = "closed",
+) {
+  let requests = 0,
+    sourceReads = 0;
+  const liveStamp = Date.now() - 500;
+  let resume!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
   let body: Record<string, unknown> | undefined,
     rev = 0;
   const errors: string[] = [];
@@ -46,15 +57,76 @@ async function fixture(page: Page, status = "approved") {
     ws.onMessage(() =>
       ws.send(
         JSON.stringify({
-          states: { XAUUSD: "Market closed" },
-          quotes: [],
+          states: {
+            XAUUSD:
+              mode === "delayed"
+                ? "Live"
+                : mode === "unavailable"
+                  ? "Market data unavailable"
+                  : "Market closed",
+          },
+          quotes:
+            mode === "delayed"
+              ? [
+                  {
+                    stamp: liveStamp,
+                    price: 144.33,
+                    digits: 2,
+                    symbol: "XAUUSD",
+                    bar: {
+                      time: Math.floor(liveStamp / 1000),
+                      open: 123,
+                      high: 160.7,
+                      low: 118,
+                      close: 144.33,
+                    },
+                  },
+                ]
+              : [],
           previous: {},
         }),
       ),
     );
   });
   await page.route("https://test-dx.example/**", async (route) => {
-    const until = new URL(route.request().url()).searchParams.get("before");
+    const query = new URL(route.request().url()).searchParams;
+    const until = query.get("before");
+    requests++;
+    if (mode === "unavailable" && requests === 1)
+      return route.fulfill({ status: 503, json: { detail: "Unavailable" } });
+    if (mode === "delayed" && !until) {
+      await waiting;
+      return route.fulfill({
+        json: {
+          digits: 2,
+          bars: [
+            {
+              time: Math.floor(liveStamp / 900000) * 900,
+              open: 111,
+              high: 133,
+              low: 101,
+              close: 119,
+            },
+          ],
+        },
+      });
+    }
+    if (mode === "multi" && query.get("interval") === "1h") {
+      sourceReads++;
+      const end = Number(until);
+      return route.fulfill({
+        json: {
+          digits: 2,
+          bars: Array.from({ length: 200 }, (_, i) => ({
+            time: end - (200 - i) * 3600,
+            open: 111,
+            high: 115,
+            low: 109,
+            close: 110 + i / 100,
+          })),
+        },
+      });
+    }
     const bars = until
       ? []
       : Array.from({ length: 320 }, (_, i) => {
@@ -74,7 +146,13 @@ async function fixture(page: Page, status = "approved") {
   await page.getByPlaceholder("you@example.com").fill(profile.email);
   await page.getByPlaceholder("Enter your password").fill("isolated-test");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  return { errors, body: () => body };
+  return {
+    errors,
+    body: () => body,
+    requests: () => requests,
+    sourceReads: () => sourceReads,
+    resume,
+  };
 }
 test("access, verification form and phone", async ({ page }) => {
   await page.goto("/");
@@ -164,4 +242,99 @@ test("confirmation resend is user initiated and keeps the terminal locked", asyn
   await expect(page.getByRole("status")).toContainText("check your inbox");
   expect(calls).toBe(1);
   await expect(page.locator(".charts")).toHaveCount(0);
+});
+
+test("live quote survives a slower historical response", async ({ page }) => {
+  const t = await fixture(page, "approved", "delayed");
+  await expect(page.locator(".ohlc")).toContainText("144.33");
+  t.resume();
+  await expect(page.locator(".ohlc strong")).toHaveText([
+    "111.00",
+    "160.70",
+    "101.00",
+    "144.33",
+  ]);
+  await expect(page.locator(".legend")).toContainText("Live");
+  expect(t.errors).toEqual([]);
+});
+
+test("unavailable history shows no prices and recovers from a phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const t = await fixture(page, "approved", "unavailable");
+  await expect(page.locator(".empty strong")).toHaveText(
+    "Market data unavailable",
+  );
+  await expect(page.locator(".ohlc")).toHaveCount(0);
+  await expect(page.getByTitle("More tools")).toBeInViewport();
+  if (process.env.DX_SHOTS) await page.screenshot({ path: "../../empty.png" });
+  await page.getByTitle("More tools").click();
+  await expect(page.getByTitle("Screenshot")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Retry history" }).click();
+  await expect(page.locator(".ohlc")).toBeVisible();
+  expect(t.requests()).toBeGreaterThanOrEqual(2);
+  expect(t.errors).toEqual([]);
+});
+
+test("eight charts, chart export, and Ichimoku fill", async ({ page }) => {
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Layout").click();
+  await page.getByText("8 charts", { exact: true }).click();
+  await expect(page.locator(".chart .ohlc")).toHaveCount(8);
+  await page.getByTitle("Layout").click();
+  await page.getByText("1 chart", { exact: true }).click();
+  await page.getByTitle("Indicators").click();
+  await page.getByText("Ichimoku Cloud", { exact: true }).click();
+  await page.getByTitle("Close", { exact: true }).click();
+  await expect
+    .poll(() =>
+      page.locator(".ink").evaluate((c: HTMLCanvasElement) => {
+        const pixels = c
+          .getContext("2d")!
+          .getImageData(0, 0, c.width, c.height).data;
+        return pixels.some((v, i) => i % 4 === 3 && v > 0);
+      }),
+    )
+    .toBe(true);
+  if (process.env.DX_SHOTS) await page.screenshot({ path: "../../cloud.png" });
+  const started = page.waitForEvent("download");
+  await page.getByTitle("Screenshot").click();
+  const download = await started;
+  expect(download.suggestedFilename()).toBe("XAUUSD-15m.png");
+  expect(await download.failure()).toBeNull();
+  expect(t.errors).toEqual([]);
+});
+
+test("replay reuses completed indicator history through speed changes and restart", async ({
+  page,
+}) => {
+  const t = await fixture(page, "approved", "multi");
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Indicators", { exact: true }).click();
+  await page.getByText("SMA", { exact: true }).click();
+  await page.locator(".formGrid select").selectOption("1h");
+  await page.getByTitle("Close", { exact: true }).click();
+  await expect.poll(t.sourceReads).toBeGreaterThan(0);
+  await page.getByTitle("Replay").click();
+  await page.getByText("Pick a candle").click();
+  await page.locator(".surface").click({ position: { x: 320, y: 140 } });
+  const when = page.locator(".playback time");
+  await expect(when).toBeVisible();
+  const initial = await when.innerText();
+  await expect.poll(t.sourceReads).toBeGreaterThanOrEqual(2);
+  const reads = t.sourceReads();
+  for (const speed of ["0.5", "1", "2", "5", "10", "20"]) {
+    await page.getByLabel("Speed").selectOption(speed);
+    await page.getByTitle("Step", { exact: true }).click();
+  }
+  await expect(page.locator("progress")).toHaveAttribute("value", "7");
+  await expect(when).not.toHaveText(initial);
+  await page.getByTitle("Restart").click();
+  await expect(when).toHaveText(initial);
+  await expect(page.locator("progress")).toHaveAttribute("value", "1");
+  expect(t.sourceReads()).toBe(reads);
+  expect(t.errors).toEqual([]);
 });
