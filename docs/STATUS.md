@@ -1,5 +1,49 @@
-# v4.0 release ledger
-- Tested — v1.4 archive identity and source, four connected service identities
-- In progress — project architecture, infrastructure, membership
-- Not started — market engine, charts, indicators, tools, replay, alerts, feeds, sessions, PWA, QA
-- Blocked — private remote repository creation, licensed market distribution and credentials
+# Dominion X v4.0 · release and verification report
+
+23 December 2026 · Private analysis workspace. The login site and API service are deployed. The owner account has a verified email, an approved profile and the administrator role. Market distribution remains disabled. Do not announce live market access.
+
+## Feature checklist
+
+Each row states the strongest evidence for its scope. “Tested” includes isolated fixtures. Production checks are listed separately. The original requirements are in SPECIFICATION.md.
+
+| Milestone | Status | Evidence and remaining limits |
+| --- | --- | --- |
+| 1. Lab integration | Implemented | Reused the v1.4 Python key parsing, origin validation, signed GET, discovery, authenticated Python WebSocket handshake and subscription. The diagnostic project was left untouched. |
+| 2. Infrastructure | Verified in production | Independent GitHub, Supabase, Vercel and Railway resources. Supabase reported healthy. Vercel served the sign-in site and Railway responded at /healthz. |
+| 3. Source control and checks | Tested | Private main and develop branches. GitHub Actions validates frontend, backend, SQL, browser interactions and audits. Vercel preview and production builds observed. Enforced branch protection and Railway Wait for CI remain unverified or disabled. |
+| 4. Membership and database | Verified in production | Owner registration, email confirmation, sign-in record, admin approval and single-use nomination consumption checked in Supabase. RLS enabled on five public tables. Anonymous direct data reads returned 401. |
+| 5. Live prices | Blocked | Read-only streaming, symbol filtering, staleness, backoff and heartbeat exist. Broker credentials and private authorization are required for real tests. No live prices verified. |
+| 6. History and aggregation | Tested | Unit coverage for native seconds sources, aggregation, UTC calendar alignment and duplicate handling. Genuine account history, closed-market fields, precision and rate policies await testing. |
+| 7. Chart workspace | Tested | Browser tests exercise candles, line, Heikin Ashi and desktop/mobile sizing. Manual verification still needed for long scroll sessions, full-screen, screenshots and scales across devices. |
+| 8. Drawings | Tested | Timestamp and price anchors, selection, movement, editing, styles, locks, templates and undo. Tests cover tool creation, magnet, risk/reward and one browser drag saved through an intercepted workspace request. Verify every handle and device combination manually. |
+| 9. Standard indicators | Tested | All 31 calculations checked for prefix invariance with future bars appended and finite output on test data. Eight numerical checks and higher-timeframe alignment. Full independent reference validation remains open. Ichimoku uses conversion, base and two displaced span lines. No filled cloud or lagging line. Tick volume requires explicit broker data. |
+| 10. Manual replay | Tested | Selected-bar replay, single step, date selection, play, speed, restart and exit. Browser test covers start, step and exit. Date mode retrieves a bounded window. Live feed data is separate. Verify all speeds and long custom windows with broker history. |
+| 11. Layout and watchlist | Tested | Eleven symbols in three categories, stars, search, 1/2/4/8 layouts and sync switches. Two-chart test passed. Eight-chart load and different-session crosshair alignment need testing. |
+| 12. Cloud sync | In progress | Optimistic workspace revisions, polling and conflict detection. PostgreSQL owner isolation tested. Two real devices, concurrent edit reconciliation and sign-out storage review remain open. |
+| 13. Alerts | In progress | Server-side price and SMA, EMA, RSI, momentum and ROC comparisons with a fixed level. Alerts use tick crossings. Cross-over and cross-under use the configured threshold. No indicator-to-indicator comparisons. Unique event keys and one-time actions tested. Background execution depends on service uptime and authorized data. Browser notifications need a running page. |
+| 14. News and calendar | Blocked | Trading Economics calendar and Financial Modeling Prep headline adapters tested with intercepted vendor responses. No licensed feed or paid provider activated. |
+| 15. Session clock | Tested | Sydney, Tokyo, London and New York use local session hours, IANA time zones and weekend rules. DST tests passed. Indicative hours do not assert broker availability. |
+| 16. Administrator | Implemented | Owner's active role verified in PostgreSQL. Privileged controls and backend health restricted by membership. Approval, rejection, restoration and suspension need a real second account for full browser verification. |
+| 17. Community sharing | Implemented | Explicit template publication with private-by-default workspaces. Policy tests include ownership and shared read access. Validate imports and revocation with multiple real users. |
+| 18. PWA and touch | Tested | Chromium tests at desktop and 390 px. Manifest, icon, service worker and offline document served over HTTPS. Installation and OS-level notification delivery on physical Android and iOS devices remain open. |
+| 19. Security and performance | In progress | RLS, session checks, denial tests, CSP, restricted origins, secret separation, queue bounds, lint and dependency audits. No production capacity benchmark or independent security audit. |
+| 20. Releases | Verified in production | [Website](https://dominion-x-gules.vercel.app/) served the sign-in page. [Railway](https://market-data-backend-production-0dc3432b.up.railway.app/healthz) reported version 4.0. The protected history API returned 401 anonymously. |
+| 21. Secure setup | Implemented | See OPERATIONS.md for Railway-only credentials, activation switches and rollback. No Exness setup controls exist in the site. |
+| 22. Genuine market verification | Blocked | No Exness tick, candle, symbol or permission was inferred from a successful build or unauthenticated request. |
+| 23. Final acceptance | In progress | See the test record below. Remaining work needs account credentials, licensing, a second member and physical-device tests. |
+
+## Test record and production evidence
+
+- Backend suite passed 17 tests locally. Coverage includes an isolated signing round trip, adapter protocol, reconnect after failure, denied access, socket revocation, event-time deduplication, alerts and provider parsing. Two deprecation warnings were observed in test tooling.
+- Frontend suite passed 8 unit tests and 4 isolated Chromium scenarios. Lint, strict TypeScript and Next.js production build passed. CI uses intercepted data and a restricted test origin. No generated market samples ship in the application.
+- PGlite executed both migrations against an isolated Auth schema and tested authorization, denied self-promotion, account-bound activation, private information isolation, suspension, session deletion and notification deduplication. Real Supabase migrations and RLS grants were checked separately.
+- An initial GitHub run failed because Ruff classified backend imports differently from the repository root. The explicit source directory fixed it. [Run 51209019470](https://github.com/chiragaachar/dominion-x/actions/runs/51209019470) passed. Current evidence is in [Actions](https://github.com/chiragaachar/dominion-x/actions).
+- The Supabase security advisor reported that two private tables have RLS enabled without public policies. This is intentional. It also flagged disabled leaked-password protection. Review plan eligibility and approve any additional costs before enabling paid protections.
+- No plaintext broker secrets were provided, logged or committed. Preview deployments use no production settings. There is no automation for trading, scripts or backtests.
+
+## Limits and next work
+
+- Admin-only private market verification must precede sharing. Confirm specific rights for redistribution, caching and retention. Storage defaults to zero. Optional in-memory tick buffers expire and disappear on restart. A durable tick archive is not implemented. The broker's native second bars are the only source of historical second candles currently served.
+- Interval limits depend on source granularity and broker quotas. Bars with missing source periods are not interpolated. Gap counting cannot distinguish every scheduled break from an outage. Replay history is limited to loaded data. Multi-timeframe values are based on closed source bars. Refresh behavior around broker session boundaries needs a live comparison.
+- For a new deployment, review pricing and licenses in OPERATIONS.md and THIRD_PARTY.md. No paid infrastructure is authorized. Trial credits can expire or run out.
+- Before a larger rollout, test adverse network conditions, real alert delivery and storage growth, require branch checks, harden provider quotas, and measure latency, cross-device behavior and eight-chart resource consumption. Prioritize data quality and account isolation in future upgrades.
