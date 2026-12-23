@@ -9,10 +9,12 @@ const profile = {
   registered: "2026-12-01T00:00:00Z",
 };
 const time = (Date.now() / 1000) | 0;
+type Workspace = { body?: Record<string, unknown>; rev: number };
 async function fixture(
   page: Page,
   status = "approved",
   mode: "closed" | "delayed" | "unavailable" | "multi" | "admin" = "closed",
+  storage: Workspace = { rev: 0 },
 ) {
   let requests = 0,
     sourceReads = 0;
@@ -27,8 +29,6 @@ async function fixture(
   const waiting = new Promise<void>((resolve) => {
     resume = resolve;
   });
-  let body: Record<string, unknown> | undefined,
-    rev = 0;
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.stack || e.message));
   await page.route("https://test-dx.supabase.co/**", async (route) => {
@@ -66,10 +66,22 @@ async function fixture(
     }
     if (path.endsWith("/workspaces")) {
       if (["POST", "PATCH"].includes(r.method())) {
-        body = r.postDataJSON().body;
-        rev++;
+        if (r.method() === "POST" && storage.rev)
+          return route.fulfill({
+            status: 409,
+            json: { code: "23505", message: "Conflict" },
+          });
+        if (
+          r.method() === "PATCH" &&
+          new URL(r.url()).searchParams.get("revision") !== "eq." + storage.rev
+        )
+          return route.fulfill({ json: [] });
+        storage.body = r.postDataJSON().body;
+        storage.rev++;
       }
-      result = body ? [{ revision: rev, body }] : [];
+      result = storage.body
+        ? [{ revision: storage.rev, body: storage.body }]
+        : [];
     }
     await route.fulfill({ json: result });
   });
@@ -192,7 +204,7 @@ async function fixture(
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   return {
     errors,
-    body: () => body,
+    body: () => storage.body,
     requests: () => requests,
     sourceReads: () => sourceReads,
     resume,
@@ -421,4 +433,50 @@ test("administrator can inspect availability and manage only member profiles", a
   await panel.getByRole("button", { name: "Reject" }).click();
   await expect(panel.getByText(/member · rejected/)).toBeVisible();
   expect(t.errors).toEqual([]);
+});
+
+test("two independent sessions combine changes and resolve overlapping edits", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const storage: Workspace = { rev: 0 };
+  const second = await browser.newPage({ baseURL });
+  try {
+    const [a, b] = await Promise.all([
+      fixture(page, "approved", "closed", storage),
+      fixture(second, "approved", "closed", storage),
+    ]);
+    for (const view of [page, second])
+      await expect(view.locator(".ohlc")).toBeVisible();
+    const name = async (view: Page, s: string) => {
+      await view.getByTitle("Profile", { exact: true }).click();
+      await view.getByLabel("Display name").fill(s);
+      await view.getByTitle("Close", { exact: true }).click();
+    };
+    await name(page, "Device A");
+    await expect.poll(() => storage.rev).toBe(1);
+    await second.getByTitle("Chart type").selectOption("Line");
+    await expect.poll(() => storage.rev).toBe(2);
+    expect(storage.body?.displayName).toBe("Device A");
+    await name(second, "Device B");
+    await expect.poll(() => storage.rev).toBe(3);
+    await name(page, "Revised");
+    await expect(
+      page.getByText("Review changes", { exact: true }),
+    ).toBeVisible();
+    // An additional edit must not clear the conflict or overwrite the other session.
+    await name(page, "Revised again");
+    await page.getByText("Review changes", { exact: true }).click();
+    await expect(page.locator(".panel li")).toHaveText("display name");
+    expect(storage.rev).toBe(3);
+    await page.getByText("Keep this device’s changes").click();
+    await expect.poll(() => storage.rev).toBe(4);
+    expect(storage.body?.displayName).toBe("Revised again");
+    await expect(page.getByTitle("Chart type")).toHaveValue("Line");
+    await expect(page.locator("footer")).toContainText("Synced");
+    expect([...a.errors, ...b.errors]).toEqual([]);
+  } finally {
+    await second.close();
+  }
 });

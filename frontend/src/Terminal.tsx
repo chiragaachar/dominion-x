@@ -56,6 +56,7 @@ import {
   Activity,
 } from "lucide-react";
 import { api, db, get, User } from "./cloud";
+import { reconcile, sameValue } from "./reconcile";
 import { appendQuote, type QuoteWindow } from "./stream";
 import Chart, { Replay } from "./Chart";
 import {
@@ -114,48 +115,62 @@ const icons = [
   Type,
 ];
 const allTools = ["Cursor", "Select", ...tools];
+type Remote = { revision: number; body: Pref };
 function useCloud(user: User, hold: boolean) {
   const paused = useRef(hold);
   paused.current = hold;
   const [p, replace] = useState<Pref>(defaults),
     [ready, mark] = useState(false),
-    [status, label] = useState("Opening…");
+    [status, label] = useState("Opening…"),
+    [review, setReview] = useState<Remote | null>(null);
   const rev = useRef(0),
     dirty = useRef(false),
     saving = useRef(false),
     conflict = useRef(false),
+    base = useRef(defaults),
     latest = useRef(defaults);
+  const read = useCallback(async (): Promise<Remote | null> => {
+    const { data, error } = await db!
+      .from("workspaces")
+      .select("revision,body")
+      .eq("owner", user.id)
+      .maybeSingle();
+    if (error) return null;
+    return {
+      revision: data?.revision ?? 0,
+      body: { ...defaults, ...data?.body },
+    };
+  }, [user.id]);
+
+  const adopt = useCallback((remote: Remote, next: Pref) => {
+    base.current = remote.body;
+    rev.current = remote.revision;
+    latest.current = next;
+    replace(next);
+    dirty.current = !sameValue(next, remote.body);
+    conflict.current = false;
+    setReview(null);
+    mark(true);
+    label(dirty.current ? "Saving…" : "Synced");
+  }, []);
+
   const load = useCallback(
     async (force = false) => {
-      if (!force && paused.current) return;
+      if (!force && (paused.current || dirty.current || saving.current)) return;
       const revisionAtStart = rev.current;
-      const { data, error } = await db!
-        .from("workspaces")
-        .select("revision,body")
-        .eq("owner", user.id)
-        .maybeSingle();
-      if (error) {
-        label("Sync unavailable");
-        return;
-      }
+      const remote = await read();
       if (
-        !force &&
-        (paused.current ||
-          rev.current !== revisionAtStart ||
-          dirty.current ||
-          saving.current ||
-          rev.current === (data?.revision ?? 0))
+        paused.current ||
+        rev.current !== revisionAtStart ||
+        dirty.current ||
+        saving.current
       )
         return;
-      const next = { ...defaults, ...data?.body };
-      rev.current = data?.revision || 0;
-      latest.current = next;
-      replace(next);
-      dirty.current = conflict.current = false;
-      mark(true);
-      label("Synced");
+      if (!remote) return label("Sync unavailable");
+      if (force || remote.revision !== rev.current) adopt(remote, remote.body);
+      else label("Synced");
     },
-    [user.id],
+    [read, adopt],
   );
   useEffect(() => {
     void load(true);
@@ -166,54 +181,103 @@ function useCloud(user: User, hold: boolean) {
     latest.current = { ...latest.current, ...x };
     replace(latest.current);
     dirty.current = true;
-    label("Saving…");
+    label(conflict.current ? "Review changes" : "Saving…");
   }, []);
+  function resolve(prefer: "local" | "cloud") {
+    if (!review || paused.current) return;
+    const { merged } = reconcile(
+      base.current,
+      latest.current,
+      review.body,
+      prefer,
+    );
+    adopt(review, merged);
+  }
   useEffect(() => {
     let alive = true;
+    let deferred = false;
     async function flush() {
-      if (!alive || !dirty.current || saving.current || conflict.current)
+      if (
+        !alive ||
+        !dirty.current ||
+        saving.current ||
+        conflict.current ||
+        (deferred && paused.current)
+      )
         return;
       saving.current = true;
       const body = latest.current;
-      const { data, error } = await (
-        rev.current
-          ? db!
-              .from("workspaces")
-              .update({ body })
-              .eq("owner", user.id)
-              .eq("revision", rev.current)
-          : db!.from("workspaces").insert({ body })
-      )
-        .select("revision")
-        .maybeSingle();
-      saving.current = false;
-      if (error && error.code !== "23505") {
-        label("Sync failed · retrying");
-        return;
-      }
-      if (!data) {
-        conflict.current = true;
-        label("Conflict · reload");
-        return;
-      }
-      rev.current = data.revision;
-      if (latest.current === body) {
-        dirty.current = false;
-        label("Synced");
+      try {
+        const { data, error } = await (
+          rev.current
+            ? db!
+                .from("workspaces")
+                .update({ body })
+                .eq("owner", user.id)
+                .eq("revision", rev.current)
+            : db!.from("workspaces").insert({ body })
+        )
+          .select("revision")
+          .maybeSingle();
+        if (!alive) return;
+        if (error && error.code !== "23505") {
+          label("Sync failed · retrying");
+          return;
+        }
+        if (!data) {
+          const remote = await read();
+          if (!alive) return;
+          if (!remote || !remote.revision)
+            return label("Sync failed · retrying");
+          if (paused.current) {
+            deferred = true;
+            return label("Exit replay to sync");
+          }
+          const { merged, conflicts } = reconcile(
+            base.current,
+            latest.current,
+            remote.body,
+          );
+          if (!conflicts.length) return adopt(remote, merged);
+          conflict.current = true;
+          setReview(remote);
+          label("Review changes");
+          return;
+        }
+        deferred = false;
+        base.current = body;
+        rev.current = data.revision;
+        if (latest.current === body) {
+          dirty.current = false;
+          label("Synced");
+        }
+      } finally {
+        saving.current = false;
       }
     }
     const timer = setInterval(flush, 700);
     const hide = () => {
       if (document.hidden) void flush();
     };
+    const warn = (e: BeforeUnloadEvent) => {
+      if (dirty.current) {
+        e.preventDefault();
+        e.returnValue = true;
+      }
+    };
     document.addEventListener("visibilitychange", hide);
+    window.addEventListener("beforeunload", warn);
     return () => {
       alive = false;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("beforeunload", warn);
     };
-  }, [user.id]);
-  return { p, update, ready, status, load };
+  }, [user.id, read, adopt]);
+  const conflicts = review
+    ? reconcile(base.current, p, review.body).conflicts
+    : [];
+  return { p, update, ready, status, load, conflicts, review, resolve, dirty };
 }
 function useStream() {
   const [q, quotes] = useState<Record<string, QuoteWindow>>({}),
@@ -320,7 +384,8 @@ export default function Terminal({
     [events, inbox] = useState<AlertEvent[]>([]),
     [custom, input] = useState(""),
     [day, date] = useState("");
-  const { p, update, ready, status, load } = useCloud(user, !!replay || pick),
+  const { p, update, ready, status, load, conflicts, review, resolve, dirty } =
+      useCloud(user, !!replay || pick),
     { q, prev, states, connection } = useStream();
   const index = i < p.count ? i : 0,
     cell = p.cells[index],
@@ -846,6 +911,50 @@ export default function Terminal({
         {panel === "Administration" && user.role === "admin" && (
           <Admin notice={notice} />
         )}
+        {panel === "Workspace sync" && review && (
+          <>
+            <h3>Changes on another device</h3>
+            {conflicts.length ? (
+              <>
+                <p>
+                  Both devices changed these settings. Choose which version to
+                  keep for the entire groups listed below.
+                </p>
+                <ul>
+                  {conflicts.map((name) => (
+                    <li key={name}>{name}</li>
+                  ))}
+                </ul>
+                <p>
+                  Changes outside these groups will be combined automatically.
+                </p>
+              </>
+            ) : (
+              <p>These changes can now be combined.</p>
+            )}
+            <button
+              className="primary"
+              onClick={() => {
+                resolve("local");
+                open("");
+              }}
+            >
+              {conflicts.length
+                ? "Keep this device’s changes"
+                : "Combine changes"}
+            </button>
+            {!!conflicts.length && (
+              <button
+                onClick={() => {
+                  resolve("cloud");
+                  open("");
+                }}
+              >
+                Use saved changes
+              </button>
+            )}
+          </>
+        )}
         {panel === "Profile" && (
           <>
             <h3>{user.email}</h3>
@@ -860,7 +969,16 @@ export default function Terminal({
             <p>
               {user.role} · {user.status}
             </p>
-            <button className="primary" onClick={logout}>
+            <button
+              className="primary"
+              onClick={() => {
+                if (
+                  !dirty.current ||
+                  confirm("Sign out and discard unsaved workspace changes?")
+                )
+                  logout();
+              }}
+            >
               Sign out
             </button>
           </>
@@ -1097,19 +1215,20 @@ export default function Terminal({
         <span className="footState">
           {replay ? "Historical replay" : state(symbol)}
         </span>
-        <button
-          onClick={() => {
-            if (
-              !replay &&
-              !pick &&
-              status.startsWith("Conflict") &&
-              confirm("Discard local edits and reload the saved workspace?")
-            )
-              void load(true);
-          }}
-        >
-          {status}
-        </button>
+        {review ? (
+          <button
+            className="gold"
+            onClick={() => {
+              if (replay || pick)
+                notice("Exit replay to review workspace changes");
+              else toggle("Workspace sync");
+            }}
+          >
+            {status}
+          </button>
+        ) : (
+          <span>{status}</span>
+        )}
         <div className="spacer" />
         <span className="powered">Powered by ICT Dominions</span>
         <button onClick={() => toggle("Sessions")}>
