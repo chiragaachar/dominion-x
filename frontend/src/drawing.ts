@@ -21,6 +21,36 @@ export function snap(p: number, b: Bar) {
 export function rr(a: Point, b: Point, c: Point) {
   return Math.abs(c.p - a.p) / Math.abs(b.p - a.p);
 }
+// Handle order is anchor-relative, so crossing an opposite edge never swaps the dragged corner.
+export function handles(a: XY, b: XY) {
+  const x = (a.x + b.x) / 2,
+    y = (a.y + b.y) / 2;
+  return [
+    a,
+    b,
+    { x: a.x, y: b.y },
+    { x: b.x, y: a.y },
+    { x, y: a.y },
+    { x: b.x, y },
+    { x, y: b.y },
+    { x: a.x, y },
+  ];
+}
+export function resizeBox([a, b]: Point[], i: number, q: Point) {
+  return [
+    {
+      t: [0, 2, 7].includes(i) ? q.t : a.t,
+      p: [0, 3, 4].includes(i) ? q.p : a.p,
+    },
+    {
+      t: [1, 3, 5].includes(i) ? q.t : b.t,
+      p: [1, 2, 6].includes(i) ? q.p : b.p,
+    },
+  ];
+}
+export function fibPrice(a: number, b: number, k: number, reverse = false) {
+  return reverse ? a + (b - a) * k : b + (a - b) * k;
+}
 export function drawing(
   ctx: CanvasRenderingContext2D,
   d: Shape,
@@ -32,7 +62,9 @@ export function drawing(
 ) {
   const ps = d.points.map(xy),
     [a, b = a, c = b] = ps,
-    t = d.tool;
+    t = d.tool,
+    opt = d.detail ?? {},
+    knobs = t === "Rectangle" ? handles(a, b) : ps;
   if (!a || ps.some((p) => !Number.isFinite(p.x + p.y))) return false;
   let hit = false;
   ctx.save();
@@ -55,9 +87,16 @@ export function drawing(
     ctx.stroke();
     if (label) ctx.fillText(label, x + 4, y - 5);
   }
-  function box(x: number, y: number, X: number, Y: number, color: string) {
+  function box(
+    x: number,
+    y: number,
+    X: number,
+    Y: number,
+    color: string,
+    fill = 17,
+  ) {
     const alpha = ctx.globalAlpha;
-    ctx.globalAlpha = alpha * 0.17;
+    ctx.globalAlpha = (alpha * fill) / 100;
     ctx.fillStyle = color;
     ctx.fillRect(x, y, X - x, Y - y);
     ctx.globalAlpha = alpha;
@@ -167,8 +206,12 @@ export function drawing(
     line(t === "Horizontal ray" ? a.x : 0, a.y, w, a.y);
   else if (t === "Vertical line") line(a.x, 0, a.x, h);
   else if (t === "Rectangle") {
-    box(a.x, a.y, b.x, b.y, d.color);
+    box(a.x, a.y, b.x, b.y, opt.fillColor ?? d.color, opt.fill);
     ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+    if (opt.midline !== false) {
+      ctx.setLineDash([5, 5]);
+      line(a.x, (a.y + b.y) / 2, b.x, (a.y + b.y) / 2);
+    }
   } else if (t === "Ellipse") {
     const x = (a.x + b.x) / 2,
       y = (a.y + b.y) / 2,
@@ -187,8 +230,15 @@ export function drawing(
       t === "Fib time zones" && d.levels.includes("0.236")
         ? [0, 1, 2, 3, 5, 8, 13, 21, 34, 55]
         : d.levels.split(",").slice(0, 35).map(Number).filter(Number.isFinite);
-    line(a.x, a.y, b.x, b.y);
-    for (const k of levels) {
+    if (opt.trend !== false) line(a.x, a.y, b.x, b.y);
+    let lastY: number | undefined;
+    const horizontal = t === "Fib retracement" || t === "Fib extension";
+    const ordered = levels
+      .map((k, i) => ({ k, i }))
+      .filter(({ i }) => !opt.disabled?.includes(i));
+    if (horizontal) ordered.sort((l, r) => l.k - r.k);
+    for (const { k, i } of ordered) {
+      ctx.fillStyle = ctx.strokeStyle = opt.levelColors?.[i] ?? d.color;
       if (t === "Fib fan") {
         extend(b.x, a.y + (b.y - a.y) * k);
         ctx.fillText(String(k), b.x + 4, a.y + (b.y - a.y) * k - 3);
@@ -205,9 +255,51 @@ export function drawing(
         line(x, 0, x, h);
         ctx.fillText(String(k), x + 4, 32);
       } else {
-        const y =
-          t === "Fib extension" ? c.y + (b.y - a.y) * k : b.y + (a.y - b.y) * k;
-        line(Math.min(a.x, b.x), y, Math.max(a.x, b.x, c.x) + 50, y, String(k));
+        const [u, v, z] = d.points,
+          price =
+            t === "Fib extension"
+              ? z.p + (v.p - u.p) * k * (opt.reverse ? -1 : 1)
+              : fibPrice(u.p, v.p, k, opt.reverse);
+        const y = xy({ ...u, p: price }).y;
+        if (!Number.isFinite(y)) continue;
+        const left = ["Left", "Both"].includes(opt.extension ?? "")
+          ? 0
+          : Math.min(a.x, b.x, c.x);
+        const right = ["Right", "Both"].includes(opt.extension ?? "")
+          ? w
+          : Math.max(a.x, b.x, c.x);
+        if (lastY !== undefined && opt.fill) {
+          ctx.save();
+          ctx.globalAlpha *= opt.fill / 100;
+          ctx.fillRect(left, lastY, right - left, y - lastY);
+          ctx.restore();
+        }
+        lastY = y;
+        line(left, y, right, y);
+        const level = opt.percent
+          ? Number((k * 100).toFixed(6)) + "%"
+          : String(k);
+        const text = [
+          opt.labels !== false ? level : "",
+          opt.prices ? "(" + Number(price.toPrecision(8)) + ")" : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+        ctx.textAlign =
+          opt.align === "Right"
+            ? "right"
+            : opt.align === "Center"
+              ? "center"
+              : "left";
+        ctx.fillText(
+          text,
+          opt.align === "Right"
+            ? right - 4
+            : opt.align === "Center"
+              ? (left + right) / 2
+              : left + 4,
+          y - 4,
+        );
       }
     }
   } else if (t.endsWith("position")) {
@@ -281,20 +373,25 @@ export function drawing(
         line(b.x, b.y, b.x - Math.cos(v) * 13, b.y - Math.sin(v) * 13);
     }
   }
+  ctx.fillStyle = ctx.strokeStyle = d.color;
+  ctx.textAlign = "left";
   if (d.label && t !== "Text") ctx.fillText(d.label, a.x + 5, a.y + 17);
   if (selected) {
     ctx.globalAlpha = 1;
     ctx.setLineDash([]);
-    for (const p of ps) {
-      ctx.fillStyle = "#111111";
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "#111111";
+    for (const [idx, p] of knobs.entries()) {
+      ctx.fillStyle = "#ffffff";
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+      if (t === "Rectangle" && idx >= 4) ctx.rect(p.x - 4, p.y - 4, 8, 8);
+      else ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
   }
   ctx.restore();
-  return hit || (!!pick && ps.some((p) => dist(p, pick) < 9));
+  return hit || (!!pick && knobs.some((p) => dist(p, pick) < 9));
 }
 export function newDrawing(tool: string, p: Point, style: Style): Shape {
   return {

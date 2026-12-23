@@ -63,6 +63,14 @@ export function upgrade(body?: Partial<Pref>): Pref {
     if (p.style.color === "#82e8cf")
       p.style = { ...p.style, color: style.color };
   }
+  if (body && body.showFavorites === undefined && !body.favoriteTools?.length)
+    p.favoriteTools = defaults.favoriteTools;
+  if (
+    body &&
+    body.showFavorites === undefined &&
+    body.favFrames?.join(",") === "1m,5m,15m,1h,4h,1d"
+  )
+    p.favFrames = defaults.favFrames;
   p.schemaVersion = 2;
   p.cells = expand(p.cells);
   if (!grids.includes(p.count)) p.count = 1;
@@ -205,7 +213,8 @@ export function checkedTemplate(t: Template) {
       allowed(cell, ["symbol", "type", "frame", "studies"]);
       checkedStudies(cell.studies);
     }
-  } else if (t.kind === "drawing") allowed(t.body, Object.keys(style));
+  } else if (t.kind === "drawing")
+    allowed(t.body, [...Object.keys(style), "detail"]);
   else checkedStudies(t.body);
   return t;
 }

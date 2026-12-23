@@ -1,3 +1,4 @@
+import { Floating, DrawingEditor } from "./Studio";
 import { Screener, type DailyMetrics } from "./Screener";
 import { ObjectTree, AnchorEditor } from "./ObjectTree";
 import { Lists, arrange } from "./Lists";
@@ -8,6 +9,7 @@ import { Templates, type Kind } from "./Templates";
 import { applyLook, upgrade, layoutPatch, recentList } from "./workspace";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
+  Star,
   Crosshair,
   Settings as Gear,
   Ruler,
@@ -99,6 +101,7 @@ import Chart, { Replay } from "./Chart";
 import {
   Admin,
   Alerts,
+  useRules,
   AlertEvent,
   Sessions,
   Feed,
@@ -171,7 +174,7 @@ const toolSets = [
   [0, 1],
   [2, 20, 21, 3, 4, 5, 22, 23, 24, 6, 33],
   [9, 10, 11, 28, 29, 32],
-  [7, 8, 25, 26, 16, 17, 18],
+  [16, 17, 18, 7, 8, 25, 26],
   [19],
   [12, 13, 14, 15, 27],
   [30, 31],
@@ -450,7 +453,9 @@ export default function Terminal({
     [watch, sidebar] = useState(() => innerWidth > 900),
     [search, find] = useState(""),
     [tool, draw] = useState("Cursor"),
-    [magnet, snap] = useState(false),
+    [jumpTime, setJump] = useState(""),
+    [filterOpen, showFilter] = useState(false),
+    [detailOpen, expandDetail] = useState(false),
     [locked, lock] = useState(false),
     [hidden, hide] = useState(false),
     [selected, select] = useState(""),
@@ -475,6 +480,8 @@ export default function Terminal({
     () => ({ ...p, ...effective(p, systemLight) }),
     [p, systemLight],
   );
+  const book = useRules(user.can_alert, events, notice),
+    magnet = p.magnetMode !== "Off";
   const watchWidth = p.watchWidth;
   const index = i < p.count ? i : 0,
     cell = p.cells[index],
@@ -596,7 +603,11 @@ export default function Terminal({
       selectTool("Cursor");
       activate(0);
     }
-    if (t.kind === "drawing") update({ style: t.body as Style });
+    if (t.kind === "drawing") {
+      if (active && !active.locked && !locked)
+        amend({ detail: undefined, ...(t.body as Style) });
+      else update({ style: t.body as Style });
+    }
     if (t.kind === "indicators") setCell({ studies: t.body as Study[] });
     open("");
   }
@@ -693,7 +704,14 @@ export default function Terminal({
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (
-        ["Symbol search", "Indicators", "Settings", "Screener"].includes(panel)
+        document.querySelector("dialog[open]") ||
+        [
+          "Symbol search",
+          "Indicators",
+          "Settings",
+          "Screener",
+          "Object settings",
+        ].includes(panel)
       )
         return;
       if (
@@ -735,6 +753,21 @@ export default function Terminal({
           duplicate(copied.current.item);
           return;
         }
+      }
+      if (!panel && e.altKey && e.shiftKey && e.code === "KeyR") {
+        e.preventDefault();
+        selectTool("Rectangle");
+        return;
+      }
+      if (!panel && e.altKey && e.code === "KeyT") {
+        e.preventDefault();
+        selectTool("Trend line");
+        return;
+      }
+      if (!panel && e.altKey && e.code === "KeyF") {
+        e.preventDefault();
+        selectTool("Fib retracement");
+        return;
       }
       if (e.key === "Delete") remove();
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
@@ -917,10 +950,41 @@ export default function Terminal({
   const detail = dailyChange(symbol);
   const customList = p.lists.find((x) => x.id === p.activeList);
   const quotesView = p.watchFields === "Quotes";
+  const headings: Record<number, string> = {
+    2: "Lines",
+    6: "Channels",
+    9: "Fibonacci",
+    16: "Brushes",
+    18: "Arrows",
+    7: "Shapes",
+    12: "Projection",
+    14: "Measurement",
+    30: "Gann",
+    34: "Cycles",
+  };
   const lists = (
     <>
       <div className="panelTitle">
         <b>Watchlist</b>
+        <div className="spacer" />
+        <button
+          title="Filter instruments"
+          aria-expanded={filterOpen}
+          onClick={() => {
+            if (filterOpen) find("");
+            showFilter(!filterOpen);
+          }}
+        >
+          <Search />
+        </button>
+        {!customList && (
+          <button
+            title={p.flatWatch ? "Group symbols" : "Flatten watchlist"}
+            onClick={() => update({ flatWatch: !p.flatWatch })}
+          >
+            <Layers3 />
+          </button>
+        )}
         <button
           title="Collapse watchlist"
           onClick={() => {
@@ -939,7 +1003,7 @@ export default function Terminal({
         }}
         notice={notice}
       />
-      <div className="filter">
+      <div className={"filter" + (filterOpen ? "" : " closed")}>
         <Search />
         <input
           value={search}
@@ -969,24 +1033,28 @@ export default function Terminal({
       {Object.entries(
         customList
           ? { [customList.name]: customList.items }
-          : { Favourites: p.stars, ...groups },
+          : p.flatWatch
+            ? { "": symbols }
+            : { Favourites: p.stars, ...groups },
       ).map(([group, list]) => (
         <div key={group}>
-          <h4>
-            <button
-              aria-expanded={!!search || !collapsed.includes(group)}
-              onClick={() =>
-                fold((a) =>
-                  a.includes(group)
-                    ? a.filter((g) => g !== group)
-                    : [...a, group],
-                )
-              }
-            >
-              <ChevronDown />
-              {group}
-            </button>
-          </h4>
+          {group && (
+            <h4>
+              <button
+                aria-expanded={!!search || !collapsed.includes(group)}
+                onClick={() =>
+                  fold((a) =>
+                    a.includes(group)
+                      ? a.filter((g) => g !== group)
+                      : [...a, group],
+                  )
+                }
+              >
+                <ChevronDown />
+                {group}
+              </button>
+            </h4>
+          )}
           {(search || !collapsed.includes(group)) &&
             list
               .filter((s) =>
@@ -1263,7 +1331,13 @@ export default function Terminal({
         )}
         {panel === "Sessions" && <Sessions now={now} zone={p.zone} />}
         {panel === "Alerts" && user.can_alert && (
-          <Alerts cell={cell} events={events} zone={p.zone} notice={notice} />
+          <Alerts
+            book={book}
+            cell={cell}
+            events={events}
+            zone={p.zone}
+            notice={notice}
+          />
         )}
         {["News", "Calendar"].includes(panel) && (
           <Feed key={panel} kind={panel} zone={p.zone} />
@@ -1392,7 +1466,9 @@ export default function Terminal({
               className={f === cell.frame ? "on" : ""}
               onClick={() => setCell({ frame: f })}
             >
-              {f}
+              {({ "1d": "D", "1w": "W", "1M": "M" } as Record<string, string>)[
+                f
+              ] ?? f}
             </button>
           ))}
         </div>
@@ -1545,7 +1621,8 @@ export default function Terminal({
           className={"tools" + (mobileTools ? " shown" : "")}
         >
           {toolSets.map((ids, k) => {
-            const j = ids.find((id) => allTools[id] === tool) ?? ids[0];
+            const j =
+              ids.find((id) => allTools[id] === tool) ?? (k === 3 ? 7 : ids[0]);
             return (
               <div className="toolset" key={k}>
                 {entry(
@@ -1585,7 +1662,28 @@ export default function Terminal({
             () => update({ keepDrawing: !p.keepDrawing }),
             p.keepDrawing,
           )}
-          {entry("Magnet", Magnet, () => snap(!magnet), magnet)}
+          {entry(
+            "Measure",
+            Ruler,
+            () => selectTool("Measure"),
+            tool === "Measure",
+          )}
+          <div className="toolset">
+            {entry(
+              "Magnet",
+              Magnet,
+              () => update({ magnetMode: magnet ? "Off" : "Weak" }),
+              magnet,
+            )}
+            <button
+              className="expandTools"
+              aria-label="Magnet options"
+              aria-expanded={fly === 8}
+              onClick={() => setFly(fly === 8 ? -1 : 8)}
+            >
+              <ChevronDown />
+            </button>
+          </div>
           {entry(
             "Lock all",
             locked ? Unlock : Lock,
@@ -1612,6 +1710,14 @@ export default function Terminal({
           >
             <Trash2 />
           </button>
+          <div className="starToggle">
+            {entry(
+              "Show favorite tools",
+              Star,
+              () => update({ showFavorites: !p.showFavorites }),
+              p.showFavorites,
+            )}
+          </div>
           <div className="mobileHistory">
             {entry("Undo drawing", Undo2, () => undo())}
             {entry("Redo drawing", Redo2, () => undo(true))}
@@ -1624,63 +1730,93 @@ export default function Terminal({
               top: "min(" + (fly * 44 + 4) + "px, max(0px, 100% - 275px))",
             }}
           >
-            {toolSets[fly].map((j) => {
-              const Icon = icons[j];
-              return (
-                <div className="toolOption" key={j}>
+            {fly === 8
+              ? ["Weak", "Strong", "Off"].map((mode) => (
                   <button
-                    className={allTools[j] === tool ? "on" : ""}
-                    onClick={() => selectTool(allTools[j])}
+                    key={mode}
+                    className={p.magnetMode === mode ? "on" : ""}
+                    onClick={() => {
+                      update({ magnetMode: mode });
+                      setFly(-1);
+                    }}
                   >
-                    <Icon />
-                    {allTools[j]}
+                    <Magnet />
+                    {mode === "Off" ? "Off" : mode + " magnet"}
                   </button>
-                  {j >= 2 && (
-                    <StarButton
-                      items={p.favoriteTools}
-                      value={allTools[j]}
-                      change={(favoriteTools) => update({ favoriteTools })}
-                    />
-                  )}
-                </div>
-              );
-            })}
+                ))
+              : toolSets[fly].map((j) => {
+                  const Icon = icons[j];
+                  return (
+                    <div key={j}>
+                      {headings[j] && <h4>{headings[j]}</h4>}
+                      <div className="toolOption">
+                        <button
+                          className={allTools[j] === tool ? "on" : ""}
+                          onClick={() => selectTool(allTools[j])}
+                        >
+                          <Icon />
+                          <span>{allTools[j]}</span>
+                          <kbd>
+                            {
+                              (
+                                {
+                                  2: "Alt T",
+                                  7: "Alt ⇧ R",
+                                  9: "Alt F",
+                                } as Record<number, string>
+                              )[j]
+                            }
+                          </kbd>
+                        </button>
+                        {j >= 2 && (
+                          <StarButton
+                            items={p.favoriteTools}
+                            value={allTools[j]}
+                            change={(favoriteTools) =>
+                              update({ favoriteTools })
+                            }
+                          />
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
           </div>
         )}
-        {p.favoriteTools.length > 0 &&
-          !active &&
-          !panel &&
-          !pick &&
-          !hidden &&
-          !locked && (
-            <div
-              className="favoriteTools"
-              role="toolbar"
-              aria-label="Favorite drawing tools"
-            >
-              {p.favoriteTools
-                .filter((v) => tools.includes(v))
-                .map((v) =>
-                  entry(
-                    v,
-                    icons[allTools.indexOf(v)],
-                    () => selectTool(v),
-                    tool === v,
-                  ),
-                )}
-            </div>
-          )}
+        {p.showFavorites && !panel && !pick && !hidden && !locked && (
+          <Floating
+            name="Favorite drawing tools"
+            spot={p.favoriteSpot}
+            save={(favoriteSpot) => update({ favoriteSpot })}
+          >
+            {["Cursor", ...p.favoriteTools]
+              .filter((v) => allTools.includes(v) || v === "Measure")
+              .map((v) =>
+                entry(
+                  "Favorite tool · " + v,
+                  v === "Measure" ? Ruler : icons[allTools.indexOf(v)],
+                  () => selectTool(v),
+                  tool === v,
+                ),
+              )}
+          </Floating>
+        )}
         {active &&
           !active.hidden &&
           (!active.frame || active.frame === cell.frame) &&
           !hidden &&
           !panel &&
           !pick && (
-            <div
-              className="drawingBar"
-              role="toolbar"
-              aria-label="Selected drawing"
+            <Floating
+              name="Selected drawing"
+              editor
+              spot={p.editorSpot}
+              save={(editorSpot) => update({ editorSpot })}
             >
+              {entry("Drawing templates", Layers3, () => {
+                browse("drawing");
+                open("Templates");
+              })}
               <label title="Drawing colour">
                 <input
                   type="color"
@@ -1710,7 +1846,13 @@ export default function Terminal({
               >
                 <Options items={["Solid", "Dashed", "Dotted"]} />
               </select>
-              {entry("Drawing settings", Gear, () => open("Drawings"))}
+              <button
+                title="Drawing settings"
+                disabled={locked || active.locked}
+                onClick={() => open("Object settings")}
+              >
+                <Gear />
+              </button>
               <button
                 title="Toggle drawing lock"
                 disabled={locked}
@@ -1726,7 +1868,7 @@ export default function Terminal({
                 <Trash2 />
               </button>
               {entry("Deselect drawing", X, () => selectTool("Cursor"))}
-            </div>
+            </Floating>
           )}
         <div
           className={"charts n" + (replay || pick || focus ? 1 : p.count)}
@@ -1788,6 +1930,24 @@ export default function Terminal({
                   hidden={hidden}
                   locked={locked}
                   magnet={magnet}
+                  book={user.can_alert && !replay && !pick ? book : undefined}
+                  openTree={() => open("Drawings")}
+                  editObject={(id) => {
+                    select(id);
+                    draw("Select");
+                    open("Object settings");
+                  }}
+                  openTemplates={() => {
+                    browse("chart");
+                    open("Templates");
+                  }}
+                  paste={
+                    copied.current?.symbol === c.symbol
+                      ? () => {
+                          if (copied.current) duplicate(copied.current.item);
+                        }
+                      : undefined
+                  }
                   selected={selected}
                   select={(id) => {
                     if (id && p.keepDrawing && tools.includes(tool)) {
@@ -1821,7 +1981,18 @@ export default function Terminal({
               resize={(watchWidth) => update({ watchWidth })}
             />
             <div className="watchRows">{lists}</div>
-            <section className="symbolDetail">
+            <section
+              className={"symbolDetail" + (detailOpen ? " expanded" : "")}
+            >
+              <button
+                className="detailToggle"
+                onClick={() => expandDetail(!detailOpen)}
+                aria-expanded={detailOpen}
+              >
+                <Coin symbol={symbol} />
+                <b>{symbol}</b>
+                <ChevronDown />
+              </button>
               <b>{symbol}</b>
               <div>{names[symbols.indexOf(symbol)]} · Exness</div>
               <strong>
@@ -1907,7 +2078,46 @@ export default function Terminal({
           {user.role === "admin" && entry("Administration", Users)}
           {entry("Profile", UserRound)}
         </nav>
-        {panel === "Screener" ? (
+        {panel === "Go to date" ? (
+          <Picker title="Go to date" close={() => open("")}>
+            <form
+              className="jumpForm"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const t = Date.parse(jumpTime + "Z") / 1000;
+                if (t > 1 && ranges.current[index]?.(-t)) open("");
+                else
+                  event.currentTarget.querySelector("output")!.textContent =
+                    "Outside loaded history. Scroll left to load earlier candles.";
+              }}
+            >
+              <label>
+                Loaded bars · UTC
+                <input
+                  type="datetime-local"
+                  required
+                  value={jumpTime}
+                  onChange={(event) => setJump(event.target.value)}
+                />
+              </label>
+              <output />
+              <button className="primary">Go to date</button>
+            </form>
+          </Picker>
+        ) : panel === "Object settings" && active ? (
+          <DrawingEditor
+            key={active.id}
+            item={active}
+            maxTime={replay ? replay.bars[replay.end - 1].time : Infinity}
+            save={amend}
+            close={() => open("")}
+            templates={p.templates}
+            manage={() => {
+              browse("drawing");
+              open("Templates");
+            }}
+          />
+        ) : panel === "Screener" ? (
           <Picker title="Screener" close={() => open("")}>
             <Screener
               p={p}
@@ -1925,7 +2135,15 @@ export default function Terminal({
           </Picker>
         ) : panel === "Settings" ? (
           <Picker title="Chart settings" close={() => open("")}>
-            <Preferences p={p} set={update} close={() => open("")} />
+            <Preferences
+              p={p}
+              set={update}
+              templates={() => {
+                browse("chart");
+                open("Templates");
+              }}
+              close={() => open("")}
+            />
           </Picker>
         ) : panel === "Symbol search" ? (
           <Picker title="Symbol search" close={() => open("")}>
@@ -1979,22 +2197,27 @@ export default function Terminal({
       </div>
       <footer>
         <div className="ranges">
-          {[1, 5, 30, 90, 180, 365, 0].map((d, k) => (
+          {[1, 5, 30, 90, 180, -1, 365, 1825, 0].map((d, k) => (
             <button
               key={d}
               title={
-                d
-                  ? "Show last " + d + " days of loaded history"
-                  : "Fit loaded history"
+                d === -1
+                  ? "Year to date · UTC"
+                  : d
+                    ? "Show last " + d + " days of loaded history"
+                    : "Fit loaded history"
               }
               onClick={() => {
                 if (!ranges.current[index]?.(d))
                   notice("Load more history by scrolling left");
               }}
             >
-              {["1D", "5D", "1M", "3M", "6M", "1Y", "All"][k]}
+              {["1D", "5D", "1M", "3M", "6M", "YTD", "1Y", "5Y", "All"][k]}
             </button>
           ))}
+          <button title="Go to date" onClick={() => open("Go to date")}>
+            <CalendarDays />
+          </button>
         </div>
         <span className="footState">
           {replay ? "Historical replay" : state(symbol)}
@@ -2045,7 +2268,13 @@ function ShortcutReference() {
     ["A–Z except V, T, H", "Search symbols"],
     ["1–9", "Enter interval · minutes by default"],
     ["V", "Cursor"],
-    ["T", "Trend line"],
+    ["T / Alt T", "Trend line"],
+    ["Alt Shift R", "Rectangle"],
+    ["Alt F", "Fib retracement"],
+    ["Alt R", "Reset chart view"],
+    ["Alt H", "Horizontal line at cursor"],
+    ["Alt A", "Add a price alert at cursor"],
+    ["Shift + drag", "Measure temporarily"],
     ["H", "Horizontal line"],
     ["Delete", "Remove selection"],
     ["Ctrl / ⌘ C, V", "Copy and paste a drawing on this symbol"],

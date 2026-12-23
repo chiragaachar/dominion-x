@@ -22,3 +22,12 @@ TradingView Lightweight Charts™ v5.4.0. Copyright (c) 2026 TradingView, Inc. L
 - Star tools from the flyouts. Enable **Stay in drawing mode** for repeated shapes. Open **Drawings** to search, group, reorder and lock items. Edit coordinates in UTC. Ctrl/Cmd C and V copy and paste a selected drawing on the same instrument. A lock protects the object from bulk removal.
 - Use **+** next to the watchlist to create a list. Open the menu for membership, order, columns and file transfer. Unsort first to drag a symbol within a list. List exports include names and symbols only.
 - **Screener** covers the supported eleven symbols. Restrict it to a watchlist, market state and numeric threshold. Select an instrument to switch charts. Save filter and column configurations with **Save screen**. Dashes mean no usable value. Use the UTC date column to identify the completed daily bar.
+
+## Chart actions and shortcuts
+
+- Open **Chart settings → Canvas → Studio grey → OK** for the recording's neutral background, black outlines, white up candles and symbol watermark. Select **Black** or **White** for the other surfaces.
+- Select the stacked layers in the watchlist header to toggle a flat list. Use the search icon to filter instruments.
+- Move the mouse over the chart and click **+** by the axis. Alt+A saves a touch alert when permitted. Drag its tag to move it. Use × and confirm to delete. Alt+H draws a price line. Delivery depends on the authorized feed.
+- Use Alt+T for a trend line, Alt+F for a Fibonacci retracement, Alt+Shift+R for a rectangle and Alt+R to reset the view. Click twice or drag. Escape cancels. Double-click an unlocked object to edit it. A rectangle's square handles move single edges.
+- Drag a toolbar by its dotted grip or focus the grip and use arrow keys. Double-click the grip or press Home to reset. The left star controls the favorites strip.
+- Shift-drag or select the ruler to measure. Click the chart or press Escape to dismiss. The calendar in the footer jumps within loaded bars by UTC timestamp. Right-click the chart for the bar table and other actions.

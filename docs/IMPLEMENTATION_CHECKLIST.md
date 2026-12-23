@@ -51,3 +51,14 @@ Each row covers the named subset of the numbered brief. Verification applies to 
 | 33 | Library decision, original Canvas extensions and required attribution | Implemented and verified | Retained existing open-source renderer. No private Advanced Charts entitlement assumed. |
 | 35–38 | Functional, market, data policy, browser, visual and production tests, comparison and delivery | In progress | Test matrix is sampled. A final parity certification has not been made. |
 | 3, 36 | Pine, builders, strategy testing, automated or dedicated ICT/SMC systems, journals, performance analytics and reports | Explicitly excluded | No related modules or tables added. Real-money routing, automation, unrelated publishing and social features also outside scope. |
+
+## Recording release · 23 December 2026
+
+| Scope | Status | Evidence or remaining check |
+| --- | --- | --- |
+| Compact header and tool rails, flat list toggle, filtering, grey canvas, grouped chart settings | Implemented and verified | Chromium desktop, phone and tablet viewports. See recording timeline in FEATURE_PARITY.md. |
+| Price axis at two to three decimals, precision retained on detailed values, price menu | Implemented and verified | Formatter tests, five-decimal browser fixture, canvas label and alert assertions. |
+| Click-click and drag tools, rectangle handles, Fib editor, temporary ruler, keyboard controls, movable favorites | Implemented and verified | Gesture tests, coordinate tests, template schema tests and captured browser states. |
+| Additional style options, pinning, time navigation and drawing template application on all devices | Implemented but not fully verified | Some paths exercised in Chromium. Cross-browser and physical device checks pending. |
+| Price alert create, drag, confirm delete | Implemented and verified | Isolated API and policy tests. Live delivery blocked pending the distribution agreement. |
+| Complete recorded menu and settings parity | In progress | See per-sequence gaps. No trading or community controls added. |

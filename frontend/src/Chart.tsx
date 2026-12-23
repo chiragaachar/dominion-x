@@ -1,4 +1,6 @@
-import { lineStyle, sourceValue } from "./appearance";
+import { AlertLine, BarTable, type Book } from "./ChartLayers";
+import { Coin } from "./ChartControls";
+import { axisPrice, lineStyle, sourceValue } from "./appearance";
 import { useEffect, useRef, useState, useMemo, useCallback } from "react";
 import {
   createChart,
@@ -18,6 +20,8 @@ import {
 } from "lightweight-charts";
 import {
   Bar,
+  names,
+  symbols,
   Cell,
   Pref,
   Point,
@@ -34,6 +38,15 @@ import {
   stamp,
 } from "./domain";
 import {
+  Bell,
+  Copy,
+  Plus,
+  Trash2,
+  Layers3,
+  Table2,
+  PanelTop,
+  Lock,
+  Clipboard,
   RadioTower,
   RefreshCw,
   Eye,
@@ -49,7 +62,16 @@ import {
   Minimize2,
 } from "lucide-react";
 import { fillBand, Band } from "./cloudBand";
-import { drawing, dist, newDrawing, snap, stretch, XY } from "./drawing";
+import {
+  handles,
+  resizeBox,
+  drawing,
+  dist,
+  newDrawing,
+  snap,
+  stretch,
+  XY,
+} from "./drawing";
 import { QuoteWindow, applyUpdates, mergeHistory } from "./stream";
 import { get, api } from "./cloud";
 type Main =
@@ -67,6 +89,11 @@ export type Replay = {
   speed: number;
 };
 type Props = {
+  book?: Book;
+  openTree: () => void;
+  openTemplates: () => void;
+  editObject: (id: string) => void;
+  paste?: () => void;
   index: number;
   active: boolean;
   cell: Cell;
@@ -118,6 +145,8 @@ export default function Chart(props: Props) {
     x: number;
     y: number;
     point: Point;
+    quick?: boolean;
+    object?: Shape;
   } | null>(null);
   useEffect(() => {
     if (!context) return;
@@ -136,6 +165,37 @@ export default function Chart(props: Props) {
       window.removeEventListener("wheel", dismiss);
     };
   }, [context]);
+  const [table, showTable] = useState(false);
+  const [measuring, measure] = useState(false);
+  useEffect(() => {
+    if (!active || tool !== "Cursor") return;
+    const key = (e: KeyboardEvent) => {
+      if (
+        e.key !== "Shift" ||
+        e.target instanceof HTMLInputElement ||
+        document.querySelector("dialog[open]")
+      )
+        return;
+      if (e.type === "keydown") measure(true);
+      else if (!drag.current) measure(false);
+    };
+    const clear = () => measure(false);
+    window.addEventListener("keydown", key);
+    window.addEventListener("keyup", key);
+    window.addEventListener("blur", clear);
+    return () => {
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("keyup", key);
+      window.removeEventListener("blur", clear);
+      clear();
+    };
+  }, [active, tool]);
+  const plus = useRef<HTMLButtonElement>(null),
+    cursor = useRef<XY | null>(null),
+    pinned = useRef<Point | null>(null),
+    levels = useRef<HTMLDivElement>(null),
+    timerLabel = useRef<HTMLElement>(null);
+  const ruler = useRef<Shape | null>(null);
   const screenshot = useRef(() => {});
   const [digits, setDigits] = useState(5);
   const bars = useMemo(
@@ -158,6 +218,8 @@ export default function Chart(props: Props) {
       from: Point;
       handle: number;
       create: boolean;
+      start: XY;
+      awaiting?: boolean;
     } | null>(null);
   const repaint = useRef(() => {}),
     older = useRef(() => {}),
@@ -425,12 +487,19 @@ export default function Chart(props: Props) {
       b = raw.current,
       bar = b[i],
       price = main.current!.coordinateToPrice(a.y) ?? 0;
+    const closest = bar && magnet ? snap(price, bar) : Number(price);
+    const weak = live.current.p.magnetMode === "Weak";
     return {
       t:
         bar?.time ??
         ((i < 0 ? b[0]?.time : b.at(-1)?.time) || 0) +
           (i < 0 ? i : i - b.length + 1) * period(frame),
-      p: bar && magnet ? snap(price, bar) : Number(price),
+      p:
+        weak &&
+        Math.abs((main.current!.priceToCoordinate(closest) ?? Infinity) - a.y) >
+          10
+          ? Number(price)
+          : closest,
     };
   }
   useEffect(() => {
@@ -506,13 +575,45 @@ export default function Chart(props: Props) {
       ctx.clearRect(0, 0, w, h);
       const v = live.current;
       const visible = ch.timeScale().getVisibleLogicalRange();
+      node.parentElement?.style.setProperty("--paneWidth", w + "px");
+      if (levels.current) {
+        levels.current.style.height = h + "px";
+        for (const item of levels.current.querySelectorAll<HTMLElement>(
+          ".priceAlert",
+        )) {
+          if (item.hasAttribute("data-dragging")) continue;
+          const y = series.priceToCoordinate(Number(item.dataset.level));
+          item.hidden = y === null || y < 0 || y > h;
+          if (!item.hidden) item.style.top = y + "px";
+        }
+      }
+      if (timerLabel.current && shown.current.length) {
+        const y = series.priceToCoordinate(shown.current.at(-1)!.close);
+        timerLabel.current.hidden = y === null || y < 0 || y > h;
+        timerLabel.current.style.top = Math.min(h - 17, (y ?? 0) + 9) + "px";
+      }
+      if (pinned.current) {
+        const x = xy(pinned.current).x;
+        ctx.save();
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = v.p.crossColor;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+        ctx.restore();
+      }
       if (v.p.watermark) {
         ctx.save();
         ctx.fillStyle = v.p.axisColor;
         ctx.globalAlpha = v.p.watermarkOpacity / 100;
-        ctx.font = "bold " + Math.min(w / 7, h / 4) + "px Arial";
+        ctx.font = "500 " + Math.min(w / 17, h / 5) + "px Arial";
         ctx.textAlign = "center";
-        ctx.fillText(symbol, w / 2, h * 0.53);
+        ctx.fillText(
+          symbol + (v.p.watermarkFrame ? ", " + frame.replace(/m$/, "") : ""),
+          w / 2,
+          h * 0.53,
+        );
         ctx.restore();
       }
       if (visible) {
@@ -540,7 +641,7 @@ export default function Chart(props: Props) {
             if (y === null || y < 0 || y > h) continue;
             ctx.fillStyle = v.p.axisColor;
             ctx.fillText(
-              label + " " + value.toFixed(precisionRef.current),
+              label + " " + axisPrice(value, precisionRef.current),
               w - 6,
               Math.max(11, Math.min(h - 3, y + (label === "H" ? -5 : 12))),
             );
@@ -594,7 +695,70 @@ export default function Chart(props: Props) {
               d.points.every((pt) => pt.t <= raw.current.at(-1)!.time))
           )
             drawing(ctx, d, xy, w, h, v.active && d.id === v.selected);
-        if (draft.current) drawing(ctx, draft.current, xy, w, h, true);
+        const measure =
+          draft.current?.tool === "Measure" ? draft.current : ruler.current;
+        if (draft.current && draft.current.tool !== "Measure")
+          drawing(ctx, draft.current, xy, w, h, true);
+        if (measure) {
+          const [a, b] = measure.points,
+            l = xy(a),
+            r = xy(b),
+            delta = b.p - a.p;
+          const i = Math.round(ch.timeScale().coordinateToLogical(l.x) ?? 0),
+            j = Math.round(ch.timeScale().coordinateToLogical(r.x) ?? 0);
+          const data = raw.current,
+            start = Math.min(i, j),
+            end = Math.max(i, j);
+          const ticks =
+            start >= 0 && end < data.length
+              ? data
+                  .slice(start, end + 1)
+                  .reduce((sum, bar) => sum + (bar.volume ?? NaN), 0)
+              : NaN;
+          const sign = delta > 0 ? "+" : "",
+            rows = [
+              sign +
+                delta.toFixed(precisionRef.current) +
+                " (" +
+                sign +
+                ((delta / a.p) * 100).toFixed(2) +
+                "%)",
+              j - i + " bars · " + duration(Math.abs(b.t - a.t)),
+              ...(Number.isFinite(ticks) ? ["Ticks " + ticks] : []),
+            ];
+          ctx.save();
+          ctx.fillStyle = v.p.axisColor;
+          ctx.globalAlpha = 0.19;
+          ctx.fillRect(l.x, l.y, r.x - l.x, r.y - l.y);
+          ctx.globalAlpha = 1;
+          ctx.strokeStyle = v.p.axisColor;
+          ctx.strokeRect(l.x, l.y, r.x - l.x, r.y - l.y);
+          const mx = (l.x + r.x) / 2,
+            my = (l.y + r.y) / 2;
+          ctx.beginPath();
+          ctx.moveTo(l.x, my);
+          ctx.lineTo(r.x, my);
+          ctx.moveTo(mx, l.y);
+          ctx.lineTo(mx, r.y);
+          ctx.stroke();
+          ctx.font = "12px Arial";
+          const width =
+              Math.max(...rows.map((x) => ctx.measureText(x).width)) + 24,
+            height = rows.length * 17 + 12,
+            x = Math.max(0, Math.min(w - width, mx - width / 2)),
+            y = Math.max(
+              0,
+              Math.min(h - height, r.y + (r.y > l.y ? 7 : -height - 7)),
+            );
+          ctx.fillStyle = "#111";
+          ctx.fillRect(x, y, width, height);
+          ctx.textAlign = "center";
+          ctx.fillStyle = "#fff";
+          rows.forEach((row, k) =>
+            ctx.fillText(row, x + width / 2, y + 17 + 17 * k),
+          );
+          ctx.restore();
+        }
       }
     }
     function redraw() {
@@ -642,6 +806,13 @@ export default function Chart(props: Props) {
     bus?.addEventListener("cross", sync);
     ch.subscribeCrosshairMove((e) => {
       if (ignore) return;
+      if (e.point && !e.paneIndex) cursor.current = e.point;
+      if (plus.current && e.point && !e.paneIndex) {
+        plus.current.style.top =
+          Math.max(0, Math.min(ch.paneSize().height - 20, e.point.y - 10)) +
+          "px";
+        plus.current.style.visibility = "visible";
+      }
       setHover(
         e.logical != null ? shown.current[Math.round(e.logical)] : undefined,
       );
@@ -656,6 +827,8 @@ export default function Chart(props: Props) {
         if (v.tool === "Cursor" && e.point && !e.paneIndex) {
           const hit = findDrawing(e.point);
           if (hit) v.select(hit.id);
+          ruler.current = null;
+          redraw();
         }
         return;
       }
@@ -680,7 +853,20 @@ export default function Chart(props: Props) {
     live.current.bindRange((days) => {
       const a = raw.current;
       if (!a.length) return false;
-      const start = a[a.length - 1].time - days * 86400;
+      const last = a[a.length - 1].time;
+      if (days < -1) {
+        const when = -days;
+        if (when < a[0].time || when > last) return false;
+        const i = a.findIndex((b) => b.time >= when),
+          r = scale.getVisibleLogicalRange();
+        const span = r ? (r.to - r.from) / 2 : 40;
+        scale.setVisibleLogicalRange({ from: i - span, to: i + span });
+        return true;
+      }
+      const start =
+        days === -1
+          ? Date.UTC(new Date(last * 1000).getUTCFullYear(), 0, 1) / 1000
+          : last - days * 86400;
       if (!days || start < a[0].time) {
         scale.fitContent();
         return !days;
@@ -835,7 +1021,11 @@ export default function Chart(props: Props) {
       borderDownColor: p.customBorder ? p.downBorder : p.down,
       wickUpColor: p.customWick ? p.wick : p.up,
       wickDownColor: p.customWick ? p.downWick : p.down,
-      priceFormat: { type: "price", precision, minMove: 10 ** -precision },
+      priceFormat: {
+        type: "custom",
+        minMove: 10 ** -Math.min(3, precision),
+        formatter: (n: number) => axisPrice(n, precision),
+      },
       lastValueVisible: p.priceLabels && (!!replay || isLive),
       priceLineVisible: p.lastPrice && (!!replay || isLive),
       priceLineColor: p.lineColor,
@@ -885,6 +1075,19 @@ export default function Chart(props: Props) {
     chart.current?.timeScale().applyOptions({ rightOffset: p.rightSpace });
   }, [ready, p.rightSpace]);
   const lastView = useRef<Bar[]>([]);
+  const previousStyle = useRef("");
+  const perBarStyle = JSON.stringify([
+    p.previousColor,
+    p.up,
+    p.down,
+    p.border,
+    p.downBorder,
+    p.wick,
+    p.downWick,
+    p.bodies,
+    p.customWick,
+    p.customBorder,
+  ]);
   useEffect(() => {
     const series = main.current!,
       scale = chart.current!.timeScale(),
@@ -893,7 +1096,7 @@ export default function Chart(props: Props) {
       series.applyOptions({
         baseValue: { type: "price", price: sourceValue(view[0], p.source) },
       });
-    const convert = (b: Bar) =>
+    const convert = (b: Bar, i: number) =>
       ["Line", "Line with markers", "Step line", "Area", "Baseline"].includes(
         type,
       )
@@ -909,7 +1112,28 @@ export default function Chart(props: Props) {
               borderColor: p.lineColor,
               wickColor: p.lineColor,
             }
-          : { ...b, time: ts(b.time) };
+          : {
+              ...b,
+              time: ts(b.time),
+              ...(p.previousColor &&
+              i > 0 &&
+              ["Candles", "Heikin Ashi", "Hollow candles"].includes(type)
+                ? b.close >= view[i - 1].close
+                  ? {
+                      color:
+                        !p.bodies || type === "Hollow candles"
+                          ? "transparent"
+                          : p.up,
+                      borderColor: p.customBorder ? p.border : p.up,
+                      wickColor: p.customWick ? p.wick : p.up,
+                    }
+                  : {
+                      color: p.bodies ? p.down : "transparent",
+                      borderColor: p.customBorder ? p.downBorder : p.down,
+                      wickColor: p.customWick ? p.downWick : p.down,
+                    }
+                : {}),
+            };
     if (playing && view.length < a.length) {
       for (const plot of plots.current) plot.setData([]);
       bands.current = [];
@@ -919,6 +1143,7 @@ export default function Chart(props: Props) {
     }
     const range = scale.getVisibleLogicalRange();
     if (
+      previousStyle.current === perBarStyle &&
       !first.current &&
       view.length > 1 &&
       view[0] === a[0] &&
@@ -926,8 +1151,9 @@ export default function Chart(props: Props) {
       view.length <= a.length + 1 &&
       view.at(-2) === a[view.length - 2]
     )
-      series.update(convert(view.at(-1)!) as never);
+      series.update(convert(view.at(-1)!, view.length - 1) as never);
     else series.setData(view.map(convert) as never);
+    previousStyle.current = perBarStyle;
     lastView.current = view;
     if (view.length && first.current) {
       scale.scrollToPosition(p.rightSpace, false);
@@ -940,7 +1166,26 @@ export default function Chart(props: Props) {
       });
     prepend.current = 0;
     repaint.current();
-  }, [view, type, ready, playing, p.source, p.lineColor, p.rightSpace]);
+  }, [
+    view,
+    type,
+    ready,
+    playing,
+    p.source,
+    p.lineColor,
+    p.rightSpace,
+    perBarStyle,
+    p.bodies,
+    p.border,
+    p.customBorder,
+    p.customWick,
+    p.down,
+    p.downBorder,
+    p.downWick,
+    p.previousColor,
+    p.up,
+    p.wick,
+  ]);
   useEffect(() => {
     setHover(undefined);
     chart.current
@@ -1107,10 +1352,29 @@ export default function Chart(props: Props) {
   ]);
   useEffect(() => {
     repaint.current();
-  }, [props.selected, props.hidden, active]);
+  }, [
+    props.selected,
+    props.hidden,
+    active,
+    props.book?.rules,
+    p.alertLines,
+    p.activeAlerts,
+    isLive,
+  ]);
+  useEffect(() => {
+    draft.current = null;
+    drag.current = null;
+    if (tool !== "Cursor") ruler.current = null;
+    repaint.current();
+  }, [tool, props.locked, props.hidden, active, props.pick]);
   function pos(e: React.PointerEvent) {
     const b = canvas.current!.getBoundingClientRect();
     return { x: e.clientX - b.left, y: e.clientY - b.top };
+  }
+  function styleForTool() {
+    return p.style.color === "#a0a0a0" && ["#ffffff", "#b7b7b7"].includes(p.bg)
+      ? { ...p.style, color: "#222222" }
+      : p.style;
   }
   function down(e: React.PointerEvent) {
     props.activate();
@@ -1118,13 +1382,20 @@ export default function Chart(props: Props) {
     if (!bars.length || props.locked || props.hidden || props.pick) return;
     const v = pos(e),
       q = point(v, props.magnet);
+    if (drag.current && !drag.current.awaiting) return;
+    if (drag.current?.awaiting) {
+      move(e);
+      finish();
+      return;
+    }
+    ruler.current = null;
     let s: Shape | undefined;
     if (tool === "Select") {
       s = findDrawing(v);
       props.select(s?.id || "");
       if (!s || s.locked) return;
     } else {
-      s = newDrawing(tool, q, p.style);
+      s = newDrawing(measuring ? "Measure" : tool, q, styleForTool());
       if (tool === "Text" && !s.label) {
         s.label = prompt("Annotation")?.trim() || "";
         if (!s.label) return;
@@ -1135,7 +1406,11 @@ export default function Chart(props: Props) {
       s,
       from: q,
       create: tool !== "Select",
-      handle: s.points.findIndex((pt) => dist(xy(pt), v) < 10),
+      start: v,
+      handle: (s.tool === "Rectangle"
+        ? handles(xy(s.points[0]), xy(s.points[1]))
+        : s.points.map(xy)
+      ).findIndex((pt) => dist(pt, v) < 10),
     };
     draft.current = s;
     repaint.current();
@@ -1162,19 +1437,50 @@ export default function Chart(props: Props) {
         return;
       draft.current = {
         ...d.s,
-        points: d.s.points.map((pt, i) =>
-          d.handle < 0 || (d.s.tool.endsWith("position") && d.handle === 0)
-            ? { t: pt.t + q.t - d.from.t, p: pt.p + q.p - d.from.p }
-            : i === d.handle
-              ? q
-              : pt,
-        ),
+        points:
+          d.s.tool === "Rectangle" && d.handle >= 0
+            ? resizeBox(d.s.points, d.handle, q)
+            : d.s.points.map((pt, i) =>
+                d.handle < 0 ||
+                (d.s.tool.endsWith("position") && d.handle === 0)
+                  ? { t: pt.t + q.t - d.from.t, p: pt.p + q.p - d.from.p }
+                  : i === d.handle
+                    ? q
+                    : pt,
+              ),
       };
     }
     repaint.current();
   }
-  function end() {
+  function end(e: React.PointerEvent) {
+    const session = drag.current;
+    if (!session || session.awaiting) return;
+    if (
+      session.create &&
+      session.s.points.length > 1 &&
+      dist(session.start, pos(e)) < 4
+    ) {
+      session.awaiting = true;
+      return;
+    }
+    finish();
+  }
+  function finish() {
     const s = draft.current;
+    draft.current = null;
+    drag.current = null;
+    repaint.current();
+    if (s?.tool === "Measure") {
+      ruler.current = s;
+      measure(false);
+      props.select("");
+      return;
+    }
+    if (s && replay && s.points.some((pt) => pt.t > bars.at(-1)!.time)) {
+      props.notify("Draw within replay history");
+      return;
+    }
+    if (s && shapes.find((d) => d.id === s.id) === s) return;
     if (
       s &&
       (!s.tool.endsWith("position") || s.points[0].p !== s.points[1].p)
@@ -1186,9 +1492,6 @@ export default function Chart(props: Props) {
       );
       props.select(s.id);
     }
-    draft.current = null;
-    drag.current = null;
-    repaint.current();
   }
   const b = hover && view.includes(hover) ? hover : view.at(-1);
   const selectedBar = b ? view.lastIndexOf(b) : -1;
@@ -1222,10 +1525,88 @@ export default function Chart(props: Props) {
       .applyOptions({ autoScale: true });
   }
   function horizontal(at: Point) {
-    const line = newDrawing("Horizontal line", at, p.style);
+    const line = newDrawing("Horizontal line", at, styleForTool());
     props.save([...shapes, line]);
     props.select(line.id);
   }
+  async function quickAlert(at: Point) {
+    if (!props.book || !Number.isFinite(at.p) || at.p <= 0) return;
+    const level = +at.p.toFixed(quote?.digits ?? digits);
+    if (
+      level > 0 &&
+      (await props.book.change({
+        symbol,
+        frame,
+        source: "Price",
+        period: 14,
+        direction: "touch",
+        level,
+        enabled: true,
+        recurring: false,
+      }))
+    )
+      props.notify("Alert saved · Delivery requires an authorized feed");
+  }
+  function showMenu(v: XY, quick = false) {
+    const canvasEl = canvas.current;
+    if (!canvasEl || !bars.length || props.pick) return;
+    const r = canvasEl.getBoundingClientRect();
+    if (v.x < 0 || v.y < 0 || v.x >= r.width || v.y >= r.height) return;
+    props.activate();
+    const height = quick ? 102 : 424,
+      width = 310;
+    menu({
+      x: canvasEl.offsetLeft + Math.max(0, Math.min(v.x, r.width - width)),
+      y: Math.max(0, Math.min(v.y, r.height - height)),
+      point: point(v),
+      quick,
+      object: quick ? undefined : findDrawing(v),
+    });
+  }
+  useEffect(() => {
+    if (!active || props.pick) return;
+    const key = (e: KeyboardEvent) => {
+      if (
+        document.querySelector("dialog[open],aside.panel") ||
+        (e.target as Element)?.closest(
+          "input,textarea,select,[contenteditable=true]",
+        )
+      )
+        return;
+      if (e.key === "Escape") {
+        ruler.current = null;
+        measure(false);
+        drag.current = null;
+        draft.current = null;
+        repaint.current();
+      }
+      if (!e.altKey || e.shiftKey || e.metaKey || e.ctrlKey) return;
+      if (e.code === "KeyR") {
+        e.preventDefault();
+        resetView();
+        return;
+      }
+      if (!bars.length || !cursor.current) return;
+      if (e.code === "KeyA" && props.book) {
+        e.preventDefault();
+        void quickAlert(point(cursor.current));
+      }
+      if (e.code === "KeyH" && !props.locked && !props.hidden) {
+        e.preventDefault();
+        const q = point(cursor.current);
+        if (!replay || q.t <= bars.at(-1)!.time) horizontal(q);
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+  const fullPrecision = quote?.digits ?? replay?.digits ?? digits;
+  const priceText = context?.point.p.toFixed(fullPrecision);
+  const removable = shapes.filter(
+    (d) =>
+      !d.locked &&
+      (!replay || d.points.every((pt) => pt.t <= bars.at(-1)!.time)),
+  );
   const count =
     b && !replay && isLive
       ? Math.max(0, closeAt(view.at(-1)!.time, frame) - now / 1000)
@@ -1233,7 +1614,24 @@ export default function Chart(props: Props) {
   return (
     <div
       onPointerDownCapture={props.activate}
-      className={"chart " + (active ? "focused" : "")}
+      className={
+        "chart " +
+        (active ? "focused" : "") +
+        (p.bidCards && !replay && isLive && quote && p.statusLine
+          ? " withQuotes"
+          : "")
+      }
+      style={
+        {
+          "--chart-bg": p.bg,
+          "--chart-fg": p.axisColor,
+          "--chip-bg":
+            p.bg +
+            Math.round((255 * p.indicatorOpacity) / 100)
+              .toString(16)
+              .padStart(2, "0"),
+        } as React.CSSProperties
+      }
     >
       {active && props.inspect && (
         <div className="dataWindow">
@@ -1306,7 +1704,13 @@ export default function Chart(props: Props) {
               title="Change symbol"
               onClick={props.searchSymbol}
             >
-              <b>{symbol}</b>
+              {p.symbolIcon && <Coin symbol={symbol} />}
+              <b className={p.longTitle ? "compactSymbol" : ""}>{symbol}</b>
+              {p.longTitle && (
+                <span className="fullTitle">
+                  {names[symbols.indexOf(symbol)]}
+                </span>
+              )}
             </button>
           )}
           {p.showVenue && <span className="venue">· {frame} · Exness</span>}
@@ -1359,48 +1763,238 @@ export default function Chart(props: Props) {
       )}
       <div
         className="plot"
-        onContextMenu={(e) => {
-          if (!bars.length || props.pick || !canvas.current || !chart.current)
+        onPointerLeave={() => {
+          if (plus.current) plus.current.style.visibility = "hidden";
+          cursor.current = null;
+        }}
+        onDoubleClick={(e) => {
+          if (
+            !canvas.current ||
+            !bars.length ||
+            props.pick ||
+            !(e.target as Element).closest(".surface,.ink")
+          )
             return;
-          const rect = canvas.current.getBoundingClientRect(),
-            x = e.clientX - rect.left,
-            y = e.clientY - rect.top;
-          if (x < 0 || y < 0 || x >= rect.width || y >= rect.height) return;
+          const r = canvas.current.getBoundingClientRect(),
+            x = e.clientX - r.x,
+            y = e.clientY - r.y;
+          if (x < 0 || x >= r.width || y < 0 || y >= r.height) return;
+          const hit = findDrawing({ x, y });
+          if (hit && !hit.locked) props.editObject(hit.id);
+        }}
+        onContextMenu={(e) => {
+          if (!canvas.current || !bars.length || props.pick) return;
           e.preventDefault();
-          props.activate();
-          const p = point({ x, y });
-          menu({
-            x: Math.max(0, Math.min(x, rect.width - 230)),
-            y: Math.max(0, Math.min(y, rect.height - 181)),
-            point: p,
-          });
+          const r = canvas.current.getBoundingClientRect();
+          showMenu({ x: e.clientX - r.x, y: e.clientY - r.y });
         }}
       >
+        {table && (
+          <BarTable
+            bars={bars}
+            symbol={symbol}
+            digits={fullPrecision}
+            zone={p.zone}
+            close={() => showTable(false)}
+          />
+        )}
         {context && (
           <div className="chartMenu" role="menu" onClick={() => menu(null)}>
-            <div style={{ left: context.x, top: context.y }}>
-              <button onClick={resetView}>
-                <RotateCcw />
-                Reset chart view
-              </button>
+            <div
+              style={{
+                left: context.x,
+                top: context.y,
+                maxHeight: "calc(100% - " + context.y + "px)",
+              }}
+            >
+              {!context.quick && (
+                <>
+                  {context.object && !context.object.locked && (
+                    <button
+                      onClick={() => props.editObject(context.object!.id)}
+                    >
+                      <Settings />
+                      {context.object.tool} settings
+                    </button>
+                  )}
+                  <button onClick={resetView}>
+                    <RotateCcw />
+                    Reset chart view<kbd>Alt R</kbd>
+                  </button>
+                  <button
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(priceText!);
+                        props.notify("Price copied");
+                      } catch {
+                        props.notify("Clipboard access unavailable");
+                      }
+                    }}
+                  >
+                    <Copy />
+                    Copy price {priceText}
+                  </button>
+                  {props.paste && !props.locked && !props.hidden && (
+                    <button onClick={props.paste}>
+                      <Clipboard />
+                      Paste drawing<kbd>Ctrl V</kbd>
+                    </button>
+                  )}
+                  <hr />
+                </>
+              )}
+              {props.book && context.point.p > 0 && (
+                <button onClick={() => void quickAlert(context.point)}>
+                  <Bell />
+                  Add alert on {symbol} at {priceText}
+                  <kbd>Alt A</kbd>
+                </button>
+              )}
               {!props.locked &&
                 !props.hidden &&
                 Number.isFinite(context.point.p) &&
                 (!replay || context.point.t <= bars.at(-1)!.time) && (
                   <button onClick={() => horizontal(context.point)}>
                     <Minus />
-                    Horizontal line at {context.point.p.toFixed(precision)}
+                    Horizontal line at {priceText}
+                    <kbd>Alt H</kbd>
                   </button>
                 )}
-              <button onClick={() => screenshot.current()}>
-                <Camera />
-                Take a snapshot
-              </button>
-              <button onClick={props.settings}>
-                <Settings />
-                Chart settings
-              </button>
+              {!context.quick && (
+                <>
+                  <hr />
+                  <button
+                    onClick={() => {
+                      pinned.current = pinned.current ? null : context.point;
+                      repaint.current();
+                    }}
+                  >
+                    <Lock />
+                    {pinned.current
+                      ? "Unlock vertical cursor"
+                      : "Lock vertical cursor by time"}
+                  </button>
+                  <button onClick={() => showTable(true)}>
+                    <Table2 />
+                    Table view
+                  </button>
+                  <button onClick={props.openTree}>
+                    <Layers3 />
+                    Object tree
+                  </button>
+                  {!replay && (
+                    <button onClick={props.openTemplates}>
+                      <PanelTop />
+                      Chart templates
+                    </button>
+                  )}
+                  <button onClick={() => screenshot.current()}>
+                    <Camera />
+                    Take a snapshot
+                  </button>
+                  {!props.locked && !!removable.length && (
+                    <button
+                      onClick={() => {
+                        if (
+                          confirm(
+                            "Remove unlocked drawings for " + symbol + "?",
+                          )
+                        ) {
+                          props.save(
+                            shapes.filter((d) => !removable.includes(d)),
+                          );
+                          props.select("");
+                        }
+                      }}
+                    >
+                      <Trash2 />
+                      Remove {removable.length} drawing
+                      {removable.length > 1 ? "s" : ""}
+                    </button>
+                  )}
+                  {!!cell.studies.length && (
+                    <button
+                      onClick={() => {
+                        if (confirm("Remove all indicators on this chart?"))
+                          props.onStudies([]);
+                      }}
+                    >
+                      <Trash2 />
+                      Remove {cell.studies.length} indicator
+                      {cell.studies.length > 1 ? "s" : ""}
+                    </button>
+                  )}
+                  <hr />
+                  <button onClick={props.settings}>
+                    <Settings />
+                    Chart settings
+                  </button>
+                </>
+              )}
             </div>
+          </div>
+        )}
+        {!!bars.length &&
+          !props.pick &&
+          tool === "Cursor" &&
+          p.pricePlus &&
+          p.scaleVisible &&
+          p.crosshair !== "Hidden" &&
+          (props.book || (!props.locked && !props.hidden)) && (
+            <button
+              ref={plus}
+              className={"pricePlus " + p.scaleSide}
+              title="Price actions"
+              onClick={() => {
+                if (cursor.current) showMenu(cursor.current, true);
+              }}
+            >
+              <Plus />
+            </button>
+          )}
+        {p.alertLines && props.book && !!bars.length && (
+          <div className="alertLayer" ref={levels}>
+            {props.book.rules
+              .filter(
+                (r) =>
+                  r.symbol === symbol &&
+                  r.source === "Price" &&
+                  (!p.activeAlerts || r.enabled),
+              )
+              .map((rule) => (
+                <AlertLine
+                  key={rule.id}
+                  rule={rule}
+                  digits={fullPrecision}
+                  notice={props.notify}
+                  book={props.book!}
+                  repaint={() => repaint.current()}
+                  price={(y) =>
+                    y < 0 || y > (canvas.current?.clientHeight ?? 0)
+                      ? null
+                      : (main.current?.coordinateToPrice(y) ?? null)
+                  }
+                />
+              ))}
+          </div>
+        )}
+        {p.statusLine && p.bidCards && isLive && !replay && quote && (
+          <div className="bidCards">
+            <span>
+              {quote.price.toFixed(fullPrecision)}
+              <small>BID</small>
+            </span>
+            {quote.ask != null && (
+              <>
+                <small title="Spread">
+                  {(quote.ask - quote.price).toFixed(fullPrecision)}
+                </small>
+                <span>
+                  {quote.ask.toFixed(fullPrecision)}
+                  <small>ASK</small>
+                </span>
+              </>
+            )}
           </div>
         )}
         <div className="surface" ref={host} />
@@ -1448,7 +2042,7 @@ export default function Chart(props: Props) {
           style={{
             pointerEvents:
               active &&
-              tool !== "Cursor" &&
+              (measuring || tool !== "Cursor") &&
               !props.locked &&
               !props.hidden &&
               !props.pick
@@ -1460,6 +2054,7 @@ export default function Chart(props: Props) {
           onPointerUp={end}
           onPointerCancel={() => {
             drag.current = null;
+            measure(false);
             draft.current = null;
             repaint.current();
           }}
@@ -1555,7 +2150,9 @@ export default function Chart(props: Props) {
           </small>
         )}
         {p.countdown && !!count && (
-          <small className="count">{duration(count)}</small>
+          <small ref={timerLabel} className={"count " + p.scaleSide}>
+            {duration(count)}
+          </small>
         )}
       </div>
     </div>

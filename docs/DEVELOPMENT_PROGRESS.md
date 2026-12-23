@@ -33,3 +33,9 @@
 - PR 4 merged after both CI runs and an authenticated Vercel preview check. Main 98dbac1 passed CI. Vercel and Railway both deployed this exact version. [Public app](https://dominion-x-gules.vercel.app/) and [backend health](https://market-data-backend-production-0dc3432b.up.railway.app/healthz) returned success. Private endpoints denied anonymous access.
 - The new service recorded resolution, fresh prices, valid ask fields, historical candles and at least 60 seconds of event-time progression for all eleven symbols. See [per-symbol results](TEST_RESULTS.md#production-exness-verification). Do not infer member distribution rights, continuous availability or authenticated chart delivery. No new database migration or credential changes.
 - The release evidence is a documentation-only follow-up on develop. Start subsequent implementation there. Use the next development sequence above. Full parity and authenticated physical-device acceptance remain open.
+
+## Recording-based interaction release · 23 December 2026
+
+- Analyzed 4,744 frames. See FEATURE_PARITY.md for the time-indexed audit. Shipped code candidate includes compact chrome, gray canvas option, grouped settings, short scale labels, price alert operations, contextual menu and table, draggable drawing strips, Fib details, eight rectangle handles, transient ruler and magnet strength.
+- Local release gates passed. No credential or migration change. Check the GitHub pull request and deployment history for production status. Add release evidence after promotion.
+- Next, verify a signed-in device against authorized live data, confirm price scale readability for narrow FX ranges, test draggable alert behavior under reconnects and extend the manual shape catalog. Review rights before enabling any additional data access. See KNOWN_LIMITATIONS.md.

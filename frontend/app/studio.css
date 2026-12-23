@@ -1,0 +1,746 @@
+/* Compact shell, chart-relative overlays and the two movable tool strips. */
+.terminal:not(.light) :is(header, .rail, .watch, .tools, footer, .watch h4) {
+  background: #000;
+}
+.terminal header {
+  height: 42px;
+  border-bottom: 1px solid var(--edge);
+}
+.terminal .symbol {
+  border-radius: 16px;
+  background: var(--raised);
+  height: 29px;
+  padding-inline: 11px;
+  font-size: 13px;
+}
+.terminal .tools {
+  width: 49px;
+  border-right: 1px solid var(--edge);
+  gap: 1px;
+}
+.terminal .rail {
+  width: 42px;
+  border-left: 1px solid var(--edge);
+  padding-inline: 3px;
+}
+.terminal .tools button {
+  min-height: 33px;
+}
+.terminal .tools .expandTools {
+  min-height: 31px;
+  width: 11px;
+}
+.terminal .tools .toolset button:first-child {
+  width: 29px;
+}
+.terminal .tools svg,
+.terminal .rail svg {
+  stroke-width: 1.4;
+}
+.terminal .starToggle {
+  margin-top: auto;
+}
+.terminal .toolMenu {
+  min-width: 255px;
+  max-height: min(87dvh, 100%);
+  padding: 6px 0;
+}
+.terminal .toolMenu button {
+  padding: 8px 14px;
+  font-size: 13px;
+}
+.toolMenu h4,
+.prefGrid h4 {
+  font-size: 10px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 12px 16px 6px;
+  font-weight: 500;
+}
+.terminal .toolOption kbd,
+.terminal .chartMenu kbd {
+  margin-left: auto;
+  color: var(--muted);
+  font: 12px Arial;
+  white-space: nowrap;
+}
+.terminal .floating {
+  padding: 2px 4px;
+  gap: 1px;
+  background: var(--paper);
+  box-shadow: 0 2px 10px #0005;
+  border-radius: 6px;
+  white-space: nowrap;
+  width: max-content;
+  max-width: calc(100vw - 20px);
+  overflow: auto;
+  scrollbar-width: none;
+}
+.terminal .floating button {
+  min-width: 30px;
+  padding: 5px 6px;
+  height: 31px;
+}
+.terminal .floating svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.45;
+}
+.terminal .floating .grip {
+  cursor: grab;
+  min-width: 16px;
+  padding: 0;
+  touch-action: none;
+  color: var(--muted);
+}
+.terminal .floating .grip:active {
+  cursor: grabbing;
+}
+.terminal .favoriteTools button.on {
+  background: var(--text);
+  color: var(--inverse);
+}
+.terminal .drawingBar {
+  z-index: 7;
+  top: 70px;
+  left: 41%;
+  transform: translateX(-50%);
+}
+.terminal .drawingBar select {
+  border-left: 1px solid var(--edge);
+  padding: 5px;
+  font-size: 12px;
+}
+.terminal .drawingBar label {
+  margin: 0 4px;
+}
+.terminal .favoriteTools {
+  top: auto;
+  bottom: 16%;
+  left: 40%;
+}
+.terminal .chartMenu > div {
+  width: min(310px, 100%);
+  padding: 5px 0;
+}
+.terminal .chartMenu button {
+  font-size: 13px;
+  padding: 8px 14px;
+  min-height: 33px;
+  border-radius: 0;
+  text-align: left;
+}
+.chartMenu hr {
+  margin: 4px 0;
+  border-color: var(--edge);
+}
+.detailToggle {
+  display: none;
+}
+.terminal .watch .instrument.chosen {
+  box-shadow: inset 0 0 0 1px var(--text);
+  background: var(--bg);
+}
+.terminal .instrument > button:last-child {
+  padding-block: 4px;
+}
+.terminal .watch .instrument b {
+  font-weight: 500;
+}
+.terminal .watch h4 button {
+  font-size: 10px;
+  padding: 2px 4px;
+}
+.terminal .watch .panelTitle {
+  padding: 5px 10px 2px;
+  font-size: 14px;
+}
+.terminal .watch .filter {
+  margin: 3px 10px 7px;
+  padding: 6px 9px;
+}
+.terminal .customLists {
+  padding: 0 8px;
+}
+.terminal .watchHead {
+  padding-block: 3px;
+}
+.terminal .chart .legend {
+  background: var(--chart-bg);
+  color: var(--chart-fg);
+  font: 13px Arial;
+  border: 0;
+}
+.terminal
+  .legend
+  :is(b, .venue, .feedState, .ohlc, .barMove, .legendName, .ohlc strong) {
+  color: var(--chart-fg);
+}
+.terminal .legend .legendName:hover,
+.terminal .legend button:hover {
+  background: color-mix(in srgb, var(--chart-fg) 15%, transparent);
+}
+.terminal .legend .fullTitle {
+  display: none;
+}
+.terminal .plotNote .studyChip,
+.terminal .plotNote .foldStudies {
+  color: var(--chart-fg);
+  background: var(--chip-bg);
+}
+.terminal .plotNote button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.terminal .withQuotes .plotNote {
+  top: 44px;
+}
+.bidCards {
+  position: absolute;
+  top: 0;
+  left: calc(10px + var(--scaleInset, 0px));
+  pointer-events: none;
+  z-index: 4;
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font: 12px Arial;
+  color: var(--chart-fg);
+}
+.bidCards span {
+  display: grid;
+  place-items: center;
+  padding: 4px 10px;
+  border-radius: 5px;
+  background: var(--chart-bg);
+  border: 1px solid currentColor;
+  font-weight: 600;
+}
+.bidCards span small {
+  font-size: 9px;
+}
+.pricePlus {
+  position: absolute;
+  z-index: 6;
+  visibility: hidden;
+  top: 0;
+  border: 1px solid var(--chart-bg);
+  background: var(--chart-fg);
+  color: var(--chart-bg);
+  width: 21px;
+  height: 21px;
+  padding: 1px;
+}
+.pricePlus.Right {
+  left: calc(var(--paneWidth) - 21px);
+}
+.pricePlus.Left {
+  left: var(--scaleInset);
+}
+.terminal .count {
+  background: var(--chart-fg);
+  color: var(--chart-bg);
+  padding: 2px 5px;
+  bottom: auto;
+  right: 0;
+}
+.terminal .count.Left {
+  left: 0;
+  right: auto;
+}
+.alertLayer {
+  position: absolute;
+  top: 0;
+  left: var(--scaleInset);
+  width: var(--paneWidth);
+  pointer-events: none;
+  z-index: 5;
+  overflow: hidden;
+}
+.priceAlert {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  border-top: 1px dashed var(--chart-fg);
+}
+.priceAlert.paused {
+  opacity: 0.62;
+}
+.alertTag {
+  display: flex;
+  position: absolute;
+  top: 0;
+  transform: translate(-50%, -50%);
+  left: 50%;
+  background: var(--paper);
+  color: var(--text);
+  border: 1px solid var(--subtle);
+  border-radius: 5px;
+  font-size: 11px;
+  pointer-events: auto;
+}
+.alertTag button {
+  padding: 4px 6px;
+  touch-action: none;
+}
+.alertTag button:first-child {
+  cursor: ns-resize;
+}
+.terminal .alertTag svg {
+  width: 13px;
+  height: 13px;
+}
+.terminal .picker:has(.deletePrompt) {
+  width: min(400px, 95vw);
+}
+.deletePrompt {
+  padding: 12px 24px 25px;
+}
+.tableScroll {
+  overflow: auto;
+  flex: 1;
+}
+.tableScroll table {
+  border-collapse: collapse;
+  width: 100%;
+  font: 12px var(--mono);
+  white-space: nowrap;
+  text-align: right;
+}
+.tableScroll :is(td, th) {
+  padding: 8px;
+  border-bottom: 1px solid var(--edge);
+}
+.tableScroll th {
+  position: sticky;
+  top: 0;
+  background: var(--raised);
+}
+.tableScroll tr:hover {
+  background: var(--hover);
+}
+.terminal .picker:has(.prefShell) {
+  width: min(675px, 96vw);
+}
+.terminal .picker:has(.objectEditor) {
+  width: min(426px, 96vw);
+}
+.picker:has(:is(.prefShell, .objectEditor, .deletePrompt))::backdrop {
+  background: #0002;
+}
+.picker:has(:is(.prefShell, .objectEditor, .deletePrompt)) .pickerBody {
+  height: auto;
+  max-height: min(900px, 94dvh);
+  background: var(--raised);
+}
+.picker:has(:is(.prefShell, .objectEditor, .deletePrompt)) .panelTitle {
+  font-size: 18px;
+  padding: 12px 16px 8px 21px;
+  border-bottom: 0;
+}
+.picker .panelTitle svg {
+  width: 20px;
+  height: 20px;
+}
+.terminal .prefShell {
+  border: 0;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.prefShell nav {
+  border: 0;
+  padding: 5px 0 12px 16px;
+  gap: 0;
+}
+.prefShell nav button {
+  padding: 9px 11px;
+  font-size: 13px;
+}
+.prefShell nav button.on {
+  background: var(--edge);
+  color: var(--text);
+}
+.prefGrid {
+  display: block;
+}
+.prefScroll {
+  padding: 0 24px 15px;
+  min-height: 340px;
+  scrollbar-width: thin;
+}
+.prefGrid h4 {
+  margin: 20px 0 6px;
+}
+.prefGrid > div:first-child h4 {
+  margin-top: 8px;
+}
+.prefShell .prefGrid label,
+.prefShell .zonePref,
+.settingRow,
+.objectEditor > label,
+.objectPoint label {
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  min-height: 40px;
+  gap: 10px;
+  font-size: 13px;
+}
+.settingRow label:has(input[type="checkbox"]) {
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+}
+.settingRow label:has(input[type="checkbox"]) span {
+  flex: none;
+}
+.settingRow label:has(input[type="checkbox"]):has(+ input) {
+  width: 95px;
+}
+.settingRow label:not(:has(input[type="checkbox"])) {
+  width: 100%;
+}
+.settingRow label:not(:has(input[type="checkbox"])) span {
+  flex: 0 0 43%;
+}
+.prefShell input[type="color"],
+.objectEditor input[type="color"] {
+  width: 31px;
+  height: 31px;
+  padding: 2px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.prefShell select,
+.objectEditor
+  :is(select, input:not([type="checkbox"], [type="range"], [type="color"])) {
+  font-size: 13px;
+  max-width: 55%;
+  border: 1px solid var(--edge);
+  background: var(--paper);
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+.prefShell .zonePref select {
+  margin-left: auto;
+  width: 57%;
+  max-width: 57%;
+}
+.prefScroll p {
+  font: 12px/1.5 Arial;
+  color: var(--muted);
+}
+.prefShell .canvasChoices {
+  display: flex;
+  gap: 4px;
+  padding: 6px 0;
+}
+.prefShell .canvasChoices button,
+.prefFoot button:not(.primary) {
+  border: 1px solid var(--edge);
+}
+.prefFoot {
+  position: relative;
+  flex-shrink: 0;
+  gap: 8px;
+  padding: 12px 17px;
+}
+.prefFoot button {
+  font-size: 13px;
+  padding: 7px 11px;
+}
+.studioMenu {
+  border-radius: 6px;
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  box-shadow: 0 5px 24px #0004;
+  position: absolute;
+  bottom: 100%;
+  left: 14px;
+  max-height: 40vh;
+  max-width: 90%;
+  min-width: 190px;
+  overflow: auto;
+}
+.prefFoot .studioMenu button {
+  display: flex;
+  justify-content: start;
+  width: 100%;
+  border: none;
+}
+.objectTabs {
+  display: flex;
+  gap: 6px;
+  padding-inline: 12px;
+  border-bottom: 1px solid var(--edge);
+}
+.objectTabs .chosen {
+  border-bottom: 2px solid var(--text);
+  border-radius: 0;
+}
+.objectEditor {
+  overflow: auto;
+  min-height: 190px;
+  padding: 12px 20px;
+  scrollbar-width: thin;
+}
+.objectEditor > label select,
+.objectEditor > label input:not([type="checkbox"]),
+.objectPoint input {
+  margin-left: auto;
+}
+.objectEditor input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+}
+.objectEditor .formGrid {
+  margin-top: 10px;
+}
+.objectEditor .formGrid :is(input, select) {
+  min-width: 0;
+  max-width: 100% !important;
+}
+.objectEditor .formGrid label {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+.fibLevels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin: 10px 0;
+}
+.fibLevels > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fibLevels input:first-child,
+.fibLevels input[type="color"] {
+  flex-shrink: 0;
+}
+.fibLevels button {
+  padding: 0;
+}
+.terminal .fibLevels svg {
+  width: 14px;
+}
+.objectPoint {
+  padding: 5px 0;
+  border-bottom: 1px solid var(--edge);
+}
+.objectEditor + p {
+  padding: 10px 20px;
+}
+@media (min-width: 1650px) {
+  .terminal .favoriteTools {
+    top: calc(-42px + 3px);
+    bottom: auto;
+    left: 61%;
+  }
+  .terminal .symbolDetail {
+    padding: 0 10px 4px;
+    border-top: 1px solid var(--edge);
+  }
+  .terminal .symbolDetail > .detailToggle {
+    display: flex;
+    padding: 7px 5px;
+    width: 100%;
+    justify-content: start;
+  }
+  .detailToggle svg {
+    margin-left: auto;
+  }
+  .symbolDetail.expanded .detailToggle svg {
+    transform: rotate(180deg);
+  }
+  .terminal .symbolDetail:not(.expanded) > :not(.detailToggle),
+  .symbolDetail > b {
+    display: none;
+  }
+  .terminal .symbolDetail b {
+    font-size: 13px;
+  }
+}
+@container (min-width:900px) {
+  .terminal .legend .fullTitle {
+    display: inline;
+    font: 500 14px Arial;
+  }
+  .terminal .legend b.compactSymbol {
+    display: none;
+  }
+}
+@container (max-width:400px) {
+  .bidCards {
+    display: none;
+  }
+  .terminal .withQuotes .plotNote {
+    top: 4px;
+  }
+}
+@media (max-width: 700px) {
+  .terminal .drawingBar {
+    left: 50%;
+    top: 40px;
+  }
+  .terminal .favoriteTools {
+    left: 50%;
+    bottom: 55px;
+  }
+  .terminal .floating .grip,
+  .workspace:has(.drawingBar) .favoriteTools,
+  .workspace:has(.tools.shown) .favoriteTools {
+    display: none;
+  }
+  .terminal .floating {
+    max-width: 98vw;
+  }
+  .terminal .tools {
+    width: 54px;
+  }
+  .terminal .tools .toolset button:first-child {
+    width: 32px;
+  }
+  .terminal .tools .toolset .expandTools {
+    width: 17px;
+  }
+  .terminal .toolMenu {
+    max-height: calc(100% - 54px);
+    max-width: calc(100vw - 65px);
+  }
+  .prefShell nav {
+    padding: 2px 6px;
+  }
+  .prefShell nav button {
+    padding: 7px 9px;
+    flex-shrink: 0;
+  }
+  .prefShell .prefScroll {
+    min-height: 0;
+    padding: 8px 15px;
+  }
+  .prefShell .prefFoot {
+    gap: 4px;
+    padding: 6px;
+  }
+  .prefFoot button {
+    font-size: 12px;
+    padding: 6px;
+  }
+  .picker:has(.prefShell) .pickerBody {
+    height: 92dvh;
+  }
+  .prefShell .settingRow label,
+  .prefShell .zonePref {
+    font-size: 12px;
+  }
+  .terminal .prefShell {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .fibLevels {
+    gap: 5px;
+  }
+  .objectEditor {
+    padding: 10px;
+  }
+  .terminal .drawingBar select {
+    padding: 4px;
+  }
+}
+.terminal .watch .filter.closed {
+  display: none;
+}
+.terminal .watch .panelTitle button {
+  padding: 6px;
+}
+.terminal .picker:has(.jumpForm) {
+  width: min(380px, 96vw);
+}
+.picker:has(.jumpForm) .pickerBody {
+  height: auto;
+}
+.jumpForm {
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+}
+.jumpForm label {
+  display: grid;
+  gap: 7px;
+}
+.jumpForm input {
+  border: 1px solid var(--edge);
+  padding: 8px;
+}
+.jumpForm output {
+  color: var(--muted);
+}
+.terminal .ranges button {
+  font-weight: 500;
+}
+.terminal .ranges svg {
+  width: 16px;
+}
+@media (max-width: 700px) {
+  .terminal .rail {
+    width: 100%;
+    height: 45px;
+    border-left: 0;
+  }
+  .terminal .chart .legend {
+    font-size: 11px;
+  }
+  .terminal .chart .ohlc {
+    font-size: 10px;
+  }
+  .terminal .favoriteTools {
+    bottom: 100px;
+  }
+  .terminal .watch .filter {
+    margin-top: 7px;
+  }
+  .terminal .prefShell .prefGrid h4 {
+    font-size: 10px;
+  }
+}
+.alertLayer .picker {
+  pointer-events: auto;
+}
+.terminal .watch .instrument > button,
+.terminal .watch .instrument > button:last-child {
+  min-height: 27px;
+  padding-block: 3px;
+}
+.terminal .watch .instrument > button:first-child {
+  padding-block: 3px;
+}
+.terminal .watch .watchRows {
+  border-inline: 1px solid var(--edge);
+}
+.terminal .favs button {
+  flex-shrink: 0;
+}
+.terminal .chart:not(:has(.empty)) .legend .legendName {
+  font-weight: 550;
+}
+.terminal .chart .empty {
+  color: var(--chart-fg);
+}
+@media (min-width: 1650px) {
+  .terminal .watch .instrument > button:last-child {
+    height: 27px;
+  }
+  .terminal .favoriteTools {
+    left: 62%;
+  }
+}
+@media (max-width: 1150px) {
+  .terminal .ranges {
+    max-width: 49vw;
+    overflow: auto;
+    scrollbar-width: none;
+  }
+}

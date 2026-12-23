@@ -66,3 +66,10 @@ The read-only backend completed discovery, signed limits, symbol resolution and 
 | NZDUSD | 16:53:43.193 | 16:53:43.559 | 16:53:43.559 | 16:54:39.185 | 16:54:43.558 |
 
 This verifies fresh two-sided server delivery and a nonempty historical result for each symbol during the release window. It does not certify tick-by-tick continuity, exact spreads, all timeframes, numerical history parity or current availability in any specific user's browser. No price payloads, secrets or customer IDs were recorded in these milestones. Community market data remains disabled. Separate authorization is required for redistribution.
+
+## Recording release · 23 December 2026
+
+- Clean TypeScript and ESLint, Next production build, 24 frontend unit tests, 46 backend tests and PostgreSQL policy checks passed. Backend emitted a Starlette test client deprecation warning.
+- 25 Chromium workflows passed together, then the additional compact desktop shortcut test passed on the same build. Tests use isolated account, history, quote and alert fixtures. No member alert was created. Browser coverage included phone, tablet and 1918 × 946 desktop viewports. The first run caught ambiguous control labels and the delete prompt inheriting disabled pointer events. Both were fixed. Screenshots also exposed a narrow mobile rail and low-contrast default drawings on grey. Retests passed.
+- Fixture diagnostics measured 1,367 ms to interaction. During bounded zoom, one chart recorded a 16.7 ms median and 16.7 ms p95 frame interval. Four charts recorded 16.7 ms median and 16.8 ms p95. Both samples reported approximately 11 MiB JS heap. This does not establish sustained device performance or production latency.
+- No upstream or database changes. Earlier per-symbol evidence remains dated to its own run. This phase did not retest the private live feed or verify distribution rights.
