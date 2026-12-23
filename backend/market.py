@@ -1,5 +1,6 @@
 """UTC aggregation and read-only market adapter. No broker responses go through verbatim."""
 
+import asyncio
 import json
 import math
 import os
@@ -193,6 +194,7 @@ class Feed:
         self.requests = deque(maxlen=50000)
         self.limits = {}
         self.lock = threading.Lock()
+        self.inflight = {}
         self.cache = OrderedDict()
         self.gaps = 0
         self.reconnects = 0
@@ -267,7 +269,6 @@ class Feed:
                 self.digits[s], min(10, len(str(tick["bid"]).partition(".")[2]))
             )
         quote = dict(symbol=s, stamp=stamp, price=price, digits=self.digits[s])
-        self.prices[s] = quote
         if self.retention:
             self.buffers[s].append((stamp, price))
         bar = self.candles.get(s)
@@ -283,10 +284,14 @@ class Feed:
                 "close": price,
             }
         self.candles[s] = bar
+        # Publish a complete immutable snapshot so a heartbeat cannot lose the
+        # high and low of a partially delivered second.
+        quote["bar"] = bar
+        self.prices[s] = quote
         if self.status(s) == "Live":
             self.received.add(s)
             self.event("fresh_tick", s)
-            self.send({**quote, "bar": bar})
+            self.send(quote)
 
     def purge(self):
         cutoff = (time.time() - self.retention) * 1000
@@ -334,6 +339,25 @@ class Feed:
                 self.state = "Rate limited"
                 raise Limited() from None
             raise
+
+    async def history_async(self, symbol, interval, before=None):
+        """Join identical pending requests on the server's single event loop."""
+        key = (symbol, interval, before)
+
+        async def fetch():
+            try:
+                return await asyncio.to_thread(self.history, *key)
+            finally:
+                self.inflight.pop(key, None)
+
+        if key not in self.inflight:
+            if len(self.inflight) >= 64:
+                raise Limited()
+            task = asyncio.create_task(fetch())
+            # Consume errors even if all waiting clients disconnect.
+            task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
+            self.inflight[key] = task
+        return await asyncio.shield(self.inflight[key])
 
     def history(self, s, f, before=None):
         src, factor = frame(f)

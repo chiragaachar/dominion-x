@@ -98,8 +98,13 @@ def broadcast(t):
             alerts.errors += 1
     for q in clients:
         if q.full():
-            q.get_nowait()
-        q.put_nowait(t)
+            # Let slow consumers reconnect and reload history instead of
+            # silently dropping ticks and showing incomplete candles as live.
+            while not q.empty():
+                q.get_nowait()
+            q.put_nowait(None)
+        else:
+            q.put_nowait(t)
 
 
 async def maintain():
@@ -128,7 +133,7 @@ async def maintain():
             pass
         try:
             if refreshed.get(s) != int(time.time() / 86400):
-                await asyncio.to_thread(feed.history, s, "1d")
+                await feed.history_async(s, "1d")
                 refreshed[s] = int(time.time() / 86400)
         except Exception:
             continue
@@ -144,7 +149,7 @@ async def lifespan(app):
         thread.start()
         tasks = [
             asyncio.create_task(job())
-            for job in (alerts.refresh, alerts.work, maintain)
+            for job in (alerts.refresh, alerts.work, alerts.send, maintain)
         ]
         yield
         feed.stop.set()
@@ -191,8 +196,16 @@ async def health():
 async def metrics(user=Depends(member)):
     if user["role"] != "admin":
         raise HTTPException(403)
+    states = {s: feed.status(s) for s in SYMBOLS}
     return dict(
         backend="Online",
+        distribution=approved("EXN_DISTRIBUTION_APPROVED"),
+        checkedAt=int(time.time() * 1000),
+        states=states,
+        freshCount=sum(state == "Live" for state in states.values()),
+        historySymbols=sorted(feed.historical),
+        alertQueue=alerts.jobs.qsize(),
+        notificationQueue=alerts.notifications.qsize(),
         connections=len(clients),
         upstream=feed.state,
         historyCount=len(feed.historical),
@@ -201,7 +214,7 @@ async def metrics(user=Depends(member)):
         reconnects=feed.reconnects,
         gaps=feed.gaps,
         alertErrors=alerts.errors,
-        received={k: v["stamp"] for k, v in feed.prices.items()},
+        received={k: v["stamp"] for k, v in feed.prices.copy().items()},
     )
 
 
@@ -221,7 +234,7 @@ async def history(
     except ValueError:
         raise HTTPException(400) from None
     try:
-        bars = await asyncio.to_thread(feed.history, symbol, interval, before)
+        bars = await feed.history_async(symbol, interval, before)
         return {
             "bars": bars,
             "digits": feed.digits.get(symbol),
@@ -267,9 +280,20 @@ async def stream(ws: WebSocket):
                 check = time.monotonic()
             if now - beat >= 2:
                 states = {s: feed.status(s) for s in SYMBOLS}
-                quotes = [v for s, v in feed.prices.items() if states[s] == "Live"]
-                await ws.send_json(
-                    dict(states=states, quotes=quotes, previous=feed.daily)
+                # Only bootstrap prices here. Later heartbeats must not
+                # overtake ticks waiting in this connection's FIFO.
+                quotes = (
+                    []
+                    if beat
+                    else [
+                        v for s, v in feed.prices.copy().items() if states[s] == "Live"
+                    ]
+                )
+                await asyncio.wait_for(
+                    ws.send_json(
+                        dict(states=states, quotes=quotes, previous=feed.daily)
+                    ),
+                    3,
                 )
                 beat = now
             try:
@@ -279,6 +303,9 @@ async def stream(ws: WebSocket):
             batch = [t]
             while not q.empty() and len(batch) < 128:
                 batch.append(q.get_nowait())
+            if None in batch:
+                await ws.close(code=1013)
+                return
             await asyncio.wait_for(ws.send_json({"quotes": batch}), 3)
     except HTTPException:
         await ws.close(code=4403)

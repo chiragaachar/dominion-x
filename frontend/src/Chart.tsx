@@ -20,7 +20,7 @@ import {
   Quote,
   Series,
   Shape,
-  applyTick,
+  bucket,
   closeAt,
   duration,
   ha,
@@ -28,10 +28,14 @@ import {
   period,
   stamp,
 } from "./domain";
+import { RadioTower, RefreshCw } from "lucide-react";
+import { fillBand, Band } from "./cloudBand";
 import { drawing, dist, newDrawing, snap, stretch, XY } from "./drawing";
+import { QuoteWindow, applyUpdates, mergeHistory } from "./stream";
 import { get, api } from "./cloud";
 type Main = ISeriesApi<"Candlestick"> | ISeriesApi<"Line">;
 export type Replay = {
+  digits?: number;
   bars: Bar[];
   start: number;
   end: number;
@@ -44,7 +48,7 @@ type Props = {
   cell: Cell;
   p: Pref;
   activate: () => void;
-  quote?: Quote;
+  quote?: QuoteWindow;
   state: string;
   now: number;
   tool: string;
@@ -58,7 +62,6 @@ type Props = {
   pick: boolean;
   onReplay: (r: Replay) => void;
   register: (fn: () => void) => void;
-  reset: number;
 };
 const ts = (t: number) => t as UTCTimestamp;
 const bus = typeof window !== "undefined" ? new EventTarget() : null;
@@ -109,23 +112,38 @@ export default function Chart(props: Props) {
       .sort()
       .join(",");
   const playing = !!replay;
-  const precision = quote?.digits ?? digits;
-  const avail = !!api && state !== "Market data unavailable",
-    isLive = state === "Live";
+  const precision = replay?.digits ?? quote?.digits ?? digits;
+  const precisionRef = useRef(precision);
+  precisionRef.current = precision;
+  const bands = useRef<Band[]>([]);
+  const isLive = state === "Live";
+  const lastUpdate = useRef<Quote | undefined>(undefined),
+    refresh = useRef(() => {}),
+    duringLoad = useRef<number>(Infinity);
+  const [retry, retryLoad] = useState(0);
   useEffect(() => {
+    if (playing) return;
     let stop = false,
       busy = false,
-      done = false;
-    first.current = true;
-    setHistory([]);
-    setHover(undefined);
+      done = false,
+      again = false;
     const load = async (more = false) => {
-      if (busy || stop || done || live.current.replay) return;
+      if (stop || (more && done)) return;
+      if (busy) {
+        if (!more) again = true;
+        return;
+      }
       if (!api) {
         setMessage("Market data unavailable");
         return;
       }
       busy = true;
+      if (!more) {
+        duringLoad.current = lastUpdate.current
+          ? bucket(lastUpdate.current.stamp / 1000, frame)
+          : Infinity;
+        if (!raw.current.length) setMessage("Loading history…");
+      }
       try {
         const before = more ? raw.current[0]?.time : undefined;
         const res = await get(
@@ -145,7 +163,8 @@ export default function Chart(props: Props) {
           prepend.current = a.length;
           setHistory((v) => [...a, ...v]);
         } else {
-          setHistory(a);
+          const liveFrom = duringLoad.current;
+          setHistory((v) => mergeHistory(v, a, liveFrom));
           setMessage(a.length ? "" : "No history for this interval");
           if (!live.current.quote && res.digits == null && a.length)
             setDigits(
@@ -161,43 +180,89 @@ export default function Chart(props: Props) {
               ),
             );
         }
-      } catch {
-        if (!stop) setMessage("Market data unavailable");
+      } catch (e) {
+        if (!stop)
+          setMessage(
+            e instanceof Error && e.message === "Request limit reached"
+              ? e.message
+              : "Market data unavailable",
+          );
       } finally {
         busy = false;
+        if (again && !stop) {
+          again = false;
+          void load();
+        }
       }
     };
     older.current = () => {
       if (raw.current.length) void load(true);
     };
+    refresh.current = () => void load();
     void load();
     return () => {
       stop = true;
     };
-  }, [symbol, frame, avail, isLive, props.reset]);
+  }, [symbol, frame, playing, retry]);
+  const hadLive = useRef(isLive);
+  useEffect(() => {
+    if (isLive && !hadLive.current && !playing) refresh.current();
+    hadLive.current = isLive;
+  }, [isLive, playing]);
   useEffect(() => {
     if (
       !quote ||
       !isLive ||
-      replay ||
+      playing ||
       quote.symbol !== symbol ||
       Date.now() - quote.stamp > 20000
     )
       return;
-    setHistory((a) => applyTick(a, quote, frame));
+    const prev = lastUpdate.current;
+    const updates = quote.seconds.filter(
+      (q) =>
+        !prev ||
+        q.stamp > prev.stamp ||
+        (q.stamp === prev.stamp && q.price !== prev.price),
+    );
+    if (!updates.length) return;
+    lastUpdate.current = updates.at(-1);
+    duringLoad.current = Math.min(
+      duringLoad.current,
+      bucket(updates[0].stamp / 1000, frame),
+    );
+    setHistory((a) => applyUpdates(a, updates, frame));
     setMessage("");
-  }, [quote, frame, symbol, replay, isLive]);
-  const cutoff = replay ? closeAt(bars.at(-1)?.time || 0, frame) : now / 1000;
+  }, [quote, frame, symbol, playing, isLive]);
   const lastTime = bars.at(-1)?.time,
     firstTime = bars[0]?.time;
+  // Fetch a replay window once. The worker can only project completed
+  // source bars through the current cursor, including after a restart.
+  const windowEnd = replay?.bars.at(-1)?.time ?? lastTime;
+  const cutoff = playing && lastTime ? closeAt(lastTime, frame) : now / 1000;
+  const sourcePlan = JSON.stringify(
+    !sourceKey || !windowEnd
+      ? []
+      : [...new Set(sourceKey.split(","))].map((f) => {
+          const end = closeAt(windowEnd, frame);
+          return [f, bucket(playing ? end : Math.min(end, cutoff), f)];
+        }),
+  );
+  const loaded = useRef<Record<string, Bar[]>>({});
   useEffect(() => {
     let stop = false;
-    setSources({});
-    if (!sourceKey || !lastTime) return;
-    for (const f of new Set(sourceKey.split(","))) {
+    const plan = JSON.parse(sourcePlan) as [string, number][];
+    for (const f of Object.keys(loaded.current))
+      if (!plan.some(([k]) => k === f)) delete loaded.current[f];
+    if (!plan.length) {
+      setSources({});
+      return;
+    }
+    for (const [f, end] of plan) {
       void (async () => {
-        let before = closeAt(lastTime, frame),
+        let before = end,
           a: Bar[] = [];
+        const existing = loaded.current[f] || [];
         for (let i = 0; i < 12; i++) {
           const { bars: part } = await get(
             "/history?symbol=" +
@@ -208,20 +273,36 @@ export default function Chart(props: Props) {
               before,
           );
           if (stop || !part.length) break;
-          a = [...part.filter((b: Bar) => b.time < before), ...a];
-          if (a.length === 0 || a[0].time >= before) break;
+          const page = part.filter((b: Bar) => closeAt(b.time, f) <= before);
+          if (!page.length || page[0].time >= before) break;
+          a = [...page, ...a];
           before = a[0].time;
+          if (
+            existing.length &&
+            before <= existing.at(-1)!.time &&
+            existing[0].time <= (firstTime ?? before) - 60 * period(f)
+          ) {
+            a = mergeHistory(existing, a);
+            break;
+          }
           if (firstTime && before <= firstTime - 60 * period(f)) break;
         }
-        if (!stop) setSources((x) => ({ ...x, [f]: a }));
+        if (!stop) {
+          loaded.current[f] = a;
+          setSources({ ...loaded.current });
+        }
       })().catch(() => {
-        if (!stop) setIssue("Indicator history unavailable");
+        if (!stop) {
+          delete loaded.current[f];
+          setSources({ ...loaded.current });
+          setIssue("Indicator history unavailable");
+        }
       });
     }
     return () => {
       stop = true;
     };
-  }, [sourceKey, lastTime, firstTime, symbol, frame]);
+  }, [sourcePlan, firstTime, symbol]);
   function xy(q: Point): XY {
     const a = raw.current,
       tscale = chart.current!.timeScale();
@@ -312,6 +393,21 @@ export default function Chart(props: Props) {
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.clearRect(0, 0, w, h);
       const v = live.current;
+      const visible = ch.timeScale().getVisibleLogicalRange();
+      if (visible) {
+        for (const band of bands.current) {
+          fillBand(
+            ctx,
+            band,
+            visible.from,
+            Math.min(visible.to, raw.current.length - 1),
+            (i) => ch.timeScale().logicalToCoordinate(i as Logical),
+            (price) => series.priceToCoordinate(price),
+            v.p.up,
+            v.p.down,
+          );
+        }
+      }
       if (v.p.separators) {
         ctx.strokeStyle = v.p.gridColor;
         ctx.setLineDash([4, 6]);
@@ -409,6 +505,7 @@ export default function Chart(props: Props) {
       if (a[i])
         live.current.onReplay({
           bars: a,
+          digits: precisionRef.current,
           start: i + 1,
           end: i + 1,
           speed: 1,
@@ -495,6 +592,13 @@ export default function Chart(props: Props) {
       type === "Line"
         ? { value: b.close, time: ts(b.time) }
         : { ...b, time: ts(b.time) };
+    if (playing && view.length < a.length) {
+      for (const plot of plots.current) plot.setData([]);
+      bands.current = [];
+      draft.current = drag.current = null;
+      setHover(undefined);
+      first.current = true;
+    }
     const range = scale.getVisibleLogicalRange();
     if (
       !first.current &&
@@ -518,31 +622,61 @@ export default function Chart(props: Props) {
       });
     prepend.current = 0;
     repaint.current();
-  }, [view, type, ready]);
+  }, [view, type, ready, playing]);
   useEffect(() => {
     setHover(undefined);
     chart.current?.timeScale().scrollToPosition(5, false);
   }, [playing]);
-  const worker = useRef<Worker | null>(null),
-    job = useRef(0);
+  const submit = useRef<
+    | ((data: {
+        bars: Bar[];
+        frame: string;
+        sources: Record<string, Bar[]>;
+        end: number;
+      }) => void)
+    | null
+  >(null);
   const plots = useRef<ISeriesApi<"Line" | "Histogram">[]>([]);
   useEffect(() => {
+    if (studyKey === "[]") return;
     const ch = chart.current!,
       w = new Worker(new URL("./studies.worker.ts", import.meta.url));
-    worker.current = w;
+    // Keep one in-flight calculation and one replaceable pending request.
+    // Fast replay and busy markets cannot build a backlog of stale work.
+    type Job = Parameters<NonNullable<typeof submit.current>>[0];
+    let running: Job | undefined,
+      pending: Job | undefined,
+      sequence = 0;
+    const send = (data: Job) => {
+      if (running) {
+        pending = data;
+        return;
+      }
+      running = data;
+      w.postMessage({ ...data, studies, id: ++sequence });
+    };
+    submit.current = send;
     plots.current = [];
     const studies = JSON.parse(studyKey) as Cell["studies"];
     w.onmessage = (e) => {
+      if (chart.current !== ch || !running || e.data.id !== sequence) return;
+      const calculated = running.bars;
+      running = undefined;
+      if (pending) {
+        const next = pending;
+        pending = undefined;
+        send(next);
+      }
       if (
-        e.data.id !== job.current ||
-        chart.current !== ch ||
-        worker.current !== w
+        calculated.length > raw.current.length ||
+        calculated.some((b, i) => b.time !== raw.current[i].time)
       )
         return;
       let pane = 0,
         idx = 0;
       const results = e.data.results as Series[][];
       const missing: string[] = [];
+      bands.current = [];
       results.forEach((rows, i) => {
         const s = studies[i],
           layer = overlays.includes(s.name) ? 0 : ++pane;
@@ -551,10 +685,16 @@ export default function Chart(props: Props) {
           !rows.some((row) => row.values.some(Number.isFinite))
         )
           missing.push(s.name);
+        if (s.name === "Ichimoku Cloud" && rows.length >= 4) {
+          bands.current.push({ a: rows[2].values, b: rows[3].values });
+        }
         rows.forEach((r, j) => {
           let plot = plots.current[idx++];
           if (!plot) {
-            const color = [s.color, "#f4b663", "#a997ff"][j % 3];
+            const color =
+              s.name === "Ichimoku Cloud"
+                ? [s.color, "#82aaff", "#39c9a0", "#f2777e"][j]
+                : [s.color, "#f4b663", "#a997ff"][j % 3];
             plot = r.hist
               ? ch.addSeries(
                   HistogramSeries,
@@ -566,6 +706,9 @@ export default function Chart(props: Props) {
                   {
                     color,
                     lineWidth: 1,
+                    lineVisible: s.name !== "Parabolic SAR",
+                    pointMarkersVisible: s.name === "Parabolic SAR",
+                    pointMarkersRadius: 2,
                     priceLineVisible: false,
                     lastValueVisible: false,
                     title: layer && j === 0 ? s.name : "",
@@ -591,6 +734,9 @@ export default function Chart(props: Props) {
       repaint.current();
     };
     return () => {
+      bands.current = [];
+      repaint.current();
+      submit.current = null;
       w.onmessage = null;
       w.terminate();
       if (chart.current === ch)
@@ -598,21 +744,24 @@ export default function Chart(props: Props) {
       plots.current = [];
     };
   }, [ready, studyKey, playing]);
+  const studyEnd = playing
+    ? cutoff
+    : Math.max(
+        0,
+        ...(JSON.parse(sourcePlan) as [string, number][]).map(([, end]) => end),
+      );
   useEffect(() => {
-    const id = ++job.current;
     if (studyKey === "[]") {
       setIssue("");
       return;
     }
-    worker.current?.postMessage({
-      id,
+    submit.current?.({
       bars,
       frame,
-      studies: JSON.parse(studyKey),
       sources,
-      end: cutoff,
+      end: studyEnd,
     });
-  }, [bars, frame, studyKey, sources, ready, cutoff]);
+  }, [bars, frame, studyKey, sources, ready, studyEnd]);
   useEffect(() => {
     repaint.current();
   }, [props.selected, props.hidden, active]);
@@ -631,7 +780,11 @@ export default function Chart(props: Props) {
     if (tool === "Select") {
       s = [...shapes]
         .reverse()
-        .find((d) => drawing(ctx, d, xy, width, height, false, v));
+        .find(
+          (d) =>
+            (!replay || d.points.every((pt) => pt.t <= bars.at(-1)!.time)) &&
+            drawing(ctx, d, xy, width, height, false, v),
+        );
       repaint.current();
       props.select(s?.id || "");
       if (!s || s.locked) return;
@@ -762,20 +915,43 @@ export default function Chart(props: Props) {
           }}
         />
         {!bars.length && (
-          <div className="empty">{message || "Market data unavailable"}</div>
+          <div className="empty" style={{ backgroundColor: p.bg }}>
+            <RadioTower aria-hidden="true" />
+            <strong role="status">
+              {message || "Market data unavailable"}
+            </strong>
+            {message !== "Loading history…" && (
+              <>
+                <span>
+                  {message === "No history for this interval"
+                    ? "Choose another interval or try again later."
+                    : message === "Request limit reached"
+                      ? "Wait a minute before trying again."
+                      : "Waiting for a price feed for " + symbol + "."}
+                </span>
+                <button onClick={() => retryLoad((n) => n + 1)}>
+                  <RefreshCw /> Retry history
+                </button>
+              </>
+            )}
+          </div>
         )}
-        <small className="plotNote">
-          {issue ||
-            cell.studies
-              .filter((s) => s.show)
-              .map((s) => s.name + " " + s.n + (s.frame ? " · " + s.frame : ""))
-              .join("   ")}
-          {cell.studies.some((s) =>
-            ["Volume", "Volume MA", "OBV", "MFI", "VWAP"].includes(s.name),
-          )
-            ? " · Tick volume"
-            : ""}
-        </small>
+        {!!bars.length && (
+          <small className="plotNote">
+            {issue ||
+              cell.studies
+                .filter((s) => s.show)
+                .map(
+                  (s) => s.name + " " + s.n + (s.frame ? " · " + s.frame : ""),
+                )
+                .join("   ")}
+            {cell.studies.some((s) =>
+              ["Volume", "Volume MA", "OBV", "MFI", "VWAP"].includes(s.name),
+            )
+              ? " · Tick volume"
+              : ""}
+          </small>
+        )}
         {!!count && <small className="count">{duration(count)}</small>}
       </div>
     </div>

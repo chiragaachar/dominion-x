@@ -22,10 +22,22 @@ export type User = {
   can_share: boolean;
   can_alert: boolean;
 };
+// Share only concurrent history reads for the same authenticated session.
+// Entries are removed on success, network failure, timeout and denial.
+const pending = new Map<string, Promise<unknown>>();
 export async function get(path: string) {
   if (!api) throw Error("Service unavailable");
   const token = (await db?.auth.getSession())?.data.session?.access_token;
   if (!token) throw Error("Session expired");
+  if (!path.startsWith("/history?")) return request(path, token);
+  const key = token + " " + path;
+  const existing = pending.get(key);
+  if (existing) return existing as ReturnType<typeof request>;
+  const next = request(path, token).finally(() => pending.delete(key));
+  pending.set(key, next);
+  return next;
+}
+async function request(path: string, token: string) {
   const r = await fetch(api + path, {
     headers: { Authorization: "Bearer " + token },
     cache: "no-store",

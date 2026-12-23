@@ -157,14 +157,12 @@ export const style: Style = {
   levels: "0,0.236,0.382,0.5,0.618,0.786,1,1.618",
 };
 export const defaults = {
-  cells: symbols
-    .slice(0, 8)
-    .map((symbol) => ({
-      symbol,
-      frame: "15m",
-      type: "Candles",
-      studies: [] as Study[],
-    })),
+  cells: symbols.slice(0, 8).map((symbol) => ({
+    symbol,
+    frame: "15m",
+    type: "Candles",
+    studies: [] as Study[],
+  })),
   count: 1,
   stars: ["XAUUSD", "BTCUSD", "EURUSD"],
   favFrames: ["1m", "5m", "15m", "1h", "4h", "1d"],
@@ -310,10 +308,26 @@ export function sessions(now: number) {
   });
 }
 export function validFrame(f: string) {
-  return (
-    /^[1-9]\d{0,3}[smhdwM]$/.test(f) &&
-    period(f) <= (f.endsWith("M") ? 120 * 2592000 : 366 * 86400)
-  );
+  if (!/^[1-9]\d{0,3}[smhdwM]$/.test(f)) return false;
+  if (f.endsWith("M")) return parseInt(f) <= 120;
+  const seconds = period(f);
+  if (seconds > 366 * 86400) return false;
+  const sources = f.endsWith("s")
+    ? [1, 5, 15]
+    : [
+        60,
+        180,
+        300,
+        600,
+        900,
+        1800,
+        3600,
+        7200,
+        14400,
+        86400,
+        ...(f.endsWith("w") ? [604800] : []),
+      ];
+  return sources.some((step) => seconds % step === 0 && seconds / step <= 500);
 }
 export function validStudies(x: unknown): x is Study[] {
   return (

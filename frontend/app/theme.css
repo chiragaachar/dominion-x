@@ -920,3 +920,238 @@ input[type="checkbox"] {
     width: 11vw;
   }
 }
+
+.extraTools {
+  display: contents;
+}
+.moreTools {
+  display: none;
+}
+.empty {
+  text-align: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 12px;
+  overflow: auto;
+  font:
+    12px/1.5 "Inter Variable",
+    sans-serif;
+}
+.empty > svg {
+  width: 38px;
+  height: 38px;
+  stroke-width: 1.35;
+  color: var(--mint);
+  margin-bottom: 4px;
+}
+.empty strong {
+  font-size: 15px;
+  color: var(--text);
+  font-weight: 600;
+}
+.empty button {
+  pointer-events: auto;
+  margin-top: 8px;
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  color: var(--mint);
+  padding: 9px 14px;
+}
+.empty button:hover {
+  border-color: var(--mint);
+}
+.playback time {
+  font: 11px var(--mono);
+  color: var(--mint);
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+.chart {
+  min-width: 0;
+  container-type: inline-size;
+}
+@container (max-width: 540px) {
+  .legend {
+    flex-wrap: wrap;
+    column-gap: 7px;
+    row-gap: 0;
+    padding: 4px 8px;
+    flex-shrink: 0;
+  }
+  .legend button {
+    margin-left: auto;
+  }
+  .ohlc {
+    order: 1;
+    width: 100%;
+    padding-block: 1px 4px;
+    gap: 4px;
+    justify-content: space-between;
+    font-size: 10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ohlc span {
+    flex-shrink: 0;
+  }
+}
+@container (max-width: 320px) {
+  .legend {
+    font-size: 10px;
+  }
+  .legend b {
+    font-size: 11px;
+  }
+  .ohlc {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .empty > svg {
+    display: none;
+  }
+  .empty strong {
+    font-size: 13px;
+  }
+  .empty {
+    font-size: 11px;
+    gap: 4px;
+  }
+}
+@media (max-width: 700px) {
+  .terminal header {
+    justify-content: space-around;
+    padding-inline: 4px;
+  }
+  .terminal header .spacer {
+    display: none;
+  }
+  .terminal header button {
+    min-width: 36px;
+    min-height: 40px;
+    flex-shrink: 0;
+    gap: 3px;
+  }
+  .moreTools {
+    display: inline-flex;
+  }
+  .extraTools {
+    display: none;
+  }
+  .extraTools.expanded {
+    position: absolute;
+    right: 6px;
+    top: 48px;
+    z-index: 14;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 6px;
+    background: var(--paper);
+    border: 1px solid var(--edge);
+    border-radius: 10px;
+    box-shadow: 0 10px 32px #0004;
+  }
+  .terminal header .extraTools button {
+    justify-content: flex-start;
+    padding-inline: 12px;
+    gap: 10px;
+  }
+  .extraTools button::after {
+    content: attr(aria-label);
+  }
+  .chartType {
+    position: relative;
+    padding: 10px;
+  }
+  .chartType select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    min-width: 0;
+    opacity: 0;
+  }
+  .chartType:focus-within {
+    outline: 1px solid var(--mint);
+  }
+  .terminal footer {
+    padding: 0 6px;
+  }
+  .terminal footer .footState {
+    max-width: 30vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .playback {
+    height: auto;
+    min-height: 42px;
+    padding: 3px 5px;
+    flex-wrap: wrap;
+    column-gap: 4px;
+  }
+  .playback time {
+    order: 2;
+    width: 100%;
+    text-align: center;
+    padding: 3px;
+  }
+  .rail {
+    justify-content: safe space-evenly;
+  }
+  .tools button {
+    min-height: 38px;
+  }
+}
+
+.monitor .between {
+  padding-block: 3px;
+}
+.healthStats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 12px 0;
+}
+.healthStats div {
+  padding: 10px 2px;
+  background: var(--bg);
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted);
+}
+.healthStats b {
+  display: block;
+  font: 15px var(--mono);
+  color: var(--text);
+  margin-bottom: 3px;
+}
+.monitor summary {
+  color: var(--mint);
+  cursor: pointer;
+  padding: 6px 0;
+}
+.monitor table {
+  width: 100%;
+  font-size: 10px;
+  margin-block: 6px;
+  text-align: left;
+}
+.monitor th,
+.monitor td {
+  border-bottom: 1px solid var(--edge);
+  padding: 6px 2px;
+}
+.monitor thead th {
+  color: var(--muted);
+  font-weight: 500;
+}
+.monitor tbody th {
+  font: 11px var(--mono);
+}
+.memberSearch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 106px;
+  gap: 7px;
+  margin-top: 8px;
+}
