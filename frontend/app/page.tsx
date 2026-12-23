@@ -35,7 +35,8 @@ export default function Access() {
     [show, setShow] = useState(false),
     [online, setOnline] = useState(true),
     [signed, setSigned] = useState(false);
-  const reset = mode === "Reset password",
+  const resend = mode === "Resend confirmation",
+    reset = mode === "Reset password",
     recovery = mode === "New password",
     signup = mode === "Request access";
   useEffect(() => {
@@ -101,17 +102,23 @@ export default function Access() {
     setMessage("");
     try {
       const redirectTo = location.origin + "/";
-      const { error } = recovery
-        ? await db.auth.updateUser({ password })
-        : reset
-          ? await db.auth.resetPasswordForEmail(email, { redirectTo })
-          : signup
-            ? await db.auth.signUp({
-                email,
-                password,
-                options: { emailRedirectTo: redirectTo },
-              })
-            : await db.auth.signInWithPassword({ email, password });
+      const { error } = resend
+        ? await db.auth.resend({
+            type: "signup",
+            email,
+            options: { emailRedirectTo: redirectTo },
+          })
+        : recovery
+          ? await db.auth.updateUser({ password })
+          : reset
+            ? await db.auth.resetPasswordForEmail(email, { redirectTo })
+            : signup
+              ? await db.auth.signUp({
+                  email,
+                  password,
+                  options: { emailRedirectTo: redirectTo },
+                })
+              : await db.auth.signInWithPassword({ email, password });
       if (error) {
         setMessage(
           error.status === 429
@@ -120,6 +127,10 @@ export default function Access() {
         );
         return;
       }
+      if (resend)
+        setMessage(
+          "If confirmation is pending, check your inbox and spam folder. Open the newest link in this browser.",
+        );
       if (reset || signup)
         setMessage(
           reset
@@ -196,13 +207,15 @@ export default function Access() {
               </div>
               <h2>{mode === "Sign in" ? "Welcome back" : mode}</h2>
               <p>
-                {reset
-                  ? "Enter your email to receive a reset link."
-                  : recovery
-                    ? "Choose a new password for your account."
-                    : signup
-                      ? "Create an account for administrator approval."
-                      : "Sign in to your Dominion X workspace."}
+                {resend
+                  ? "Enter the email you used to request access."
+                  : reset
+                    ? "Enter your email to receive a reset link."
+                    : recovery
+                      ? "Choose a new password for your account."
+                      : signup
+                        ? "Create an account for administrator approval."
+                        : "Sign in to your Dominion X workspace."}
               </p>
               <form onSubmit={submit} key={mode}>
                 {!recovery && (
@@ -220,7 +233,7 @@ export default function Access() {
                     </div>
                   </label>
                 )}
-                {!reset && (
+                {!reset && !resend && (
                   <label>
                     <span className="between">
                       Password
@@ -282,6 +295,14 @@ export default function Access() {
                   <ArrowRight size={18} />
                 </button>
               </form>
+              {(mode === "Sign in" || signup) && (
+                <button
+                  className="link mt-4"
+                  onClick={() => switchTo("Resend confirmation")}
+                >
+                  Resend confirmation email
+                </button>
+              )}
               <div className="switch">
                 {mode === "Sign in" ? "New to Dominion X? " : ""}
                 <button

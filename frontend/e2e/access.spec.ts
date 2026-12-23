@@ -140,3 +140,28 @@ test("chart tools, workspace sync, indicators, replay and mobile", async ({
   if (process.env.DX_SHOTS) await page.screenshot({ path: "../../mobile.png" });
   expect(t.errors).toEqual([]);
 });
+test("confirmation resend is user initiated and keeps the terminal locked", async ({
+  page,
+}) => {
+  let calls = 0;
+  await page.route(
+    "https://test-dx.supabase.co/auth/v1/resend**",
+    async (route) => {
+      const data = route.request().postDataJSON();
+      expect(data.type).toBe("signup");
+      expect(data.email).toBe(profile.email);
+      calls++;
+      await route.fulfill({ json: {} });
+    },
+  );
+  await page.goto("/");
+  await page.getByText("Resend confirmation email").click();
+  expect(calls).toBe(0);
+  await page.getByPlaceholder("you@example.com").fill(profile.email);
+  await page
+    .getByRole("button", { name: "Resend confirmation", exact: true })
+    .click();
+  await expect(page.getByRole("status")).toContainText("check your inbox");
+  expect(calls).toBe(1);
+  await expect(page.locator(".charts")).toHaveCount(0);
+});

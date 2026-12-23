@@ -4,16 +4,25 @@ import assert from 'node:assert/strict'
 const db=new PGlite()
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
 await db.exec(`create role anon; create role authenticated; create schema auth;
-create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,banned_until timestamptz);
+create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,banned_until timestamptz,deleted_at timestamptz);
 create table auth.sessions(id uuid primary key,user_id uuid,not_after timestamptz);
 create function auth.uid() returns uuid language sql as $$select current_setting('test.uid')::uuid$$;
 create function auth.jwt() returns jsonb language sql as $$select jsonb_build_object('session_id',current_setting('test.uid'))$$;
 grant usage on schema auth to authenticated;`)
 await db.exec(readFileSync(new URL('../migrations/202612220001_dominion.sql',import.meta.url),'utf8'))
-for (let i=1;i<=4;i++)await db.exec(`insert into auth.users values('${id(i)}','test${i}@example.invalid',now(),null);insert into auth.sessions values('${id(i)}','${id(i)}',null)`)
-await db.exec(`update profiles set role='admin',status='approved' where id='${id(1)}'; insert into dx_private.worker values(sha256(convert_to('test-only','UTF8')))`)
+await db.exec(readFileSync(new URL('../migrations/202612230001_first_administrator.sql',import.meta.url),'utf8'))
+for (let i=1;i<=4;i++)await db.exec(`insert into auth.users values('${id(i)}','test${i}@example.invalid',null,null,null);insert into auth.sessions values('${id(i)}','${id(i)}',null)`)
+await db.exec(`insert into dx_private.first_admin(nominated,email_digest) select id,sha256(convert_to(lower(email),'UTF8')) from profiles where id='${id(1)}';
+update auth.users set email_confirmed_at=now() where id!='${id(1)}'; insert into dx_private.worker values(sha256(convert_to('test-only','UTF8')))`)
 const as=n=>db.exec(`reset role;set role authenticated; set test.uid='${id(n)}'`)
 const count=async(table,n)=>assert.equal((await db.query('select * from '+table)).rows.length,n)
+await as(1);await count('profiles',0)
+await assert.rejects(db.exec('select * from dx_private.first_admin'))
+await db.exec('reset role')
+assert.equal((await db.query("select count(*)::int n from profiles where role='admin'")).rows[0].n,0)
+await db.exec(`update auth.users set email_confirmed_at=now() where id='${id(1)}'`)
+await count('dx_private.first_admin',0)
+assert.equal((await db.query("select id from profiles where role='admin' and status='approved'")).rows[0].id,id(1))
 await as(2);await count('profiles',1)
 await assert.rejects(db.exec("update profiles set role='admin'"))
 await assert.rejects(db.exec("insert into workspaces(body) values('{}')"))
