@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 import websocket
 
 from lab import error_code, get, headers, origin, signing_key
+from screen import screen_daily
 
 SYMBOLS = [
     "XAUUSD",
@@ -179,6 +180,7 @@ class Feed:
     def __init__(self):
         self.prices = {}
         self.daily = {}
+        self.screen = {}
         self.digits = {}
         self.closed = set()
         self.mapping = {}
@@ -188,6 +190,8 @@ class Feed:
         self.buffers = {s: deque(maxlen=20000) for s in SYMBOLS}
         self.candles = {}
         self.received = set()
+        self.first_fresh = {}
+        self.last_disconnect = 0
         self.historical = set()
         self.stage = "configuration"
         self.reported = set()
@@ -239,7 +243,7 @@ class Feed:
         )
 
     def accept(self, tick):
-        if not isinstance(tick, dict):
+        if not isinstance(tick, dict) or isinstance(tick.get("bid"), bool):
             return
         s = next(
             (s for s, n in self.mapping.items() if n == tick.get("instrument")), None
@@ -307,6 +311,15 @@ class Feed:
         if self.status(s) == "Live":
             self.received.add(s)
             self.event("fresh_tick", s)
+            # A single startup tick may just be the subscription snapshot.
+            # Compare event times without recording any prices or client IDs.
+            first = self.first_fresh.setdefault(s, stamp)
+            if stamp - first >= 60000:
+                self.event("tick_progress_60s", s)
+            if ask is not None:
+                self.event("two_sided", s)
+            if self.last_disconnect and stamp > self.last_disconnect:
+                self.event("fresh_after_reconnect", s)
             self.send(quote)
 
     def purge(self):
@@ -409,6 +422,7 @@ class Feed:
             if bars and factor > 1 and min(b["time"] for b in rows) > bars[0]["time"]:
                 bars.pop(0)
             if not before and f == "1d" and len(bars) > 1:
+                self.screen[s] = screen_daily(bars, bucket(now, f))
                 self.daily[s] = (
                     bars[-2]["close"]
                     if bars[-1]["time"] == bucket(now, f)
@@ -558,6 +572,7 @@ class Feed:
                 ):
                     self.state = "Rate limited"
                     return
+                self.last_disconnect = time.time() * 1000
                 self.state = "Reconnecting"
                 self.reconnects += 1
                 if time.monotonic() - start > 120:

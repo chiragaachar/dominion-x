@@ -58,7 +58,7 @@ test("live bars, historical isolation and HA", () => {
   assert.equal(a.at(-1)?.high, 12);
   assert.equal(ha(a)[0].open, 1.5);
 });
-test("all 31 studies are causal and produce values", () => {
+test("all registered studies are causal and produce values", () => {
   for (const name of studies) {
     const x = calc(bars, { ...study, name }),
       y = calc(bars.slice(0, 250), { ...study, name });

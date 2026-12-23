@@ -1,0 +1,19 @@
+# Release and maintenance runbook
+
+## Build and promotion
+
+1. Inspect current main and develop in the existing private repository. Start from the current implementation and preserve unrelated work. Use the [local commands](../README.md) and the isolated origins in [quality.yml](../.github/workflows/quality.yml). Keep credentials out of CI.
+2. Run TypeScript, ESLint, frontend unit tests, optimized build and Playwright. Run Ruff, pytest and the PostgreSQL policy harness. Run npm audit and pip-audit in CI. For an independent calculation check install NumPy and TA-Lib 0.8.4 in an isolated Python environment, then run the frontend tests/reference.py script. This is an optional test dependency only.
+3. Push to develop. Wait for the [Vercel preview](https://vercel.com/chiragaachar/dominion-x/deployments) for that exact revision. Confirm the [workflow](https://github.com/chiragaachar/dominion-x/actions) succeeded and inspect the change set. Merge the reviewed pull request into main with an expected-head check. Avoid force updates.
+4. The existing Git integrations deploy the frontend from frontend and the Python service from backend. Railway can skip frontend-only commits. Keep one backend process to avoid duplicate subscriptions. This release uses existing Supabase tables, one versioned private JSON document per owner, and no database migration. Do not reapply historical migrations under new names.
+5. Check the exact SHA and production aliases on Vercel. Check the live [app](https://dominion-x-gules.vercel.app/), manifest, mark, service worker, offline shell and document headers. Confirm [Railway](https://railway.com/project/fde15c51-f52e-4db6-8066-91d524d95c2d) deployed the backend and [health](https://market-data-backend-production-0dc3432b.up.railway.app/healthz) returns success. Unauthenticated history and administrator checks must fail closed.
+6. For every instrument, inspect resolution, fresh_tick, two_sided, tick_progress_60s and ohlc milestones after the deployment. A handshake or health success is insufficient. Milestones are emitted once per process and symbol. Compare current tick ages and actual prices using a signed-in administrator and the authorized source. Report closed, stale and unavailable states separately.
+7. Before broad adoption exercise actual confirmation and recovery, chart and cloud access on two devices, Android/iOS installation, replay and a reconnect cycle. Do not grant redistribution as part of acceptance.
+
+## Maintenance and rollback
+
+Monitor errors, market state, queue pressure, last-update ages, reconnect counts, gaps, quotas and membership changes. Test dependency upgrades on develop. Stop on a rate limit and wait for the authorized window. Review licensed data coverage regularly.
+
+To roll back, identify the prior known-good frontend and backend from the release record, promote that Vercel deployment and use Railway rollback where required. Revert the release through a reviewed commit so Git matches the deployed code. Preserve the Supabase data and existing credentials. A legacy client may discard new settings if it saves a newer document. Suspend editing during rollback and verify compatibility against a private copy before reopening. For future schema changes use additive, backward-compatible migrations tested against both versions. Never delete user data as a rollback step.
+
+See [operations](OPERATIONS.md), [security](SECURITY.md), [environment](ENVIRONMENT_VARIABLES.md) and [release results](TEST_RESULTS.md).

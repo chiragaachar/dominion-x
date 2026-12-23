@@ -1,6 +1,10 @@
 # Dominion X v4.0
 
-Powered by ICT Dominions. Private analysis workspace with member approval. Read the [release checklist](docs/STATUS.md) before enabling any feeds.
+**Patience over impulse.** Private market analysis workspace with member approval.
+
+- [Implementation checklist](docs/IMPLEMENTATION_CHECKLIST.md) · [Feature parity](docs/FEATURE_PARITY.md) · [Progress](docs/DEVELOPMENT_PROGRESS.md)
+- [Test results](docs/TEST_RESULTS.md) · [Limitations](docs/KNOWN_LIMITATIONS.md)
+- [Deployment](docs/DEPLOYMENT.md) · [Environment](docs/ENVIRONMENT_VARIABLES.md) · [Security](docs/SECURITY.md)
 
 - [Production application](https://dominion-x-gules.vercel.app/)
 - [User guide](docs/USER.md)

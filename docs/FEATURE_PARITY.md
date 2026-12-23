@@ -40,3 +40,24 @@ Additional workflows identified in the references include selecting the active p
 ## Constraints
 
 A private admin stream does not establish redistribution or export permission. The public [Exness client agreement example](https://www.exness.com/cdn/media/exnesssc/exness_sc_client_agreement.pdf) cannot establish the agreement or API grant for this account. Obtain account-specific written permission before any community data release. Existing distribution settings are untouched. No third-party feed substitution, paid provider, real-money routing, scripting, strategy automation, ICT/SMC features, journal or performance analytics.
+
+## Release comparison
+
+The baseline above stays intact so that changes can be traced. [The current checklist](IMPLEMENTATION_CHECKLIST.md) covers all sections of the brief. The original timed renderer grew from 3 to 11 views. The drawing registry grew from 18 to 34 tools. Study registration grew from 31 to 60. A single layout now holds up to 16 chart cells. New controls include draft-based preferences, a data inspector, keyboard interval search, drawing favourites, object management, named lists, reusable chart profiles and a watchlist-aware screener.
+
+### Implemented study inventory
+
+- Averages and overlays include SMA, EMA, WMA, HMA, DEMA, TEMA, SMMA, ALMA, KAMA, RMA, Moving Average Ribbon, Linear Regression, Moving Average Envelopes, Donchian Channels, ADX, DMI, Supertrend, Ichimoku Cloud, Parabolic SAR and Aroon. RMA and SMMA are related smoothing conventions. Ichimoku omits the lagging span.
+- Momentum includes RSI, MACD, Stochastic, Stochastic RSI, Momentum, ROC, CCI, Williams %R, Awesome Oscillator, Accelerator Oscillator, TRIX, Chande Momentum Oscillator, PPO, Balance of Power, True Strength Index, Coppock Curve, Ultimate Oscillator, Know Sure Thing and Fisher Transform.
+- Volatility includes Bollinger Bands, ATR, Keltner Channels, Standard Deviation, Bollinger Band Width, Bollinger %B, ATR Percentage, Chandelier Exit, Chaikin Volatility and Historical Volatility.
+- Tick-volume-dependent studies include Volume, Volume MA, VWAP, OBV, MFI, VWMA, Chaikin Money Flow, Accumulation/Distribution, Volume Oscillator, Price Volume Trend and Ease of Movement. Tick activity cannot establish trade size or direction.
+
+### Implemented drawing inventory
+
+- Lines include trend, horizontal, horizontal ray, vertical, ray, extended, cross, information, angle and arrow. Channels include parallel and flat-boundary variants.
+- Fibonacci includes retracement, extension, time zones, fan, circles and channel. Gann includes a subdivided box and anchor-relative fan. Cyclic lines and time cycles use chart spacing. Angles, radii and fan slopes are screen-relative, so their visual angles can change under unequal zoom.
+- Shapes and annotations include rectangle, ellipse, triangle, circle, brush, freehand and text. Measurements include long position, short position, price range, date range and combined date and price range.
+
+### Additional comparison priorities
+
+The remaining professional workflows include independent pane drawing sets, comparing normalized price performance from a common timestamp, docking, context-specific touch menus, inserting points on a path and choosing the active chart for replay synchronization. Complete these as working flows with coordinate, boundary, keyboard and persistence tests. Keep the exclusions in the checklist.

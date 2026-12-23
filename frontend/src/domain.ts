@@ -54,6 +54,92 @@ export type Quote = {
   bar?: Bar;
 };
 export type Series = { name: string; values: number[]; hist?: boolean };
+export const extraMA = [
+  "ALMA",
+  "KAMA",
+  "RMA",
+  "Moving Average Ribbon",
+  "Linear Regression",
+  "Moving Average Envelopes",
+];
+export const extraMomentum = [
+  "Awesome Oscillator",
+  "Accelerator Oscillator",
+  "TRIX",
+  "Chande Momentum Oscillator",
+  "PPO",
+  "Balance of Power",
+  "True Strength Index",
+  "Coppock Curve",
+  "Ultimate Oscillator",
+  "Know Sure Thing",
+  "Fisher Transform",
+];
+export const extraVolatility = [
+  "Bollinger Band Width",
+  "Bollinger %B",
+  "ATR Percentage",
+  "Chandelier Exit",
+  "Chaikin Volatility",
+  "Historical Volatility",
+];
+export const extraVolume = [
+  "VWMA",
+  "Chaikin Money Flow",
+  "Accumulation/Distribution",
+  "Volume Oscillator",
+  "Price Volume Trend",
+  "Ease of Movement",
+];
+export const volumeStudies = [
+  "Volume",
+  "Volume MA",
+  "VWAP",
+  "OBV",
+  "MFI",
+  ...extraVolume,
+];
+export const usesSource = [
+  "SMA",
+  "EMA",
+  "WMA",
+  "DEMA",
+  "TEMA",
+  "SMMA",
+  "HMA",
+  "RSI",
+  "MACD",
+  "Stochastic RSI",
+  "Momentum",
+  "ROC",
+  "Bollinger Bands",
+  "Standard Deviation",
+  "VWMA",
+  ...extraMA,
+  "PPO",
+  "TRIX",
+  "Chande Momentum Oscillator",
+  "True Strength Index",
+  "Bollinger Band Width",
+  "Bollinger %B",
+  "Coppock Curve",
+  "Know Sure Thing",
+  "Historical Volatility",
+];
+export const fixedPeriod = [
+  "Volume",
+  "OBV",
+  "VWAP",
+  "Parabolic SAR",
+  "Balance of Power",
+  "Accumulation/Distribution",
+  "Price Volume Trend",
+  "Awesome Oscillator",
+  "Accelerator Oscillator",
+  "Coppock Curve",
+  "Ultimate Oscillator",
+  "Know Sure Thing",
+];
 export const studies = [
   "SMA",
   "EMA",
@@ -86,9 +172,16 @@ export const studies = [
   "VWAP",
   "OBV",
   "MFI",
+  ...extraMA,
+  ...extraMomentum,
+  ...extraVolatility,
+  ...extraVolume,
 ];
 export const overlays = [
   ...studies.slice(0, 7),
+  ...extraMA,
+  "VWMA",
+  "Chandelier Exit",
   "Bollinger Bands",
   "Keltner Channels",
   "Donchian Channels",
@@ -97,6 +190,17 @@ export const overlays = [
   "Parabolic SAR",
   "VWAP",
 ];
+export type ScreenRule = {
+  title: string;
+  field: string;
+  op: string;
+  value: string;
+  state: string;
+  list: string;
+  columns: string[];
+  sort: string;
+  desc: boolean;
+};
 export type Study = {
   id: string;
   name: string;
@@ -132,6 +236,22 @@ export const tools = [
   "Freehand",
   "Arrow",
   "Text",
+  "Ray",
+  "Extended line",
+  "Cross line",
+  "Info line",
+  "Trend angle",
+  "Circle",
+  "Triangle",
+  "Date and price range",
+  "Fib fan",
+  "Fib circles",
+  "Gann box",
+  "Gann fan",
+  "Fib channel",
+  "Flat channel",
+  "Cyclic lines",
+  "Time cycles",
 ];
 export type Style = {
   color: string;
@@ -149,6 +269,7 @@ export type Shape = Style & {
   points: Point[];
   locked: boolean;
   name?: string;
+  group?: string;
   hidden?: boolean;
   frame?: string;
 };
@@ -194,12 +315,17 @@ export const defaults = {
   stars: ["XAUUSD", "BTCUSD", "EURUSD"],
   favFrames: ["1m", "5m", "15m", "1h", "4h", "1d"],
   favStudies: [] as string[],
+  studyDefaults: {} as Record<string, Study>,
   ...factory,
   zone: "Asia/Kolkata",
   recentFrames: [] as string[],
   recentSymbols: [] as string[],
   favoriteTools: [] as string[],
   watchWidth: 333,
+  lists: [] as { id: string; name: string; items: string[] }[],
+  activeList: "",
+  watchFields: "Change",
+  screens: [] as ScreenRule[],
   arrangement: "Grid",
   keepDrawing: false,
   looks: [] as Look[],

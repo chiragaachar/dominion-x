@@ -1,0 +1,12 @@
+# Security and permission boundaries
+
+- Supabase handles email confirmation, password recovery and sessions. Authorization uses the verified session, current approved profile and role. Workspace reads and writes are owner scoped. Administrators manage member status and allowed permissions. Neither the interface nor imported JSON can assign the administrator role.
+- Railway uses bearer-authenticated history, an authenticated first WebSocket frame, periodic profile revalidation, exact origin checks, per-client limits and bounded queues. Keep the distribution switch off without written rights. Production monitoring logs only bounded stage names and canonical instrument names. Never log signed requests, authentication headers, account IDs, prices, private keys or upstream error bodies.
+- Vercel holds the three public settings in ENVIRONMENT_VARIABLES.md. The nonce-based document CSP limits scripts, workers, connections and framing. HTTPS, no-sniff, no-referrer and restricted browser permissions apply. Supabase manages browser sessions. Never put private server credentials in the client, a template or the service worker.
+- Templates are size limited, schema checked and treated as data. Watchlist import reconstructs an allowlisted list from a name and supported symbols. Imported names render as text. Files cannot install executable studies. Browser exports should be kept private. Existing explicit sharing can include drawing labels.
+- The PWA cache contains only the offline page, mark, icons and manifest. Navigation uses the network first. There is no offline quote or account store in the service worker. Existing unsaved state can remain in memory until the tab closes.
+- The alert worker uses a scoped secret. Third-party delivery and user-defined webhooks are absent. Before enabling a webhook add authenticated signing, egress controls against private destinations and redirects, quotas, timeout limits, replay protection and redacted audit events.
+
+## Operator response
+
+If unauthorized access is suspected, suspend the relevant account, disable affected processing or distribution as necessary, revoke upstream access, rotate the affected secrets at the provider and Railway, and verify rejected requests and fresh health after deployment. Preserve sanitized records. Check the database policies after each migration and rerun the security harness and dependency audits in the deployment guide. This review does not certify the absence of security defects.

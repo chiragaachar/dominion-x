@@ -1,3 +1,13 @@
+import { studyGuide } from "./studyGuide";
+import { sources, lines } from "./appearance";
+import {
+  extraMA,
+  extraMomentum,
+  extraVolatility,
+  volumeStudies,
+  usesSource,
+  fixedPeriod,
+} from "./domain";
 import { useState, useEffect, useCallback } from "react";
 import {
   Star,
@@ -89,13 +99,30 @@ export function Numeric({
 }
 const categories = [
   { title: "All indicators", icon: Activity, items: studies },
-  { title: "Moving averages", icon: ChartSpline, items: studies.slice(0, 7) },
-  { title: "Momentum", icon: Activity, items: studies.slice(7, 15) },
-  { title: "Volatility", icon: Waves, items: studies.slice(15, 20) },
+  {
+    title: "Moving averages",
+    icon: ChartSpline,
+    items: [...studies.slice(0, 7), ...extraMA],
+  },
+  {
+    title: "Momentum",
+    icon: Activity,
+    items: [...studies.slice(7, 15), ...extraMomentum],
+  },
+  {
+    title: "Volatility",
+    icon: Waves,
+    items: [...studies.slice(15, 20), ...extraVolatility],
+  },
   { title: "Trend", icon: TrendingUp, items: studies.slice(20, 26) },
-  { title: "Volume", icon: BarChart3, items: studies.slice(26) },
+  { title: "Volume", icon: BarChart3, items: volumeStudies },
 ];
 const studyTitles: Record<string, string> = {
+  ALMA: "Arnaud Legoux Moving Average",
+  RMA: "Relative Moving Average",
+  KAMA: "Kaufman Adaptive Moving Average",
+  VWMA: "Volume Weighted Moving Average",
+  PPO: "Percentage Price Oscillator",
   SMA: "Simple Moving Average",
   EMA: "Exponential Moving Average",
   WMA: "Weighted Moving Average",
@@ -116,6 +143,8 @@ const studyTitles: Record<string, string> = {
 };
 export function Indicators({
   initialEdit,
+  preferences,
+  remember,
   cell,
   set,
   stars,
@@ -123,6 +152,8 @@ export function Indicators({
   notice,
 }: {
   initialEdit: string;
+  preferences: Record<string, Study>;
+  remember: (x: Record<string, Study>) => void;
   cell: Cell;
   set: (s: Study[]) => void;
   stars: string[];
@@ -130,8 +161,13 @@ export function Indicators({
   notice: Notice;
 }) {
   const [q, search] = useState(""),
-    [edit, choose] = useState(initialEdit),
+    [tab, view] = useState("Inputs"),
+    [edit, changeEdit] = useState(initialEdit),
     [category, pick] = useState(initialEdit ? "On chart" : "All indicators");
+  function choose(id: string) {
+    changeEdit(id);
+    view("Inputs");
+  }
   const current = cell.studies;
   const tabs = [
     { title: "Favourites", icon: Star, items: stars },
@@ -151,9 +187,8 @@ export function Indicators({
   function update(s: Study, a: Partial<Study>) {
     set(current.map((x) => (x.id === s.id ? { ...s, ...a } : x)));
   }
-  function add(name: string) {
-    if (current.length >= 20) return notice("Up to 20 studies per chart");
-    const s = {
+  function original(name: string) {
+    return {
       id: crypto.randomUUID(),
       name,
       n:
@@ -170,6 +205,15 @@ export function Indicators({
       frame: "",
       show: true,
       color: ["#999999", "#686868", "#b5b5b5", "#828282"][current.length % 4],
+    };
+  }
+  function add(name: string) {
+    if (current.length >= 20) return notice("Up to 20 studies per chart");
+    const s = {
+      ...original(name),
+      ...preferences[name],
+      id: crypto.randomUUID(),
+      name,
     };
     set([...current, s]);
     choose(s.id);
@@ -256,10 +300,7 @@ export function Indicators({
           {active.map((s) => (
             <section key={s.id}>
               <div className="row">
-                <button
-                  style={{ color: s.color }}
-                  onClick={() => choose(edit === s.id ? "" : s.id)}
-                >
+                <button onClick={() => choose(edit === s.id ? "" : s.id)}>
                   {s.name} · {s.n}
                 </button>
                 <button
@@ -276,65 +317,211 @@ export function Indicators({
                 </button>
               </div>
               {edit === s.id && (
-                <div className="formGrid">
-                  {!["Volume", "OBV", "VWAP", "Parabolic SAR"].includes(
-                    s.name,
-                  ) && (
-                    <Numeric
-                      label="Period"
-                      v={s.n}
-                      change={(n) => update(s, { n })}
-                    />
-                  )}
-                  {["MACD", "Ichimoku Cloud"].includes(s.name) && (
-                    <Numeric
-                      label="Slow"
-                      v={s.slow}
-                      change={(slow) => update(s, { slow })}
-                    />
-                  )}
-                  {["MACD", "Stochastic", "Stochastic RSI"].includes(
-                    s.name,
-                  ) && (
-                    <Numeric
-                      label="Smoothing"
-                      v={s.smooth}
-                      change={(smooth) => update(s, { smooth })}
-                    />
-                  )}
-                  {[
-                    "Bollinger Bands",
-                    "Supertrend",
-                    "Keltner Channels",
-                  ].includes(s.name) && (
-                    <Numeric
-                      label="Multiplier"
-                      v={s.factor}
-                      min={0.1}
-                      max={100}
-                      step={0.1}
-                      change={(factor) => update(s, { factor })}
-                    />
-                  )}
-                  <label>
-                    Interval
-                    <select
-                      value={s.frame}
-                      onChange={(e) => update(s, { frame: e.target.value })}
+                <>
+                  <p className="studyExplanation">
+                    {studyGuide[s.name]}{" "}
+                    {volumeStudies.includes(s.name) &&
+                      "Requires reported tick volume."}
+                  </p>
+                  <div className="studySwitch">
+                    {["Inputs", "Style", "Visibility"].map((v) => (
+                      <button
+                        key={v}
+                        className={tab === v ? "on" : ""}
+                        onClick={() => view(v)}
+                      >
+                        {v}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="formGrid" key={tab + s.id}>
+                    {tab === "Inputs" ? (
+                      <>
+                        {!fixedPeriod.includes(s.name) && (
+                          <Numeric
+                            label="Period"
+                            v={s.n}
+                            change={(n) => update(s, { n })}
+                          />
+                        )}
+                        {[
+                          "MACD",
+                          "Ichimoku Cloud",
+                          "PPO",
+                          "True Strength Index",
+                          "Chaikin Volatility",
+                          "Volume Oscillator",
+                        ].includes(s.name) && (
+                          <Numeric
+                            label="Slow"
+                            v={s.slow}
+                            change={(slow) => update(s, { slow })}
+                          />
+                        )}
+                        {[
+                          "MACD",
+                          "PPO",
+                          "Stochastic",
+                          "Stochastic RSI",
+                        ].includes(s.name) && (
+                          <Numeric
+                            label="Smoothing"
+                            v={s.smooth}
+                            change={(smooth) => update(s, { smooth })}
+                          />
+                        )}
+                        {[
+                          "Bollinger Bands",
+                          "Supertrend",
+                          "Keltner Channels",
+                          "Bollinger %B",
+                          "Bollinger Band Width",
+                          "Chandelier Exit",
+                          "Moving Average Envelopes",
+                        ].includes(s.name) && (
+                          <Numeric
+                            label="Multiplier"
+                            v={s.factor}
+                            min={0.1}
+                            max={100}
+                            step={0.1}
+                            change={(factor) => update(s, { factor })}
+                          />
+                        )}
+                        <label>
+                          Interval
+                          <select
+                            value={s.frame}
+                            onChange={(e) =>
+                              update(s, { frame: e.target.value })
+                            }
+                          >
+                            <option value="">Chart</option>
+                            <Options items={frames} />
+                          </select>
+                        </label>
+                        {usesSource.includes(s.name) && (
+                          <label>
+                            Source
+                            <select
+                              aria-label="Indicator source"
+                              value={s.source ?? "Close"}
+                              onChange={(e) =>
+                                update(s, { source: e.target.value })
+                              }
+                            >
+                              <Options items={sources} />
+                            </select>
+                          </label>
+                        )}
+                      </>
+                    ) : tab === "Style" ? (
+                      <>
+                        <label>
+                          Colour
+                          <input
+                            type="color"
+                            value={s.color}
+                            onChange={(e) =>
+                              update(s, { color: e.target.value })
+                            }
+                          />
+                        </label>
+                        <label>
+                          Pane
+                          <select
+                            aria-label="Indicator pane"
+                            value={s.pane ?? "Auto"}
+                            onChange={(e) =>
+                              update(s, { pane: e.target.value })
+                            }
+                          >
+                            <Options items={["Auto", "On price", "Separate"]} />
+                          </select>
+                        </label>
+                        {![
+                          "Volume",
+                          "Awesome Oscillator",
+                          "Accelerator Oscillator",
+                          "Parabolic SAR",
+                        ].includes(s.name) && (
+                          <>
+                            <label>
+                              Width
+                              <select
+                                aria-label="Study width"
+                                value={s.width ?? 1}
+                                onChange={(e) =>
+                                  update(s, { width: +e.target.value })
+                                }
+                              >
+                                <Options items={["1", "2", "3", "4"]} />
+                              </select>
+                            </label>
+                            <label>
+                              Line style
+                              <select
+                                value={s.dash ?? "Solid"}
+                                onChange={(e) =>
+                                  update(s, { dash: e.target.value })
+                                }
+                              >
+                                <Options items={lines} />
+                              </select>
+                            </label>
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <label>
+                          Visible on
+                          <select
+                            value={s.visibleFrame ?? ""}
+                            onChange={(e) =>
+                              update(s, { visibleFrame: e.target.value })
+                            }
+                          >
+                            <option value="">Every interval</option>
+                            <Options items={frames} />
+                          </select>
+                        </label>
+                        <label className="check">
+                          <input
+                            type="checkbox"
+                            checked={s.show}
+                            onChange={() => update(s, { show: !s.show })}
+                          />
+                          Show indicator
+                        </label>
+                      </>
+                    )}
+                  </div>
+                  <div className="row">
+                    <button
+                      onClick={() => remember({ ...preferences, [s.name]: s })}
                     >
-                      <option value="">Chart</option>
-                      <Options items={frames} />
-                    </select>
-                  </label>
-                  <label>
-                    Colour
-                    <input
-                      type="color"
-                      value={s.color}
-                      onChange={(e) => update(s, { color: e.target.value })}
-                    />
-                  </label>
-                </div>
+                      Save as default
+                    </button>
+                    <button
+                      onClick={() => {
+                        set(
+                          current.map((v) =>
+                            v.id === s.id
+                              ? {
+                                  ...(preferences[s.name] ?? original(s.name)),
+                                  id: s.id,
+                                }
+                              : v,
+                          ),
+                        );
+                        choose("");
+                      }}
+                    >
+                      Reset to default
+                    </button>
+                  </div>
+                </>
               )}
             </section>
           ))}
@@ -344,7 +531,7 @@ export function Indicators({
               <button onClick={() => add(x)}>
                 <span>{x}</span>
                 {studyTitles[x] && <small>{studyTitles[x]}</small>}
-                {studies.indexOf(x) >= 26 && <em>Tick volume</em>}
+                {volumeStudies.includes(x) && <em>Tick volume</em>}
               </button>
             </div>
           ))}

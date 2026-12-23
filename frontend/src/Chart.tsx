@@ -29,6 +29,7 @@ import {
   duration,
   ha,
   overlays,
+  volumeStudies,
   period,
   stamp,
 } from "./domain";
@@ -1009,7 +1010,7 @@ export default function Chart(props: Props) {
           !rows.some((row) => row.values.some(Number.isFinite))
         )
           missing.push(s.name);
-        if (s.name === "Ichimoku Cloud" && rows.length >= 4) {
+        if (layer === 0 && s.name === "Ichimoku Cloud" && rows.length >= 4) {
           bands.current.push({ a: rows[2].values, b: rows[3].values });
         }
         rows.forEach((r, j) => {
@@ -1178,7 +1179,11 @@ export default function Chart(props: Props) {
       s &&
       (!s.tool.endsWith("position") || s.points[0].p !== s.points[1].p)
     ) {
-      props.save([...shapes.filter((x) => x.id !== s.id), s]);
+      props.save(
+        shapes.some((x) => x.id === s.id)
+          ? shapes.map((x) => (x.id === s.id ? s : x))
+          : [...shapes, s],
+      );
       props.select(s.id);
     }
     draft.current = null;
@@ -1496,11 +1501,7 @@ export default function Chart(props: Props) {
                         .map((r) => format(r.value))
                         .join(" ")}
                     {p.studyArgs && s.frame ? " · " + s.frame : ""}
-                    {["Volume", "Volume MA", "OBV", "MFI", "VWAP"].includes(
-                      s.name,
-                    )
-                      ? " · Tick volume"
-                      : ""}
+                    {volumeStudies.includes(s.name) ? " · Tick volume" : ""}
                   </span>
                   <span className="chipActions">
                     <button
