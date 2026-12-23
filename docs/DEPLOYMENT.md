@@ -25,3 +25,7 @@ Deploy the frontend through the existing develop preview, run the pull-request c
 ## Script and simulation release
 
 Use the existing frontend pipeline. The clean install pins CodeMirror, Lezer and Acorn. The frontend test command verifies dependency notices before running unit tests. Preview the exact develop commit. Confirm the sign-in page, component notices, worker bundles, private plot save and replay isolation. Use the isolated browser suite for authenticated workflows when preview credentials are unavailable. Confirm the main deployment after merge. Railway should skip the unchanged backend. No schema rollback is necessary. On regression roll the frontend back to the recording release (83a1611) and preserve the owner workspace JSON, including newer fields.
+
+### Production delivery note · 23 December 2026
+
+The integration built the develop preview for PR 7. After merging, the new production job was absent from both Vercel and GitHub status. The release used the existing Vercel project and its existing GitHub connection to build the verified main SHA. If this recurs, first verify the merged SHA, preview and CI, confirm there is no active deployment for that SHA, then use the existing project’s Git deployment action. Check the resulting deployment revision, production target and alias as well as the public site. Keep credentials and environment bindings unchanged. See [production verification](TEST_RESULTS.md#final-release-checks--23-december-2026).

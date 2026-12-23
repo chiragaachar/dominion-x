@@ -51,3 +51,9 @@ Next, exercise signed-in owner access across actual devices, verify alerts and s
 ### Release verification and follow-up
 
 [PR 6](https://github.com/chiragaachar/dominion-x/pull/6) merged at 58fdfa7 after CI and a protected preview. Vercel served the new production styles and notices. Railway skipped the frontend-only release. A production asset test with isolated accounts and prices exposed a slow first-load timeout. The follow-up separates worker startup from the calculation budget. Retest slow connections on the same public assets after promotion. See [test evidence](TEST_RESULTS.md#additional-verification-and-worker-startup-regression).
+
+### Published worker fix · 23 December 2026
+
+[PR 7](https://github.com/chiragaachar/dominion-x/pull/7) reached [production](https://dominion-x-gules.vercel.app/) at a443368. The asset-level retest passed with a worker load longer than four seconds. See [final checks](TEST_RESULTS.md#final-release-checks--23-december-2026). The production build was triggered through the existing Vercel Git connection after the automatic build did not appear. Check automatic promotion on the next frontend merge. The backend, Supabase and public-market permissions did not change.
+
+The follow-up on develop records this release only. Start the next implementation there. Keep real-user sign-in and instrument quote validation, more simulation order types, shared comparison timestamps and independent pane settings in the next acceptance pass. The live editor supports the bounded subset in SCRIPTING.md. A different hosted scripting license requires a separate decision.
