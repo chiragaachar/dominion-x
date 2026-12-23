@@ -1631,7 +1631,8 @@ export default function Chart(props: Props) {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });
-  const fullPrecision = Math.min(quote?.digits ?? replay?.digits ?? digits, displayDigits);
+  const fullPrecision = quote?.digits ?? replay?.digits ?? digits;
+  const quotePrecision = Math.min(fullPrecision, displayDigits);
   const priceText = context?.point.p.toFixed(fullPrecision);
   const removable = shapes.filter(
     (d) =>
@@ -2023,16 +2024,16 @@ export default function Chart(props: Props) {
         {p.statusLine && p.bidCards && isLive && !replay && quote && (
           <div className="bidCards">
             <span>
-              {quote.price.toFixed(fullPrecision)}
+              {quote.price.toFixed(quotePrecision)}
               <small>BID</small>
             </span>
             {quote.ask != null && (
               <>
                 <small title="Spread">
-                  {(quote.ask - quote.price).toFixed(fullPrecision)}
+                  {(quote.ask - quote.price).toFixed(quotePrecision)}
                 </small>
                 <span>
-                  {quote.ask.toFixed(fullPrecision)}
+                  {quote.ask.toFixed(quotePrecision)}
                   <small>ASK</small>
                 </span>
               </>
