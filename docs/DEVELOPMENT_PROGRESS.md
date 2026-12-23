@@ -25,7 +25,7 @@
 1. Check the latest deployment record and the [checklist](IMPLEMENTATION_CHECKLIST.md) before changing code. Confirm private owner chart prices, stale transitions and same-symbol timestamps against the authorized source. Do not infer distribution rights.
 2. Add instrument comparison with a shared starting timestamp, pane-specific appearances, manual grid splitters and independent drawing scopes. Migrate the version 2 document additively, preserve default symbol-scoped drawings and extend conflict tests.
 3. Finish numerical references and per-plot style controls. Add separate synthetic bar constructors only after defining path, reversal, timestamp and replay policies with no invented intrabar history.
-4. Design the isolated paper ledger, instrument metadata, conversion and cost rules, partial fills and replay accounts. Test all simulation invariants with fixtures before presenting orders. Do not route any real-money orders.
+4. Extend the unit-based paper ledger with validated instrument metadata, conversion and cost rules, pending order states and partial fills. Keep existing replay accounts isolated. Do not route any real-money orders.
 5. Extend durable server alerts, touch menus and device acceptance. Keep vendor adapters gated until the owner has approved any necessary service and the license covers intended use.
 
 ## Phase 10 · Deployed 23 December 2026
@@ -39,3 +39,11 @@
 - Analyzed 4,744 frames. See FEATURE_PARITY.md for the time-indexed audit. Shipped code candidate includes compact chrome, gray canvas option, grouped settings, short scale labels, price alert operations, contextual menu and table, draggable drawing strips, Fib details, eight rectangle handles, transient ruler and magnet strength.
 - Local release gates passed. No credential or migration change. Check the GitHub pull request and deployment history for production status. Add release evidence after promotion.
 - Next, verify a signed-in device against authorized live data, confirm price scale readability for narrow FX ranges, test draggable alert behavior under reconnects and extend the manual shape catalog. Review rights before enabling any additional data access. See KNOWN_LIMITATIONS.md.
+
+## Open-source editor and analysis release · 23 December 2026
+
+The recording release merged in [PR 5](https://github.com/chiragaachar/dominion-x/pull/5) at 83a1611. Preview, both branch checks, production build and main CI passed. Railway retained the prior backend.
+
+The next phase adds private custom indicators, visual rules, simulation results and an isolated paper ledger. It reuses the existing chart library and adds MIT editor and parser dependencies. See [licensing](THIRD_PARTY.md), [supported syntax](SCRIPTING.md) and [test evidence](TEST_RESULTS.md). No new SQL, credentials, subscriptions, user changes or data redistribution.
+
+Next, exercise signed-in owner access across actual devices, verify alerts and streaming under reconnects, and compare custom studies against independent fixtures covering sparse history. Add pending order state transitions only with explicit gap and expiration rules. Keep historical tests separate from live accounts and continue the comparison and chart work above.

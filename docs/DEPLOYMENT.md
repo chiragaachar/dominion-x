@@ -21,3 +21,7 @@ See [operations](OPERATIONS.md), [security](SECURITY.md), [environment](ENVIRONM
 ## Desktop recording release
 
 Deploy the frontend through the existing develop preview, run the pull-request checks, then merge the verified head to main. Recheck the production alias, new stylesheet, signed-out boundary and Railway health endpoint. No database changes. A frontend rollback can use the previous Vercel deployment. Existing version 2 workspace rows remain valid. Recheck rendering of the optional drawing fields after a rollback.
+
+## Script and simulation release
+
+Use the existing frontend pipeline. The clean install pins CodeMirror, Lezer and Acorn. The frontend test command verifies dependency notices before running unit tests. Preview the exact develop commit. Confirm the sign-in page, component notices, worker bundles, private plot save and replay isolation. Use the isolated browser suite for authenticated workflows when preview credentials are unavailable. Confirm the main deployment after merge. Railway should skip the unchanged backend. No schema rollback is necessary. On regression roll the frontend back to the recording release (83a1611) and preserve the owner workspace JSON, including newer fields.

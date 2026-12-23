@@ -34,3 +34,11 @@ Screen choices and list membership reside in the user's workspace. Derived value
 The chart maps pointer coordinates through the active Lightweight Charts series and logical time scale. Both the first-click preview and drag gesture use the same draft and commit path. Temporary guides and measurements stay local. A rectangle stores two time/price anchors and derives eight screen handles. Fib retracement levels interpolate prices before coordinate projection so a logarithmic scale changes only their positions.
 
 Studio.tsx holds the two clamped floating strips and the transactional drawing editor. Drawing templates whitelist optional detail fields and omit IDs, coordinates and membership state. Existing version 2 workspace JSON accepts missing optional fields. A shared alert list supplies the sidebar and all live chart layers. ChartLayers.tsx projects private price rules into the chart pane and presents paginated source bars, bounded by the replay cutoff. Display rounding occurs in the scale formatter.
+
+## Script and simulation layer
+
+The terminal lazy-loads the analysis panel and CodeMirror on first use. Chart slots publish raw source candles to the active workspace. Replay supplies a slice ending at the cursor. The shared completion filter removes unfinished candles. The [worker](../frontend/src/lab/compute.worker.ts) receives only bounded candle data, text and optional cost assumptions. Attached plots and interactive tests share the same parser and numeric operations. Each run has an independent, cancellable worker. Built-in studies and custom plots allocate distinct panes.
+
+The rule builder emits readable source. A saved generated program retains its visual plan if unedited. Restore checks regeneration against source. The simulation engine takes aligned vectors and OHLC data and returns a per-run report. The separate paper ledger accepts only manual confirmed actions. There is no strategy-to-order adapter.
+
+The version 2 workspace accepts four additive fields. Programs and per-slot links form one conflict group. Paper balances and dock height use the existing revision protocol. Older profiles initialize the new fields without a migration. No shared template contains the library or paper accounts. See [script reference](SCRIPTING.md).

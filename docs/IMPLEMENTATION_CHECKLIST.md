@@ -12,7 +12,7 @@ Each row covers the named subset of the numbered brief. Verification applies to 
 | 1–2, 28 | Complete accessibility, all mobile browsers and native splash behavior | In progress | Manual contrast, touch, keyboard and screen reader review still needed. |
 | 3 | Account preservation, owner gates, read-only broker integration and strategy neutrality | Implemented and verified | No profile or permission writes in release. Existing policy checks pass. |
 | 4 | Search, intervals, favourites, tools, toolbar, sidebar, saves, snapshots and focus | Implemented and verified | Representative browser exercises. Right watchlist width persists. |
-| 4, 6 | Symbol overlays, performance comparisons, detached panels and paper trading footer | Not started | Independent comparison baseline, corporate/session handling and simulated orders still needed. |
+| 4, 6 | Symbol overlays, performance comparisons, detached charts | Not started | Independent comparison baseline and session handling still needed. |
 | 5 | Exness mapping, signed stream, time checks, bid, optional ask and spread, heartbeat, stale detection, reconnect, OHLC, history pagination and fan-out | Implemented but not fully verified | See individual server evidence. Requires signed-in chart checks, exact contract specifications, price reconciliation, ongoing latency and reconnect soak. |
 | 5 | Missing-bar recovery, holiday schedules, explicit delay classification and authoritative session alignment | In progress | Gaps counted and history refreshed on reconnect. No inferred backfill or inferred closures. |
 | 5, 25 | Distribution to members, retention and financial-data publishing | Blocked | Account-specific rights have not been established. No substitute feed or new distribution. |
@@ -35,7 +35,7 @@ Each row covers the named subset of the numbered brief. Verification applies to 
 | 16 | Server price thresholds, supported study crossings, history, repeats, duplicate suppression, in-app and browser notifications | Implemented but not fully verified | Engine requires market distribution authorization and a configured worker secret. Production evaluation remains gated. |
 | 16 | Full channel, movement, drawing, economic event and session rules, durable retry, advanced management, email, push, sound and webhook delivery | Not started | No arbitrary outgoing webhook endpoints enabled. |
 | 17 | Single-chart candle or date start, play, pause, speed, step forward/back, restart, indicators, drawings and return to live | Implemented but not fully verified | Bounded history tests. Verify backward scrub and sparse intervals further. |
-| 17–18 | Synchronized multi-chart replay, session history, separate simulation accounts, market/limit/stop/stop-limit, partial closes, margin, P&L, history and execution controls | Not started | No simulated fills or real orders. Needs precise contract/conversion data and documented fill assumptions. |
+| 17–18 | Synchronized multi-chart replay, session history, limit/stop/stop-limit, margin and advanced execution controls | Not started | Needs contract and conversion data and documented pending-order semantics. |
 | 19 | Eleven-symbol screener, live quote and spread fields, daily technical filters, status, trend, watchlists, saved presets, column order, quick switch | Implemented but not fully verified | One threshold plus scope, state and search. Daily metrics use completed UTC days. Production visual checks pending. |
 | 20–21 | Calendar and news adapters, licensed display, search and filters | Blocked | Provider approval and keys absent. No events or stories invented. |
 | 20–21 | Countdown, event reminders, chart markers and detailed instrument coverage | Not started | Need authorized timestamps and entities first. |
@@ -50,7 +50,7 @@ Each row covers the named subset of the numbered brief. Verification applies to 
 | 32–34 | Existing GitHub, Vercel, Railway, Supabase, preview checks, cloud schema upgrade, recovery, health and rollback | Implemented but not fully verified | Deployment evidence maintained in test results. No SQL migration in this release. |
 | 33 | Library decision, original Canvas extensions and required attribution | Implemented and verified | Retained existing open-source renderer. No private Advanced Charts entitlement assumed. |
 | 35–38 | Functional, market, data policy, browser, visual and production tests, comparison and delivery | In progress | Test matrix is sampled. A final parity certification has not been made. |
-| 3, 36 | Pine, builders, strategy testing, automated or dedicated ICT/SMC systems, journals, performance analytics and reports | Explicitly excluded | No related modules or tables added. Real-money routing, automation, unrelated publishing and social features also outside scope. |
+| 3, 36 | Automated or dedicated ICT/SMC systems, journals, personal performance analytics and reports | Explicitly excluded | No related modules or tables added. Real-money routing, automation, unrelated publishing and social features also outside scope. |
 
 ## Recording release · 23 December 2026
 
@@ -62,3 +62,16 @@ Each row covers the named subset of the numbered brief. Verification applies to 
 | Additional style options, pinning, time navigation and drawing template application on all devices | Implemented but not fully verified | Some paths exercised in Chromium. Cross-browser and physical device checks pending. |
 | Price alert create, drag, confirm delete | Implemented and verified | Isolated API and policy tests. Live delivery blocked pending the distribution agreement. |
 | Complete recorded menu and settings parity | In progress | See per-sequence gaps. No trading or community controls added. |
+
+## Script and simulation release · 23 December 2026
+
+| Scope | Status | Verification boundary |
+| --- | --- | --- |
+| Open-source review, chart reuse, MIT editor stack and component notices | Implemented and verified | Pinned metadata and notice check. Reassess when changing packages or redistribution model. |
+| Editor, syntax help, private storage, generated rules, study attachment and restore | Implemented but not fully verified | Isolated Chromium and expression tests. Signed-in physical device acceptance remains. |
+| Strategy rules and single-position backtest on completed bars | Implemented and verified | Numerical fixtures and browser tests for the documented subset. Full broker emulator parity remains open. |
+| More Pine-compatible constructs and comprehensive execution modeling | In progress | See SCRIPTING.md for the supported grammar and assumptions. No PineTS commercial grant assumed. |
+| Full PineTS hosted integration | Blocked | Requires a source licensing decision or commercial permission. |
+| Per-symbol simulated market fills, cash and partial closes, isolated replay account | Implemented but not fully verified | Fixture tests. A fresh two-sided authorized quote is required for real-time mode. |
+| Pending orders, historical cost model, instrument contracts, FX conversion and margin | Not started | No inferred contract metadata. |
+| Personal performance reports, journals, dedicated ICT/SMC tools, strategy automation and broker orders | Explicitly excluded | No personal analytics or broker order path. |

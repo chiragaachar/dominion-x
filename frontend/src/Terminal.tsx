@@ -1,3 +1,9 @@
+import { lazy, Suspense } from "react";
+import type { Tab } from "./lab/Workbench";
+import { initialPaper } from "./lab/simulation";
+import type { Feed as LabFeed } from "./lab/model";
+import { SquareCode, Wallet } from "lucide-react";
+const Workbench = lazy(() => import("./lab/Workbench"));
 import { Floating, DrawingEditor } from "./Studio";
 import { Screener, type DailyMetrics } from "./Screener";
 import { ObjectTree, AnchorEditor } from "./ObjectTree";
@@ -434,6 +440,20 @@ export default function Terminal({
   user: User;
   logout: () => void;
 }) {
+  const [launched, launch] = useState(false),
+    [openProgram, requestProgram] = useState<{ id: string }>(),
+    [dock, setDock] = useState(false),
+    [tab, setTab] = useState<Tab>("Pine editor"),
+    [feed, publish] = useState<LabFeed>(),
+    [replayAccount, setReplayAccount] = useState(initialPaper);
+  function showLab(next: Tab) {
+    open("");
+    showMore(false);
+    showTools(false);
+    setTab(next);
+    launch(true);
+    setDock(true);
+  }
   const [i, activate] = useState(0),
     [category, browse] = useState<Kind>("chart"),
     [panel, open] = useState(""),
@@ -467,6 +487,12 @@ export default function Terminal({
     [events, inbox] = useState<AlertEvent[]>([]),
     [custom, input] = useState(""),
     [day, date] = useState("");
+  const lastReplay = useRef(0);
+  useEffect(() => {
+    const end = replay?.end ?? 0;
+    if (end < lastReplay.current || !end) setReplayAccount(initialPaper());
+    lastReplay.current = end;
+  }, [replay?.end]);
   const { p, update, ready, status, load, conflicts, review, resolve, dirty } =
       useCloud(user, !!replay || pick),
     { q, prev, daily, states, connection } = useStream();
@@ -703,6 +729,7 @@ export default function Terminal({
   }, [more]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.closest(".lab")) return;
       if (
         document.querySelector("dialog[open]") ||
         [
@@ -1894,6 +1921,12 @@ export default function Terminal({
                     replay ? "replay" : "current",
                   ].join("-")}
                   index={j}
+                  publish={launched && !replay ? publish : undefined}
+                  openLab={() => {
+                    activate(j);
+                    requestProgram({ id: p.links[j] });
+                    showLab("Pine editor");
+                  }}
                   active={index === j}
                   activate={() => {
                     if (j !== index) {
@@ -2058,6 +2091,24 @@ export default function Terminal({
             },
             watch,
           )}
+          {entry(
+            "Script and strategy tools",
+            SquareCode,
+            () =>
+              dock && tab !== "Paper trading"
+                ? setDock(false)
+                : showLab("Pine editor"),
+            dock && tab !== "Paper trading",
+          )}
+          {entry(
+            "Paper trading",
+            Wallet,
+            () =>
+              dock && tab === "Paper trading"
+                ? setDock(false)
+                : showLab("Paper trading"),
+            dock && tab === "Paper trading",
+          )}
           {user.can_alert && entry("Alerts", Bell)}
           {!replay && !pick && entry("Screener", Filter)}
           {entry("Calendar", CalendarDays)}
@@ -2195,6 +2246,35 @@ export default function Terminal({
           )
         )}
       </div>
+      {launched && (
+        <div className="labHost" hidden={!dock}>
+          <Suspense fallback={<div className="labNotice">Loading editor…</div>}>
+            <Workbench
+              tab={tab}
+              openProgram={openProgram}
+              go={setTab}
+              close={() => setDock(false)}
+              p={p}
+              update={update}
+              feed={
+                replay
+                  ? {
+                      key: [index, symbol, cell.frame, "replay"].join(":"),
+                      bars: replay.bars.slice(0, replay.end),
+                    }
+                  : feed
+              }
+              index={index}
+              quote={q[symbol]}
+              live={state(symbol) === "Live" && !pick}
+              replay={!!replay}
+              replayAccount={replayAccount}
+              saveReplay={setReplayAccount}
+              now={now}
+            />
+          </Suspense>
+        </div>
+      )}
       <footer>
         <div className="ranges">
           {[1, 5, 30, 90, 180, -1, 365, 1825, 0].map((d, k) => (
@@ -2237,6 +2317,22 @@ export default function Terminal({
           <span>{status}</span>
         )}
         <div className="spacer" />
+        {!dock && (
+          <div className="labLinks">
+            {(
+              [
+                "Pine editor",
+                "Strategy Builder",
+                "Strategy Tester",
+                "Paper trading",
+              ] as Tab[]
+            ).map((t) => (
+              <button key={t} onClick={() => showLab(t)}>
+                {t}
+              </button>
+            ))}
+          </div>
+        )}
         <span className="powered">Powered by ICT Dominions</span>
         <button onClick={() => toggle("Sessions")}>
           {stamp(now / 1000, p.zone)} · {p.zone}

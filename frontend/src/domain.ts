@@ -1,3 +1,5 @@
+import type { Program } from "./lab/model";
+import type { Paper } from "./lab/simulation";
 import {
   factory,
   chartTypes,
@@ -375,6 +377,10 @@ export const style: Style = {
 };
 export const defaults = {
   schemaVersion: 2,
+  programs: [] as Program[],
+  links: {} as Record<number, string>,
+  paper: {} as Record<string, Paper>,
+  dockHeight: 330,
   cells: Array.from({ length: 16 }, (_, i) => ({
     symbol: symbols[i % symbols.length],
     frame: "15m",

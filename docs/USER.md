@@ -31,3 +31,7 @@ TradingView Lightweight Charts™ v5.4.0. Copyright (c) 2026 TradingView, Inc. L
 - Use Alt+T for a trend line, Alt+F for a Fibonacci retracement, Alt+Shift+R for a rectangle and Alt+R to reset the view. Click twice or drag. Escape cancels. Double-click an unlocked object to edit it. A rectangle's square handles move single edges.
 - Drag a toolbar by its dotted grip or focus the grip and use arrow keys. Double-click the grip or press Home to reset. The left star controls the favorites strip.
 - Shift-drag or select the ruler to measure. Click the chart or press Escape to dismiss. The calendar in the footer jumps within loaded bars by UTC timestamp. Right-click the chart for the bar table and other actions.
+
+## Script and simulation tools
+
+Open the code icon on the rail or choose **Pine editor** in the desktop footer. Select **Strategy Builder** to combine entry and exit rules, **Strategy Tester** for historical results or **Paper trading** for manual simulated orders. On a phone use the expand control for more room. Read the [step-by-step guide and supported syntax](SCRIPTING.md) before relying on simulations.

@@ -1,3 +1,5 @@
+> Historical v4.0 brief. The 23 December 2026 revision authorizes a Pine-compatible editor, custom indicator execution, visual strategy rules, backtesting and simulated paper accounts. Live execution, dedicated ICT/SMC features, journals and personal analytics remain outside the product. Use [current scope](IMPLEMENTATION_CHECKLIST.md) and [simulation semantics](SCRIPTING.md) for implementation.
+
 # PROJECT: DOMINION X v4.0
 
 Build, test and deploy a production-grade professional financial charting and market analysis platform named **Dominion X**, powered by ICT Dominions.

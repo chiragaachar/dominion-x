@@ -19,3 +19,5 @@ Retain existing values. No new credential, service subscription or migration is 
 Never paste secrets into chat, a Git commit, public variables, screenshots or a browser settings panel. Preview builds without public configuration cannot perform production login.
 
 The December recording-based frontend changes use existing public application settings. No new secret, SQL migration, market subscription, distribution approval or provider switch is required to deploy the interface. The ability to save an alert is separate from permission to run it against market data.
+
+The editor, builder, backtests and manual simulations require no additional keys, secrets, hosting project, SQL changes or worker service. Workers are same-origin browser assets. No order gateway is configured. Keep the Exness distribution setting off without written permission.
