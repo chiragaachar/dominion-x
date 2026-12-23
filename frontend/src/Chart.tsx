@@ -251,9 +251,10 @@ export default function Chart(props: Props) {
       .sort()
       .join(",");
   const playing = !!replay;
+  const displayDigits = /^(BTC|ETH)/.test(symbol) ? 2 : /^(XAU|XAG)|JPY$/.test(symbol) ? 3 : 5;
   const precision =
     p.pricePrecision < 0
-      ? (replay?.digits ?? quote?.digits ?? digits)
+      ? Math.min(replay?.digits ?? quote?.digits ?? digits, displayDigits)
       : p.pricePrecision;
   const precisionRef = useRef(precision);
   precisionRef.current = precision;
@@ -1610,7 +1611,7 @@ export default function Chart(props: Props) {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });
-  const fullPrecision = quote?.digits ?? replay?.digits ?? digits;
+  const fullPrecision = Math.min(quote?.digits ?? replay?.digits ?? digits, displayDigits);
   const priceText = context?.point.p.toFixed(fullPrecision);
   const removable = shapes.filter(
     (d) =>
