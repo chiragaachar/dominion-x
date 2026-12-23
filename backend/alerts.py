@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import time
 
 from market import approved, bucket, frame
 
@@ -55,7 +56,9 @@ class Alerts:
         self.rules = []
         self.prev = {}
         self.cache = {}
+        self.retry_after = {}
         self.jobs = asyncio.Queue(2048)
+        self.notifications = asyncio.Queue(512)
         self.errors = 0
 
     async def refresh(self):
@@ -69,10 +72,10 @@ class Alerts:
                     self.rules = await self.rpc({})
                     keep = {r["version"] for r in self.rules}
                     self.prev = {k: v for k, v in self.prev.items() if k in keep}
-                    self.cache = {
-                        k: v
-                        for k, v in self.cache.items()
-                        if k in {(r["symbol"], r["frame"]) for r in self.rules}
+                    active = {(r["symbol"], r["frame"]) for r in self.rules}
+                    self.cache = {k: v for k, v in self.cache.items() if k in active}
+                    self.retry_after = {
+                        k: v for k, v in self.retry_after.items() if k in active
                     }
             except Exception:
                 self.rules = []
@@ -83,36 +86,67 @@ class Alerts:
         for r in self.rules:
             if r["symbol"] != t["symbol"] or not r["enabled"]:
                 continue
-            x = t["price"]
-            f = r["frame"]
-            v = r["version"]
-            s = r["symbol"]
-            if r["source"] != "Price":
+            try:
+                await self.evaluate_rule(r, t)
+            except Exception:
+                # A broker or notification failure must not starve other rules.
+                self.errors += 1
+
+    async def evaluate_rule(self, r, t):
+        x = t["price"]
+        f = r["frame"]
+        v = r["version"]
+        s = r["symbol"]
+        if r["source"] != "Price":
+            try:
+                frame(f)
+            except ValueError:
+                return
+            key = (s, f)
+            start = bucket(t["stamp"] // 1000, f)
+            if key not in self.cache or self.cache[key][0] != start:
+                if self.retry_after.get(key, 0) > time.monotonic():
+                    return
                 try:
-                    frame(f)
-                except ValueError:
-                    continue
-                key = (s, f)
-                start = bucket(t["stamp"] // 1000, f)
-                if key not in self.cache or self.cache[key][0] != start:
-                    bars = await asyncio.to_thread(self.feed.history, s, f)
-                    self.cache[key] = (
-                        start,
-                        [b.copy() for b in bars if b["time"] <= start],
-                    )
-                bars = self.cache[key][1]
-                if not bars or bars[-1]["time"] != start:
-                    bars.append({"time": start, "close": x})
-                bars[-1]["close"] = x
-                x = value(r, bars)
-            if x is None:
-                continue
-            if crossed(r["direction"], self.prev.get(v), x, r["level"]):
-                note = f"{s} {r['source']} {r['direction']} {r['level']:g} · {x:.8g}"
-                await self.rpc(dict(rule_id=r["id"], ver=v, ts=t["stamp"], note=note))
-                if not r["recurring"]:
-                    r["enabled"] = False
-            self.prev[v] = x
+                    bars = await self.feed.history_async(s, f)
+                except Exception:
+                    self.retry_after[key] = time.monotonic() + 10
+                    raise
+                self.retry_after.pop(key, None)
+                self.cache[key] = (
+                    start,
+                    [b.copy() for b in bars if b["time"] <= start],
+                )
+            bars = self.cache[key][1]
+            if not bars or bars[-1]["time"] != start:
+                bars.append({"time": start, "close": x})
+            bars[-1]["close"] = x
+            x = value(r, bars)
+        if x is None:
+            return
+        if crossed(r["direction"], self.prev.get(v), x, r["level"]):
+            note = f"{s} {r['source']} {r['direction']} {r['level']:g} · {x:.8g}"
+            self.notifications.put_nowait(
+                dict(rule_id=r["id"], ver=v, ts=t["stamp"], note=note)
+            )
+            if not r["recurring"]:
+                r["enabled"] = False
+        self.prev[v] = x
+
+    async def deliver(self, event):
+        # Replay the same database key if the reply was lost after insertion.
+        for delay in (0, 0.5, 2):
+            if delay:
+                await asyncio.sleep(delay)
+            try:
+                await self.rpc(event)
+                return
+            except Exception:
+                self.errors += 1
+
+    async def send(self):
+        while True:
+            await self.deliver(await self.notifications.get())
 
     async def work(self):
         while True:
