@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import {
-  MousePointer2,
+  Crosshair,
+  Settings as Gear,
+  Ruler,
   Move,
   TrendingUp,
   Minus,
@@ -58,6 +60,13 @@ import {
 import { api, db, get, User } from "./cloud";
 import { reconcile, sameValue } from "./reconcile";
 import { appendQuote, type QuoteWindow } from "./stream";
+import {
+  Coin,
+  WatchDivider,
+  Picker,
+  SymbolPicker,
+  IntervalList,
+} from "./ChartControls";
 import Chart, { Replay } from "./Chart";
 import {
   Admin,
@@ -80,7 +89,6 @@ import {
   symbols,
   tools,
   Cell,
-  frames,
   stamp,
   Shape,
   Bar,
@@ -93,7 +101,7 @@ import {
   period,
 } from "./domain";
 const icons = [
-  MousePointer2,
+  Crosshair,
   Move,
   TrendingUp,
   Minus,
@@ -116,6 +124,14 @@ const icons = [
 ];
 const allTools = ["Cursor", "Select", ...tools];
 type Remote = { revision: number; body: Pref };
+const toolSets = [
+  [0, 1],
+  [2, 3, 4, 5, 6],
+  [9, 10, 11],
+  [7, 8, 16, 17, 18],
+  [19],
+  [12, 13, 14, 15],
+];
 function useCloud(user: User, hold: boolean) {
   const paused = useRef(hold);
   paused.current = hold;
@@ -368,7 +384,15 @@ export default function Terminal({
 }) {
   const [i, activate] = useState(0),
     [panel, open] = useState(""),
+    [symbolQuery, setSymbolQuery] = useState(""),
+    [studyEdit, editStudy] = useState(""),
+    [mobileTools, showTools] = useState(false),
+    [sortBy, sort] = useState(""),
+    [descending, reverse] = useState(false),
+    [fly, setFly] = useState(-1),
+    [collapsed, fold] = useState<string[]>(["Favourites"]),
     [more, showMore] = useState(false),
+    [watchWidth, resizeWatch] = useState(333),
     [watch, sidebar] = useState(() => innerWidth > 900),
     [search, find] = useState(""),
     [tool, draw] = useState("Cursor"),
@@ -400,7 +424,25 @@ export default function Terminal({
   const past = useRef<Record<string, Shape[][]>>({}),
     future = useRef<Record<string, Shape[][]>>({}),
     shots = useRef<Record<number, () => void>>({});
+  const ranges = useRef<Record<number, (days: number) => boolean>>({});
+  useEffect(() => {
+    if (fly < 0) return;
+    const close = (e: PointerEvent) => {
+      if (!(e.target as Element).closest(".toolset,.toolMenu")) setFly(-1);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [fly]);
   const toggle = (x: string) => open((v) => (v === x ? "" : x));
+  function symbolSearch(initial = "") {
+    if (replay || pick) return notice("Exit replay to change instruments");
+    setSymbolQuery(initial);
+    open("Symbol search");
+  }
+  function showStudies(id = "") {
+    editStudy(id);
+    open("Indicators");
+  }
   function setCell(patch: Partial<Cell>) {
     if ((pick || replay) && (patch.symbol || patch.frame)) {
       notice("Exit replay to switch instruments or intervals");
@@ -417,7 +459,7 @@ export default function Terminal({
             },
       ),
     });
-    if (patch.symbol) select("");
+    if (patch.symbol || patch.frame) selectTool("Cursor");
   }
   function save(next: Shape[], push = true) {
     if (push) {
@@ -428,7 +470,6 @@ export default function Terminal({
       future.current[symbol] = [];
     }
     update({ draw: { ...p.draw, [symbol]: next } });
-    if (tool !== "Cursor") draw("Select");
   }
   function undo(redo = false) {
     const a = redo ? future : past,
@@ -437,7 +478,7 @@ export default function Terminal({
     if (!t) return;
     b.current[symbol] = [...(b.current[symbol] || []), shapes];
     save(t, false);
-    select("");
+    selectTool("Cursor");
   }
   function amend(patch: Partial<Shape>) {
     if (!active) return;
@@ -446,7 +487,7 @@ export default function Terminal({
   function remove() {
     if (active && !active.locked && !locked) {
       save(shapes.filter((s) => s !== active));
-      select("");
+      selectTool("Cursor");
     }
   }
   function apply(t: Template) {
@@ -461,10 +502,17 @@ export default function Terminal({
     open("");
   }
   function selectTool(t: string) {
-    draw(t);
+    setFly(-1);
+    showTools(false);
     select("");
-    hide(false);
-    lock(false);
+    if (t !== "Cursor" && (hidden || locked)) {
+      draw("Cursor");
+      notice(
+        hidden ? "Show drawings to edit them" : "Unlock drawings to edit them",
+      );
+      return;
+    }
+    draw(t);
   }
   useEffect(() => {
     const timer = setInterval(() => time(Date.now()), 1000);
@@ -545,8 +593,17 @@ export default function Terminal({
   }, [more]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.matches("input,textarea,select")) return;
+      if (panel === "Symbol search" || panel === "Indicators") return;
+      if (
+        e.key !== "Escape" &&
+        (e.target as HTMLElement)?.matches("input,textarea,select")
+      )
+        return;
       if (e.key === "Escape") {
+        if (panel) {
+          open("");
+          return;
+        }
         open("");
         showMore(false);
         selectTool("Cursor");
@@ -561,6 +618,16 @@ export default function Terminal({
       if (e.key === " " && replay) {
         e.preventDefault();
         play({ ...replay, run: !replay.run });
+      }
+      if (
+        !panel &&
+        !replay &&
+        !pick &&
+        /^[a-z]$/i.test(e.key) &&
+        !["v", "t", "h"].includes(e.key.toLowerCase())
+      ) {
+        e.preventDefault();
+        symbolSearch(e.key.toUpperCase());
       }
       if (e.key === "v") selectTool("Cursor");
       if (e.key === "t") selectTool("Trend line");
@@ -658,6 +725,36 @@ export default function Terminal({
       <Icon />
     </button>
   );
+  function watchValue(s: string) {
+    if (sortBy === "Symbol") return s;
+    if (replay || state(s) !== "Live") return null;
+    if (sortBy === "Last") return q[s].price;
+    if (!prev[s]) return null;
+    return sortBy === "Chg%" ? q[s].price / prev[s] - 1 : q[s].price - prev[s];
+  }
+  function compare(a: string, b: string) {
+    if (!sortBy) return 0;
+    const x = watchValue(a),
+      y = watchValue(b);
+    if (x === null || y === null)
+      return Number(x === null) - Number(y === null);
+    return (
+      (descending ? -1 : 1) *
+      (typeof x === "string" ? x.localeCompare(String(y)) : x - Number(y))
+    );
+  }
+  function dailyChange(s: string) {
+    const quote = !replay && state(s) === "Live" ? q[s] : undefined;
+    if (!quote || !prev[s]) return null;
+    const delta = quote.price - prev[s],
+      sign = delta > 0 ? "+" : "";
+    return {
+      tone: delta >= 0 ? "positive" : "negative",
+      points: sign + delta.toFixed(quote.digits),
+      percent: sign + ((delta / prev[s]) * 100).toFixed(2) + "%",
+    };
+  }
+  const detail = dailyChange(symbol);
   const lists = (
     <>
       <div className="panelTitle">
@@ -681,63 +778,88 @@ export default function Terminal({
         />
       </div>
       <div className="watchHead">
-        <span>Symbol</span>
-        <span>Last</span>
-        <span>Day %</span>
+        {["Symbol", "Last", "Chg", "Chg%"].map((name) => (
+          <button
+            key={name}
+            title={"Sort by " + name}
+            onClick={() => {
+              const same = name === sortBy;
+              sort(same && descending ? "" : name);
+              reverse(same && !descending);
+            }}
+          >
+            {name}
+            {name === sortBy ? (descending ? " ↓" : " ↑") : ""}
+          </button>
+        ))}
       </div>
       {Object.entries({ Favourites: p.stars, ...groups }).map(
         ([group, list]) => (
           <div key={group}>
-            <h4>{group}</h4>
-            {list
-              .filter((s) =>
-                (s + names[symbols.indexOf(s)])
-                  .toLowerCase()
-                  .includes(search.toLowerCase()),
-              )
-              .map((s) => {
-                const price = state(s) === "Live" && !replay ? q[s] : undefined,
-                  change =
-                    price && prev[s] ? 100 * (price.price / prev[s] - 1) : null;
-                return (
-                  <div
-                    className={"instrument " + (s === symbol ? "chosen" : "")}
-                    key={s}
-                  >
-                    <StarButton
-                      value={s}
-                      items={p.stars}
-                      change={(stars) => update({ stars })}
-                    />
-                    <button
-                      title={names[symbols.indexOf(s)] + " · " + state(s)}
-                      onClick={() => {
-                        setCell({ symbol: s });
-                        if (innerWidth <= 900) {
-                          sidebar(false);
-                          open("");
-                        }
-                      }}
+            <h4>
+              <button
+                aria-expanded={!!search || !collapsed.includes(group)}
+                onClick={() =>
+                  fold((a) =>
+                    a.includes(group)
+                      ? a.filter((g) => g !== group)
+                      : [...a, group],
+                  )
+                }
+              >
+                <ChevronDown />
+                {group}
+              </button>
+            </h4>
+            {(search || !collapsed.includes(group)) &&
+              list
+                .filter((s) =>
+                  (s + names[symbols.indexOf(s)])
+                    .toLowerCase()
+                    .includes(search.toLowerCase()),
+                )
+                .sort(compare)
+                .map((s) => {
+                  const price =
+                      state(s) === "Live" && !replay ? q[s] : undefined,
+                    change = dailyChange(s);
+                  return (
+                    <div
+                      className={"instrument " + (s === symbol ? "chosen" : "")}
+                      key={s}
                     >
-                      <b>{s}</b>
-                      <span>
-                        {price ? price.price.toFixed(price.digits) : "—"}
-                      </span>
-                      <span
-                        className={
-                          change == null
-                            ? ""
-                            : change >= 0
-                              ? "positive"
-                              : "negative"
-                        }
+                      <StarButton
+                        value={s}
+                        items={p.stars}
+                        change={(stars) => update({ stars })}
+                      />
+                      <button
+                        title={names[symbols.indexOf(s)] + " · " + state(s)}
+                        onClick={() => {
+                          setCell({ symbol: s });
+                          if (innerWidth <= 900) {
+                            sidebar(false);
+                            open("");
+                          }
+                        }}
                       >
-                        {change == null ? "—" : change.toFixed(2) + "%"}
-                      </span>
-                    </button>
-                  </div>
-                );
-              })}
+                        <b>
+                          <Coin symbol={s} />
+                          {s}
+                        </b>
+                        <span>
+                          {price ? price.price.toFixed(price.digits) : "—"}
+                        </span>
+                        <span className={change?.tone}>
+                          {change?.points ?? "—"}
+                        </span>
+                        <span className={change?.tone}>
+                          {change?.percent ?? "—"}
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })}
           </div>
         ),
       )}
@@ -772,28 +894,15 @@ export default function Terminal({
             <small>
               s seconds · m minutes · h hours · d days · w weeks · M months
             </small>
-            <div className="frameList">
-              {[...new Set([...frames, ...p.favFrames, cell.frame])].map(
-                (f) => (
-                  <div key={f} className="row">
-                    <button
-                      className={cell.frame === f ? "on" : ""}
-                      onClick={() => {
-                        setCell({ frame: f });
-                        open("");
-                      }}
-                    >
-                      {f}
-                    </button>
-                    <StarButton
-                      value={f}
-                      items={p.favFrames}
-                      change={(favFrames) => update({ favFrames })}
-                    />
-                  </div>
-                ),
-              )}
-            </div>
+            <IntervalList
+              current={cell.frame}
+              stars={p.favFrames}
+              fav={(favFrames) => update({ favFrames })}
+              choose={(frame) => {
+                setCell({ frame });
+                open("");
+              }}
+            />
           </>
         )}
         {panel === "Layout" && (
@@ -808,6 +917,11 @@ export default function Terminal({
                   open("");
                 }}
               >
+                <span className={"layoutIcon n" + count}>
+                  {Array.from({ length: count }, (_, n) => (
+                    <i key={n} />
+                  ))}
+                </span>
                 {count} chart{count > 1 ? "s" : ""}
               </button>
             ))}
@@ -880,15 +994,6 @@ export default function Terminal({
               </button>
             )}
           </>
-        )}
-        {panel === "Indicators" && (
-          <Indicators
-            cell={cell}
-            set={(studies) => setCell({ studies })}
-            stars={p.favStudies}
-            fav={(favStudies) => update({ favStudies })}
-            notice={notice}
-          />
         )}
         {panel === "Templates" && (
           <Templates
@@ -1012,11 +1117,16 @@ export default function Terminal({
   return (
     <main className={"terminal " + (p.theme === "Light" ? "light" : "")}>
       <header>
-        <div className="word">
+        <div className="word" title="Dominion X">
           <img src="/mark.svg" width="26" alt="" />
           DOMINION <em>X</em>
         </div>
-        <button className="symbol" onClick={() => sidebar(!watch)}>
+        <button
+          className="symbol"
+          title="Symbol search"
+          onClick={() => symbolSearch()}
+        >
+          <Search />
           {symbol}
           <ChevronDown />
         </button>
@@ -1032,7 +1142,15 @@ export default function Terminal({
           ))}
         </div>
         <button title="Intervals" onClick={() => toggle("Intervals")}>
-          {cell.frame}
+          <span
+            className={
+              p.favFrames.includes(cell.frame)
+                ? "duplicateFrame"
+                : "uniqueFrame"
+            }
+          >
+            {cell.frame}
+          </span>
           <ChevronDown />
         </button>
         <label className="chartType">
@@ -1045,16 +1163,26 @@ export default function Terminal({
             <Options items={["Candles", "Line", "Heikin Ashi"]} />
           </select>
         </label>
-        <button title="Indicators" onClick={() => toggle("Indicators")}>
+        <button title="Indicators" onClick={() => showStudies()}>
           <Activity />
           <span>Indicators</span>
         </button>
+        {user.can_alert && (
+          <button className="topAlert" onClick={() => toggle("Alerts")}>
+            <Bell />
+            Alert
+          </button>
+        )}
         {!replay && (
           <button title="Replay" onClick={() => toggle("Replay")}>
             <Rewind />
             <span>Replay</span>
           </button>
         )}
+        <div className="historyTools">
+          {entry("Undo", Undo2, () => undo())}
+          {entry("Redo", Redo2, () => undo(true))}
+        </div>
         <div className="spacer" />
         {!replay && entry("Layout", Grid2x2)}
         <button
@@ -1067,6 +1195,10 @@ export default function Terminal({
           <Ellipsis />
         </button>
         <div className={"extraTools" + (more ? " expanded" : "")}>
+          {entry("Chart settings", Gear, () => {
+            showMore(false);
+            toggle("Settings");
+          })}
           {entry("Templates", LibraryBig, () => {
             showMore(false);
             toggle("Templates");
@@ -1134,28 +1266,150 @@ export default function Terminal({
         </div>
       )}
       <div className="workspace">
-        <nav className="tools">
-          {allTools.map((t, j) =>
-            entry(t, icons[j], () => selectTool(t), tool === t),
-          )}
+        <nav
+          aria-label="Drawing toolbar"
+          className={"tools" + (mobileTools ? " shown" : "")}
+        >
+          {toolSets.map((ids, k) => {
+            const j = ids.find((id) => allTools[id] === tool) ?? ids[0];
+            return (
+              <div className="toolset" key={k}>
+                {entry(
+                  allTools[j],
+                  icons[j],
+                  () => selectTool(allTools[j]),
+                  tool === allTools[j],
+                )}
+                {ids.length > 1 && (
+                  <button
+                    className="expandTools"
+                    aria-label={
+                      [
+                        "Pointer",
+                        "Line",
+                        "Fibonacci",
+                        "Shapes",
+                        "Text",
+                        "Measurement",
+                      ][k] + " tools"
+                    }
+                    aria-expanded={fly === k}
+                    onClick={() => setFly(fly === k ? -1 : k)}
+                  >
+                    <ChevronDown />
+                  </button>
+                )}
+              </div>
+            );
+          })}
           <hr />
           {entry("Magnet", Magnet, () => snap(!magnet), magnet)}
           {entry(
             "Lock all",
             locked ? Unlock : Lock,
-            () => lock(!locked),
+            () => {
+              selectTool("Cursor");
+              lock(!locked);
+            },
             locked,
           )}
           {entry(
             "Hide drawings",
             hidden ? EyeOff : Eye,
-            () => hide(!hidden),
+            () => {
+              selectTool("Cursor");
+              hide(!hidden);
+            },
             hidden,
           )}
           {entry("Drawings", SlidersHorizontal)}
-          {entry("Undo", Undo2, () => undo())}
-          {entry("Redo", Redo2, () => undo(true))}
+          <button
+            title="Remove selection"
+            disabled={!active || active.locked || locked}
+            onClick={remove}
+          >
+            <Trash2 />
+          </button>
+          <div className="mobileHistory">
+            {entry("Undo drawing", Undo2, () => undo())}
+            {entry("Redo drawing", Redo2, () => undo(true))}
+          </div>
         </nav>
+        {fly >= 0 && (
+          <div
+            className="toolMenu"
+            style={{
+              top: "min(" + (fly * 44 + 4) + "px, max(0px, 100% - 275px))",
+            }}
+          >
+            {toolSets[fly].map((j) => {
+              const Icon = icons[j];
+              return (
+                <button
+                  key={j}
+                  className={allTools[j] === tool ? "on" : ""}
+                  onClick={() => selectTool(allTools[j])}
+                >
+                  <Icon />
+                  {allTools[j]}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {active && !hidden && !panel && !pick && (
+          <div
+            className="drawingBar"
+            role="toolbar"
+            aria-label="Selected drawing"
+          >
+            <label title="Drawing colour">
+              <input
+                type="color"
+                aria-label="Drawing colour"
+                disabled={locked || active.locked}
+                value={active.color}
+                onChange={(e) => amend({ color: e.target.value })}
+              />
+            </label>
+            <select
+              aria-label="Drawing thickness"
+              disabled={locked || active.locked}
+              value={active.width}
+              onChange={(e) => amend({ width: +e.target.value })}
+            >
+              {Array.from({ length: 12 }, (_, k) => (
+                <option key={k} value={k + 1}>
+                  {k + 1}px
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Drawing line style"
+              disabled={locked || active.locked}
+              value={active.dash}
+              onChange={(e) => amend({ dash: e.target.value })}
+            >
+              <Options items={["Solid", "Dashed", "Dotted"]} />
+            </select>
+            {entry("Drawing settings", Gear, () => open("Drawings"))}
+            <button
+              title="Toggle drawing lock"
+              disabled={locked}
+              onClick={() => amend({ locked: !active.locked })}
+            >
+              {active.locked ? <Unlock /> : <Lock />}
+            </button>
+            <button
+              title="Delete drawing"
+              disabled={active.locked || locked}
+              onClick={remove}
+            >
+              <Trash2 />
+            </button>
+            {entry("Deselect drawing", X, () => selectTool("Cursor"))}
+          </div>
+        )}
         <div className={"charts n" + (replay || pick ? 1 : p.count)}>
           {p.cells.map(
             (c, j) =>
@@ -1179,6 +1433,16 @@ export default function Terminal({
                   }}
                   p={p}
                   cell={c}
+                  onStudies={(studies) =>
+                    update({
+                      cells: p.cells.map((v, k) =>
+                        k === j ? { ...v, studies } : v,
+                      ),
+                    })
+                  }
+                  editStudy={showStudies}
+                  settings={() => open("Settings")}
+                  searchSymbol={() => symbolSearch()}
                   quote={replay ? undefined : q[c.symbol]}
                   state={state(c.symbol)}
                   now={now}
@@ -1187,19 +1451,72 @@ export default function Terminal({
                   locked={locked}
                   magnet={magnet}
                   selected={selected}
-                  select={select}
+                  select={(id) => {
+                    select(id);
+                    draw(id ? "Select" : "Cursor");
+                  }}
                   save={save}
                   replay={replay}
                   pick={pick}
                   onReplay={start}
+                  bindRange={(fn) => {
+                    ranges.current[j] = fn;
+                  }}
                   register={(f) => (shots.current[j] = f)}
                 />
               ),
           )}
         </div>
-        {watch && <aside className="watch">{lists}</aside>}
+        {watch && (
+          <aside
+            className="watch"
+            style={
+              { "--sidebar-width": watchWidth + "px" } as React.CSSProperties
+            }
+          >
+            <WatchDivider width={watchWidth} resize={resizeWatch} />
+            <div className="watchRows">{lists}</div>
+            <section className="symbolDetail">
+              <b>{symbol}</b>
+              <div>{names[symbols.indexOf(symbol)]} · Exness</div>
+              <strong>
+                {!replay && state(symbol) === "Live"
+                  ? q[symbol]?.price.toFixed(q[symbol].digits)
+                  : "—"}
+              </strong>
+              {detail && (
+                <div className={detail.tone}>
+                  {detail.points} ({detail.percent}) today
+                </div>
+              )}
+              <span>{replay ? "Replay" : state(symbol)}</span>
+            </section>
+          </aside>
+        )}
         <nav className="rail">
-          {entry("Watchlist", PanelRight, () => sidebar(!watch), watch)}
+          <button
+            title="Drawing tools"
+            aria-expanded={mobileTools}
+            className={
+              "phoneDraw" + (mobileTools || tool !== "Cursor" ? " on" : "")
+            }
+            onClick={() => {
+              open("");
+              sidebar(false);
+              showTools(!mobileTools);
+            }}
+          >
+            <Ruler />
+          </button>
+          {entry(
+            "Watchlist",
+            PanelRight,
+            () => {
+              open("");
+              sidebar(!watch);
+            },
+            watch,
+          )}
           {user.can_alert && entry("Alerts", Bell)}
           {entry("Calendar", CalendarDays)}
           {entry("News", Newspaper)}
@@ -1209,9 +1526,70 @@ export default function Terminal({
           {user.role === "admin" && entry("Administration", Users)}
           {entry("Profile", UserRound)}
         </nav>
-        {panel && <aside className="panel">{menu}</aside>}
+        {panel === "Symbol search" ? (
+          <Picker title="Symbol search" close={() => open("")}>
+            <SymbolPicker
+              initial={symbolQuery}
+              current={symbol}
+              select={(symbol) => {
+                setCell({ symbol });
+                open("");
+                if (innerWidth <= 900) sidebar(false);
+              }}
+            />
+          </Picker>
+        ) : panel === "Indicators" ? (
+          <Picker title="Indicators" close={() => open("")}>
+            <Indicators
+              cell={cell}
+              initialEdit={studyEdit}
+              set={(studies) => setCell({ studies })}
+              stars={p.favStudies}
+              fav={(favStudies) => update({ favStudies })}
+              notice={notice}
+            />
+          </Picker>
+        ) : (
+          panel && (
+            <>
+              {(panel === "Intervals" || panel === "Layout") && (
+                <div className="dismissMenu" onClick={() => open("")} />
+              )}
+              <aside
+                className={
+                  "panel " +
+                  (panel === "Intervals"
+                    ? "intervalPicker"
+                    : panel === "Layout"
+                      ? "layoutPicker"
+                      : "")
+                }
+              >
+                {menu}
+              </aside>
+            </>
+          )
+        )}
       </div>
       <footer>
+        <div className="ranges">
+          {[1, 5, 30, 90, 180, 365, 0].map((d, k) => (
+            <button
+              key={d}
+              title={
+                d
+                  ? "Show last " + d + " days of loaded history"
+                  : "Fit loaded history"
+              }
+              onClick={() => {
+                if (!ranges.current[index]?.(d))
+                  notice("Load more history by scrolling left");
+              }}
+            >
+              {["1D", "5D", "1M", "3M", "6M", "1Y", "All"][k]}
+            </button>
+          ))}
+        </div>
         <span className="footState">
           {replay ? "Historical replay" : state(symbol)}
         </span>
