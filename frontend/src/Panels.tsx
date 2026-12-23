@@ -7,7 +7,13 @@ import {
   Download,
   Upload,
   Share2,
-  Plus,
+  Search,
+  Activity,
+  Layers,
+  BarChart3,
+  ChartSpline,
+  Waves,
+  TrendingUp,
 } from "lucide-react";
 import { db, get, User, recent } from "./cloud";
 import {
@@ -84,13 +90,42 @@ export function Numeric({
     </label>
   );
 }
+const categories = [
+  { title: "All indicators", icon: Activity, items: studies },
+  { title: "Moving averages", icon: ChartSpline, items: studies.slice(0, 7) },
+  { title: "Momentum", icon: Activity, items: studies.slice(7, 16) },
+  { title: "Volatility", icon: Waves, items: studies.slice(16, 21) },
+  { title: "Trend", icon: TrendingUp, items: studies.slice(21, 26) },
+  { title: "Volume", icon: BarChart3, items: studies.slice(26) },
+];
+const studyTitles: Record<string, string> = {
+  SMA: "Simple Moving Average",
+  EMA: "Exponential Moving Average",
+  WMA: "Weighted Moving Average",
+  HMA: "Hull Moving Average",
+  DEMA: "Double Exponential Moving Average",
+  TEMA: "Triple Exponential Moving Average",
+  SMMA: "Smoothed Moving Average",
+  RSI: "Relative Strength Index",
+  MACD: "Moving Average Convergence Divergence",
+  ROC: "Rate of Change",
+  CCI: "Commodity Channel Index",
+  ATR: "Average True Range",
+  ADX: "Average Directional Index",
+  DMI: "Directional Movement Index",
+  VWAP: "Volume Weighted Average Price",
+  OBV: "On Balance Volume",
+  MFI: "Money Flow Index",
+};
 export function Indicators({
+  initialEdit,
   cell,
   set,
   stars,
   fav,
   notice,
 }: {
+  initialEdit: string;
   cell: Cell;
   set: (s: Study[]) => void;
   stars: string[];
@@ -98,8 +133,24 @@ export function Indicators({
   notice: Notice;
 }) {
   const [q, search] = useState(""),
-    [edit, choose] = useState("");
+    [edit, choose] = useState(initialEdit),
+    [category, pick] = useState(initialEdit ? "On chart" : "All indicators");
   const current = cell.studies;
+  const tabs = [
+    { title: "Favourites", icon: Star, items: stars },
+    { title: "On chart", icon: Layers, items: [] },
+    ...categories,
+  ];
+  const matches = (name: string) =>
+    (name + " " + (studyTitles[name] || ""))
+      .toLowerCase()
+      .includes(q.trim().toLowerCase());
+  const results = tabs.find((t) => t.title === category)!.items.filter(matches);
+  const active =
+    category === "On chart"
+      ? current.filter((s) => matches(s.name))
+      : current.filter((s) => s.id === edit);
+
   function update(s: Study, a: Partial<Study>) {
     set(current.map((x) => (x.id === s.id ? { ...s, ...a } : x)));
   }
@@ -128,139 +179,189 @@ export function Indicators({
   }
   return (
     <>
-      <div className="row">
-        <button
-          onClick={() => {
-            const a = document.createElement("a");
-            a.href = URL.createObjectURL(
-              new Blob([JSON.stringify(current)], { type: "application/json" }),
-            );
-            a.download = "indicators.json";
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      <div className="pickerSearch">
+        <Search />
+        <input
+          type="search"
+          placeholder="Search indicators"
+          aria-label="Search indicators"
+          value={q}
+          onChange={(e) => {
+            search(e.target.value);
+            choose("");
           }}
-        >
-          <Download />
-          Export
-        </button>
-        <label className="file">
-          <Upload />
-          Import
-          <input
-            type="file"
-            hidden
-            accept=".json"
-            onChange={async (e) => {
-              try {
-                const f = e.target.files?.[0];
-                if (!f || f.size > 32000) throw Error();
-                const v = JSON.parse(await f.text());
-                if (!validStudies(v)) throw Error();
-                set(v.map((s) => ({ ...s, id: crypto.randomUUID() })));
-              } catch {
-                notice("Invalid settings file");
-              }
-            }}
-          />
-        </label>
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && results.length) add(results[0]);
+          }}
+        />
       </div>
-      {current.map((s) => (
-        <section key={s.id}>
-          <div className="row">
+      <div className="studyGrid">
+        <div className="studyTabs">
+          {tabs.map(({ title, icon: Icon }) => (
             <button
-              style={{ color: s.color }}
-              onClick={() => choose(edit === s.id ? "" : s.id)}
+              key={title}
+              aria-pressed={category === title}
+              onClick={() => {
+                pick(title);
+                choose("");
+                search("");
+              }}
             >
-              {s.name} · {s.n}
+              <Icon />
+              {title}
+              {title === "On chart" && " (" + current.length + ")"}
             </button>
+          ))}
+          <div className="studyIO">
             <button
-              title="Visibility"
-              onClick={() => update(s, { show: !s.show })}
+              onClick={() => {
+                const a = document.createElement("a");
+                a.href = URL.createObjectURL(
+                  new Blob([JSON.stringify(current)], {
+                    type: "application/json",
+                  }),
+                );
+                a.download = "indicators.json";
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+              }}
             >
-              {s.show ? <Eye /> : <EyeOff />}
+              <Download />
+              Export
             </button>
-            <button
-              title="Remove"
-              onClick={() => set(current.filter((x) => x.id !== s.id))}
-            >
-              <Trash2 />
-            </button>
+            <label className="file">
+              <Upload />
+              Import
+              <input
+                type="file"
+                hidden
+                accept=".json"
+                onChange={async (e) => {
+                  try {
+                    const f = e.target.files?.[0];
+                    if (!f || f.size > 32000) throw Error();
+                    const v = JSON.parse(await f.text());
+                    if (!validStudies(v)) throw Error();
+                    set(v.map((s) => ({ ...s, id: crypto.randomUUID() })));
+                    pick("On chart");
+                    choose("");
+                    search("");
+                  } catch {
+                    notice("Invalid settings file");
+                  }
+                }}
+              />
+            </label>
           </div>
-          {edit === s.id && (
-            <div className="formGrid">
-              {!["Volume", "OBV", "VWAP", "Parabolic SAR"].includes(s.name) && (
-                <Numeric
-                  label="Period"
-                  v={s.n}
-                  change={(n) => update(s, { n })}
-                />
-              )}
-              {["MACD", "Ichimoku Cloud"].includes(s.name) && (
-                <Numeric
-                  label="Slow"
-                  v={s.slow}
-                  change={(slow) => update(s, { slow })}
-                />
-              )}
-              {["MACD", "Stochastic", "Stochastic RSI"].includes(s.name) && (
-                <Numeric
-                  label="Smoothing"
-                  v={s.smooth}
-                  change={(smooth) => update(s, { smooth })}
-                />
-              )}
-              {["Bollinger Bands", "Supertrend", "Keltner Channels"].includes(
-                s.name,
-              ) && (
-                <Numeric
-                  label="Multiplier"
-                  v={s.factor}
-                  min={0.1}
-                  max={100}
-                  step={0.1}
-                  change={(factor) => update(s, { factor })}
-                />
-              )}
-              <label>
-                Interval
-                <select
-                  value={s.frame}
-                  onChange={(e) => update(s, { frame: e.target.value })}
+        </div>
+        <div className="content studyResults" key={category + edit}>
+          <h4>{category === "On chart" ? "On chart" : "Indicator"}</h4>
+          {active.map((s) => (
+            <section key={s.id}>
+              <div className="row">
+                <button
+                  style={{ color: s.color }}
+                  onClick={() => choose(edit === s.id ? "" : s.id)}
                 >
-                  <option value="">Chart</option>
-                  <Options items={frames} />
-                </select>
-              </label>
-              <label>
-                Colour
-                <input
-                  type="color"
-                  value={s.color}
-                  onChange={(e) => update(s, { color: e.target.value })}
-                />
-              </label>
+                  {s.name} · {s.n}
+                </button>
+                <button
+                  title="Visibility"
+                  onClick={() => update(s, { show: !s.show })}
+                >
+                  {s.show ? <Eye /> : <EyeOff />}
+                </button>
+                <button
+                  title="Remove"
+                  onClick={() => set(current.filter((x) => x.id !== s.id))}
+                >
+                  <Trash2 />
+                </button>
+              </div>
+              {edit === s.id && (
+                <div className="formGrid">
+                  {!["Volume", "OBV", "VWAP", "Parabolic SAR"].includes(
+                    s.name,
+                  ) && (
+                    <Numeric
+                      label="Period"
+                      v={s.n}
+                      change={(n) => update(s, { n })}
+                    />
+                  )}
+                  {["MACD", "Ichimoku Cloud"].includes(s.name) && (
+                    <Numeric
+                      label="Slow"
+                      v={s.slow}
+                      change={(slow) => update(s, { slow })}
+                    />
+                  )}
+                  {["MACD", "Stochastic", "Stochastic RSI"].includes(
+                    s.name,
+                  ) && (
+                    <Numeric
+                      label="Smoothing"
+                      v={s.smooth}
+                      change={(smooth) => update(s, { smooth })}
+                    />
+                  )}
+                  {[
+                    "Bollinger Bands",
+                    "Supertrend",
+                    "Keltner Channels",
+                  ].includes(s.name) && (
+                    <Numeric
+                      label="Multiplier"
+                      v={s.factor}
+                      min={0.1}
+                      max={100}
+                      step={0.1}
+                      change={(factor) => update(s, { factor })}
+                    />
+                  )}
+                  <label>
+                    Interval
+                    <select
+                      value={s.frame}
+                      onChange={(e) => update(s, { frame: e.target.value })}
+                    >
+                      <option value="">Chart</option>
+                      <Options items={frames} />
+                    </select>
+                  </label>
+                  <label>
+                    Colour
+                    <input
+                      type="color"
+                      value={s.color}
+                      onChange={(e) => update(s, { color: e.target.value })}
+                    />
+                  </label>
+                </div>
+              )}
+            </section>
+          ))}
+          {results.map((x) => (
+            <div className="studyResult" key={x}>
+              <StarButton items={stars} value={x} change={fav} />
+              <button onClick={() => add(x)}>
+                <span>{x}</span>
+                {studyTitles[x] && <small>{studyTitles[x]}</small>}
+                {studies.indexOf(x) >= 26 && <em>Tick volume</em>}
+              </button>
             </div>
+          ))}
+          {!results.length && !active.length && (
+            <p>
+              {q
+                ? "No matching indicators"
+                : category === "Favourites"
+                  ? "Star an indicator to keep it here."
+                  : "No indicators on this chart."}
+            </p>
           )}
-        </section>
-      ))}
-      <input
-        placeholder="Search indicators"
-        value={q}
-        onChange={(e) => search(e.target.value)}
-      />
-      {[...studies]
-        .sort((a, b) => Number(stars.includes(b)) - Number(stars.includes(a)))
-        .filter((x) => x.toLowerCase().includes(q.toLowerCase()))
-        .map((x) => (
-          <div className="between" key={x}>
-            <button onClick={() => add(x)}>
-              <Plus />
-              {x}
-              {studies.indexOf(x) >= 26 ? " · tick volume" : ""}
-            </button>
-            <StarButton items={stars} value={x} change={fav} />
-          </div>
-        ))}
+        </div>
+      </div>
     </>
   );
 }
@@ -358,8 +459,8 @@ export function Settings({
               const theme = e.target.value;
               set({
                 theme,
-                bg: theme === "Dark" ? "#0d1219" : "#ffffff",
-                gridColor: theme === "Dark" ? "#1a222c" : "#eaf0f4",
+                bg: theme === "Dark" ? "#131722" : "#ffffff",
+                gridColor: theme === "Dark" ? "#232733" : "#eaf0f4",
               });
             }}
           >

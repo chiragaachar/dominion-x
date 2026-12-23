@@ -1,0 +1,1111 @@
+/* Chart workspace */
+.terminal:not(.light) {
+  --bg: #131722;
+  --paper: #131722;
+  --raised: #2a2e39;
+  --edge: #363a45;
+  --text: #d1d4dc;
+  --muted: #9598a1;
+  --mint: #6291ff;
+}
+.terminal {
+  --divider: #050609;
+  --bull: #26a69a;
+  --bear: #ef5350;
+  font:
+    13px Arial,
+    sans-serif;
+}
+.terminal.light {
+  --divider: #e0e3eb;
+  --mint: #2962ff;
+  --bull: #00897b;
+  --bear: #d53944;
+}
+.terminal .positive {
+  color: var(--bull);
+}
+.terminal .negative {
+  color: var(--bear);
+}
+.terminal header {
+  height: 46px;
+  border-bottom: 4px solid var(--divider);
+  padding-inline: 7px;
+  gap: 2px;
+}
+.terminal button {
+  border-radius: 5px;
+}
+.terminal header button {
+  font-size: 14px;
+}
+.terminal header .word {
+  font-size: 0;
+  gap: 0;
+  padding: 0 8px;
+}
+.terminal header .word em {
+  display: none;
+}
+.terminal .symbol {
+  font-weight: 600;
+}
+.terminal .symbol svg:last-child {
+  display: none;
+}
+.terminal header svg,
+.terminal .rail svg,
+.terminal .tools svg {
+  width: 21px;
+  height: 21px;
+}
+.terminal .favs button {
+  padding: 7px 6px;
+  font: 13px Arial;
+  color: var(--text);
+}
+.terminal .favs button.on {
+  color: var(--mint);
+}
+.terminal .chartType {
+  border-inline: 1px solid var(--edge);
+  padding-inline: 10px;
+}
+.historyTools,
+.ranges {
+  display: flex;
+  align-items: center;
+  border-left: 1px solid var(--edge);
+  padding-left: 4px;
+}
+.terminal .tools,
+.terminal .rail {
+  width: 50px;
+  padding: 4px;
+  gap: 3px;
+  scrollbar-width: none;
+}
+.terminal .tools {
+  border-right: 4px solid var(--divider);
+}
+.terminal .rail {
+  border-left: 4px solid var(--divider);
+}
+.terminal .tools button,
+.terminal .rail button {
+  min-height: 38px;
+}
+.terminal .rail button:last-child {
+  margin-top: auto;
+}
+.toolset {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.toolset button:first-child {
+  width: 26px;
+}
+.terminal .toolset .expandTools {
+  width: 14px;
+  padding: 0;
+  min-height: 32px;
+}
+.terminal .tools .expandTools svg {
+  width: 12px;
+  transform: rotate(-90deg);
+}
+.toolMenu,
+.terminal .panel.layoutPicker,
+.terminal .panel.intervalPicker {
+  position: absolute;
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  box-shadow: 0 6px 32px #0006;
+  z-index: 13;
+}
+.toolMenu {
+  left: 50px;
+  padding: 6px;
+  max-height: 90%;
+  overflow: auto;
+}
+.toolMenu button {
+  width: 100%;
+  display: flex;
+  justify-content: flex-start;
+  gap: 14px;
+  padding: 12px 18px 12px 12px;
+}
+.terminal .legend {
+  min-height: 32px;
+  padding-inline: 10px;
+  gap: 6px;
+  font-size: 12px;
+}
+.legend .venue,
+.terminal .legend b {
+  font-size: 15px;
+  color: var(--text);
+}
+.terminal .ohlc {
+  font:
+    12px Arial,
+    sans-serif;
+}
+.terminal .plotNote {
+  font:
+    12px Arial,
+    sans-serif;
+  top: 3px;
+}
+.zoomBar {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 44px;
+  display: flex;
+  gap: 5px;
+  opacity: 0;
+  transition: opacity 0.18s;
+  z-index: 5;
+}
+.plot:hover .zoomBar,
+.zoomBar:focus-within {
+  opacity: 1;
+}
+.zoomBar button {
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  font-size: 19px;
+  padding: 0;
+  width: 30px;
+  height: 29px;
+  box-shadow: 0 2px 6px #0002;
+}
+.terminal .watch {
+  width: 333px;
+  border-left: 4px solid var(--divider);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.watchRows {
+  overflow: auto;
+  scrollbar-width: thin;
+  flex: 1;
+}
+.terminal .watchHead,
+.terminal .instrument > button:last-child {
+  grid-template-columns: 1.4fr 1fr 0.87fr 0.85fr;
+  font:
+    12px Arial,
+    sans-serif;
+  padding-block: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.terminal .watchHead {
+  color: var(--muted);
+  border-bottom: 1px solid var(--edge);
+}
+.terminal .instrument {
+  padding: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--edge) 55%, transparent);
+}
+.terminal .instrument.chosen {
+  box-shadow: inset 0 0 0 1px #2962ff;
+  background: #2962ff18;
+}
+.terminal .instrument b {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font: bold 12px Arial;
+}
+.coin {
+  display: inline-grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  font: 600 9px Arial;
+  background: #445f9e;
+  color: white;
+}
+.coin.XAUUSD,
+.coin.BTCUSD {
+  background: #d79223;
+}
+.coin.XAGUSD,
+.coin.ETHUSD {
+  background: #717a95;
+}
+.coin.BTCUSD,
+.coin.ETHUSD {
+  font-size: 15px;
+}
+.terminal .watch h4 {
+  padding: 2px 4px;
+  border: 0;
+}
+.watch h4 button {
+  padding: 5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.watch h4 button[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+.symbolDetail {
+  padding: 14px 16px;
+  border-top: 4px solid var(--divider);
+  line-height: 1.75;
+}
+.symbolDetail b {
+  font-size: 16px;
+}
+.symbolDetail div,
+.symbolDetail span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.symbolDetail strong {
+  display: block;
+  font-size: 24px;
+  font-weight: 500;
+}
+.terminal footer {
+  height: 34px;
+  font:
+    12px Arial,
+    sans-serif;
+}
+.terminal .ranges {
+  border: 0;
+  gap: 4px;
+}
+.terminal .ranges button {
+  padding: 6px;
+  color: var(--text);
+  font-weight: 600;
+}
+@media (min-width: 901px) {
+  .terminal .panel.intervalPicker {
+    left: 14%;
+    right: auto;
+    bottom: 6%;
+    top: 2px;
+  }
+}
+@media (max-width: 1100px) {
+  .terminal .watch {
+    width: 314px;
+  }
+  .topAlert,
+  .powered {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  .terminal .watch {
+    right: 50px;
+    width: min(330px, calc(100% - 50px));
+  }
+  .ranges,
+  .historyTools {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .terminal header {
+    padding-inline: 2px;
+    gap: 0;
+  }
+  .terminal .symbol svg,
+  .terminal .topAlert {
+    display: none;
+  }
+  .terminal .rail {
+    width: 100%;
+    height: 45px;
+    border-left: 0;
+    gap: 0;
+    padding: 2px;
+  }
+  .terminal .rail button:last-child {
+    margin: 0;
+  }
+  .terminal .tools {
+    width: 43px;
+    padding: 2px;
+    border-right-width: 2px;
+  }
+  .terminal .watch,
+  .terminal .panel {
+    right: 0;
+    bottom: 45px;
+    width: calc(100% - 43px);
+  }
+  .terminal .toolMenu {
+    left: 43px;
+  }
+  .terminal .legend {
+    padding: 2px 6px;
+    gap: 3px 5px;
+    font-size: 10px;
+  }
+  .terminal .legend b,
+  .legend .venue {
+    font-size: 12px;
+  }
+  .terminal .ohlc,
+  .terminal footer {
+    font-size: 10px;
+  }
+  .terminal .watchHead,
+  .terminal .instrument > button:last-child {
+    font-size: 11px;
+  }
+  .terminal .chartType {
+    padding-inline: 7px;
+  }
+  .zoomBar {
+    display: none;
+  }
+}
+@media (max-width: 370px) {
+  .coin {
+    display: none;
+  }
+  .terminal header button {
+    font-size: 12px;
+    min-width: 32px;
+    padding: 6px;
+  }
+}
+
+/* Menus and search */
+.terminal .panel {
+  right: 50px;
+}
+.terminal .panel.intervalPicker {
+  right: auto;
+  left: clamp(70px, 19vw, 360px);
+  width: 252px;
+  top: 0;
+  bottom: 12px;
+}
+.intervalPicker .panelTitle {
+  padding-block: 4px;
+}
+.intervalList {
+  margin: 8px -14px 0;
+}
+.intervalList details {
+  border-top: 1px solid var(--edge);
+  padding-block: 5px;
+}
+.intervalList summary,
+.studyResults h4 {
+  font-weight: 600;
+  font-size: 11px;
+  text-transform: uppercase;
+  color: var(--muted);
+  letter-spacing: 0.06em;
+  padding: 9px 15px;
+}
+.intervalList summary {
+  display: flex;
+  justify-content: space-between;
+  flex-direction: row-reverse;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+}
+.intervalList details:not([open]) svg {
+  transform: rotate(-90deg);
+}
+.intervalList details > div {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+}
+.intervalList button:first-child {
+  flex: 1;
+  justify-content: flex-start;
+  padding: 9px 16px;
+  font-size: 14px;
+}
+.intervalList button:last-child:not(.gold) {
+  color: var(--muted);
+  opacity: 0.55;
+}
+.intervalList details > div:hover,
+.intervalList summary:hover,
+.studyResult:hover,
+.symbolRows button:hover {
+  background: var(--raised);
+}
+.intervalList .selectedInterval,
+.studyTabs button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--mint) 16%, var(--paper));
+  color: var(--mint);
+}
+.terminal .panel.layoutPicker {
+  top: 0;
+  right: 38px;
+  bottom: auto;
+  width: 278px;
+  max-height: 90%;
+}
+.layoutPicker .content {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px;
+}
+.layoutPicker .content button {
+  border: 1px solid var(--edge);
+  flex-direction: column;
+  padding: 12px;
+}
+.layoutPicker p {
+  grid-column: 1/-1;
+}
+.layoutIcon {
+  width: 52px;
+  height: 32px;
+  display: grid;
+  gap: 2px;
+}
+.layoutIcon i {
+  background: currentColor;
+  opacity: 0.65;
+  border-radius: 1px;
+}
+.layoutIcon.n8 {
+  grid-template-columns: repeat(4, 1fr);
+}
+.dismissMenu {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+}
+.terminal .toolMenu {
+  min-width: 218px;
+  background: var(--paper);
+  width: max-content;
+}
+.terminal .toolMenu button {
+  font-size: 14px;
+}
+.terminal .toolMenu button svg {
+  width: 20px;
+  height: 20px;
+}
+.terminal .picker {
+  margin: auto;
+  padding: 0;
+  border: none;
+  border-radius: 15px;
+  box-shadow: 0 8px 60px #0005;
+  background: var(--paper);
+  color: var(--text);
+  width: min(820px, 94vw);
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+}
+.picker::backdrop {
+  background: rgba(10, 13, 21, 0.48);
+}
+.pickerBody {
+  height: min(665px, 89dvh);
+  display: flex;
+  flex-direction: column;
+}
+.picker .panelTitle {
+  padding: 17px 20px 15px 26px;
+  font-size: 21px;
+}
+.picker .panelTitle svg {
+  width: 25px;
+  height: 25px;
+}
+.pickerSearch {
+  display: flex;
+  align-items: center;
+  border-block: 1px solid var(--edge);
+  padding: 13px 25px;
+  gap: 12px;
+  font-size: 16px;
+  color: var(--muted);
+}
+.pickerSearch input {
+  flex: 1;
+  outline: none;
+  background: transparent;
+}
+.pickerSearch svg {
+  width: 19px;
+  height: 19px;
+}
+.assetFilters {
+  display: flex;
+  gap: 6px;
+  padding: 12px 24px;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.assetFilters button {
+  border-radius: 18px;
+  padding: 8px 13px;
+  background: var(--raised);
+}
+.assetFilters [aria-pressed="true"] {
+  background: var(--text);
+  color: var(--paper);
+}
+.symbolRows {
+  overflow: auto;
+  flex: 1;
+}
+.symbolRows button {
+  display: grid;
+  width: 100%;
+  padding: 11px 26px;
+  align-items: center;
+  grid-template-columns: 180px auto 28px 80px;
+  justify-content: stretch;
+  text-align: left;
+  font-size: 14px;
+}
+.symbolRows .highlight {
+  background: color-mix(in srgb, var(--mint) 12%, var(--paper));
+}
+.symbolRows b {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--mint);
+}
+.symbolRows small {
+  grid-column: 4;
+  text-align: right;
+  color: var(--muted);
+}
+.symbolRows p {
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
+}
+.studyGrid {
+  display: grid;
+  grid-template-columns: 205px 1fr;
+  min-height: 0;
+  flex: 1;
+}
+.studyTabs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 8px 6px;
+  overflow: auto;
+  border-right: 1px solid var(--edge);
+}
+.studyTabs > button {
+  justify-content: flex-start;
+  padding: 12px 14px;
+  gap: 10px;
+  font-size: 14px;
+}
+.studyTabs > button svg {
+  width: 19px;
+  height: 19px;
+}
+.studyIO {
+  display: flex;
+  border-top: 1px solid var(--edge);
+  padding-block: 6px;
+  margin-top: auto;
+}
+.studyIO input {
+  display: none;
+}
+.studyIO .file,
+.studyIO button {
+  color: var(--muted);
+  font-size: 12px;
+  padding-inline: 7px;
+}
+.studyGrid .studyResults {
+  padding: 10px 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  min-width: 0;
+}
+.studyResults section {
+  padding: 0 18px 6px;
+}
+.studyResults h4 {
+  padding-left: 40px;
+}
+.studyResults > p {
+  padding: 10px 20px;
+}
+.studyResult {
+  display: flex;
+  align-items: center;
+  padding-inline: 6px 15px;
+}
+.studyResult button:last-child {
+  flex: 1;
+  justify-content: start;
+  gap: 11px;
+  font-size: 14px;
+  padding: 10px 0;
+  white-space: normal;
+  text-align: left;
+}
+.studyResult button:first-child:not(.gold) {
+  color: var(--muted);
+  opacity: 0.55;
+}
+.studyResult small {
+  margin: 0;
+  font:
+    13px Arial,
+    sans-serif;
+}
+.studyResult em {
+  font-size: 11px;
+  color: var(--muted);
+  margin-left: auto;
+}
+.studyResult .gold svg {
+  fill: currentColor;
+}
+.terminal .watchHead button {
+  font-size: 11px;
+  padding: 2px 0;
+  justify-content: flex-end;
+}
+.watchHead button:first-child {
+  justify-content: flex-start;
+}
+.watchRows .panelTitle {
+  font-size: 15px;
+}
+.terminal .legendName {
+  margin: 0;
+  padding: 3px 0;
+}
+.terminal .feedState {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline: 3px;
+}
+.feedState:before {
+  content: "";
+  border-radius: 100%;
+  background: currentColor;
+  width: 6px;
+  height: 6px;
+}
+.terminal .feedState.positive:before {
+  box-shadow: 0 0 0 4px #26a69a20;
+}
+.terminal .legend {
+  background: var(--paper);
+  flex-shrink: 0;
+}
+.terminal header button[title="Intervals"] {
+  padding-inline: 4px;
+}
+.terminal header button[title="Intervals"] svg {
+  width: 17px;
+}
+.terminal .chartType {
+  position: relative;
+  min-width: 40px;
+  justify-content: center;
+}
+.chartType select {
+  position: absolute;
+  inset: 0;
+  min-width: 0;
+  width: 100%;
+  opacity: 0;
+}
+.chartType:focus-within {
+  outline: 1px solid var(--mint);
+}
+.chartType option {
+  font-size: 15px;
+}
+.terminal .historyTools button:disabled {
+  opacity: 0.35;
+}
+.terminal .mobileHistory,
+.terminal .phoneDraw {
+  display: none;
+}
+.terminal .symbol {
+  font-size: 16px;
+}
+@media (min-width: 1201px) {
+  .terminal header .duplicateFrame {
+    display: none;
+  }
+}
+@media (min-width: 901px) {
+  .terminal .tools,
+  .terminal .rail,
+  .terminal .watch,
+  .terminal .charts {
+    border-radius: 6px;
+  }
+}
+/* On-chart actions */
+.chartMenu {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+}
+.chartMenu > div,
+.drawingBar {
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  padding: 5px;
+  box-shadow: 0 4px 25px #0005;
+  border-radius: 8px;
+  position: absolute;
+}
+.chartMenu > div {
+  pointer-events: auto;
+  width: min(226px, 100%);
+  max-height: 100%;
+  overflow: auto;
+}
+.chartMenu button {
+  padding: 10px;
+  gap: 10px;
+  width: 100%;
+  white-space: normal;
+  justify-content: start;
+}
+.drawingBar {
+  z-index: 6;
+  top: 45px;
+  left: calc(50% - 150px);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.drawingBar input {
+  width: 27px;
+  height: 27px;
+  cursor: pointer;
+}
+.drawingBar select {
+  padding: 6px;
+}
+.drawingBar button {
+  padding: 7px;
+}
+.drawingBar button:nth-last-child(2) {
+  color: var(--bear);
+}
+.plotNote {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-height: 48%;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.plotNote .studyChip,
+.plotNote .foldStudies {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  min-height: 23px;
+  gap: 6px;
+  padding: 1px 3px;
+}
+.studyChip {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--paper) 70%, transparent);
+}
+.studyChip.off > span:first-child {
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+.studyChip button {
+  padding: 2px;
+}
+.studyChip .chipActions {
+  display: flex;
+  visibility: hidden;
+}
+.studyChip:hover .chipActions,
+.studyChip:focus-within .chipActions,
+.studyChip.off .chipActions {
+  visibility: visible;
+}
+.studyChip:hover {
+  background: var(--paper);
+  box-shadow: 0 0 0 1px var(--edge);
+}
+.plotNote .foldStudies {
+  border: 1px solid var(--edge);
+  background: var(--paper);
+  min-height: 16px;
+}
+.plotNote button svg {
+  width: 14px;
+  height: 14px;
+}
+@media (hover: none) {
+  .studyChip .chipActions {
+    visibility: visible;
+  }
+  .studyChip button {
+    padding: 6px;
+  }
+}
+@container (max-width:825px) {
+  .barMove {
+    display: none;
+  }
+}
+@container (max-width:660px) {
+  .terminal .legend {
+    flex-wrap: wrap;
+  }
+  .terminal .ohlc {
+    order: 1;
+    width: 100%;
+    justify-content: space-between;
+    font-size: 11px;
+    overflow: auto;
+    scrollbar-width: none;
+  }
+}
+@container (max-width:420px) {
+  .terminal .feedState {
+    font-size: 10px;
+  }
+  .terminal .legend b,
+  .terminal .venue {
+    font-size: 12px;
+  }
+  .terminal .ohlc {
+    font-size: 10px;
+  }
+}
+@media (max-width: 900px) {
+  .terminal .mobileHistory {
+    display: flex;
+    flex-direction: column;
+  }
+  .terminal .historyTools {
+    display: none;
+  }
+  .terminal .rail button {
+    padding-inline: 6px;
+  }
+  .terminal .panel.intervalPicker {
+    left: 62px;
+  }
+}
+@media (max-width: 700px) {
+  .terminal .picker {
+    width: 100vw;
+    border-radius: 14px 14px 0 0;
+    margin: auto auto 0;
+  }
+  .pickerBody {
+    height: 88dvh;
+  }
+  .picker .panelTitle {
+    padding: 8px 12px 8px 18px;
+    font-size: 18px;
+  }
+  .pickerSearch {
+    padding: 11px 16px;
+  }
+  .assetFilters {
+    padding: 10px;
+  }
+  .symbolRows button {
+    padding: 12px 9px;
+    grid-template-columns: 108px auto 14px 46px;
+    gap: 4px;
+    font-size: 12px;
+    white-space: normal;
+  }
+  .symbolRows svg {
+    width: 13px;
+  }
+  .studyGrid {
+    grid-template-columns: 100%;
+    grid-template-rows: auto 1fr;
+  }
+  .studyTabs {
+    flex-direction: row;
+    border-right: 0;
+    border-bottom: 1px solid var(--edge);
+    padding: 6px;
+    scrollbar-width: none;
+  }
+  .studyTabs > button {
+    padding: 8px;
+    font-size: 13px;
+  }
+  .studyTabs > button svg {
+    display: none;
+  }
+  .studyIO {
+    padding: 0;
+    border: 0;
+  }
+  .studyResult button:last-child {
+    flex-wrap: wrap;
+    gap: 2px 12px;
+  }
+  .studyResult small {
+    font-size: 12px;
+  }
+  .terminal .tools {
+    display: none;
+  }
+  .terminal .tools.shown {
+    display: flex;
+    position: absolute;
+    z-index: 10;
+    top: 0;
+    bottom: 45px;
+    left: 0;
+    width: 62px;
+    background: var(--paper);
+    box-shadow: 3px 0 12px #0002;
+  }
+  .terminal .tools .toolset button:first-child {
+    width: 34px;
+  }
+  .terminal .tools .toolset .expandTools {
+    width: 22px;
+  }
+  .terminal .tools .toolset .expandTools svg {
+    width: 16px;
+  }
+  .terminal .toolMenu {
+    left: 62px;
+  }
+  .terminal .phoneDraw {
+    display: flex;
+  }
+  .terminal .rail button {
+    padding: 6px;
+    min-width: 34px;
+  }
+  .terminal .rail svg {
+    width: 19px;
+    height: 19px;
+  }
+  .terminal .rail {
+    justify-content: safe space-around;
+  }
+  .terminal .panel,
+  .terminal .watch {
+    right: 0;
+    width: 100%;
+    z-index: 11;
+  }
+  .terminal .panel.layoutPicker {
+    right: 2px;
+  }
+  .terminal .panel.intervalPicker {
+    left: 4px;
+    bottom: 45px;
+  }
+  .terminal .legend {
+    min-height: 29px;
+  }
+  .drawingBar {
+    max-width: 100%;
+    overflow: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    top: 48px;
+    gap: 0;
+  }
+  .drawingBar select {
+    flex-shrink: 0;
+  }
+  .drawingBar button {
+    padding: 6px;
+  }
+  .terminal .symbol {
+    font-size: 14px;
+  }
+  .terminal .extraTools.expanded {
+    top: 46px;
+  }
+}
+@media (max-width: 1200px) {
+  .terminal header button[title="Intervals"] span {
+    display: inline;
+  }
+}
+@media (max-width: 380px) {
+  .terminal header button {
+    padding-inline: 4px;
+    min-width: 32px;
+  }
+  .terminal header button[title="Intervals"] svg {
+    display: none;
+  }
+  .terminal header .chartType {
+    padding-inline: 6px;
+  }
+}
+.terminal .favs {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  min-width: 100px;
+}
+.watchDivider {
+  display: none;
+}
+@media (min-width: 901px) {
+  .terminal .watch {
+    position: relative;
+    width: var(--sidebar-width);
+    border-left: none;
+    padding-left: 4px;
+  }
+  .watchDivider {
+    position: absolute;
+    display: block;
+    inset: 0 auto 0 0;
+    width: 6px;
+    cursor: col-resize;
+    touch-action: none;
+    border-left: 4px solid var(--divider);
+  }
+  .watchDivider:hover,
+  .watchDivider:active,
+  .watchDivider:focus-visible {
+    border-color: var(--mint);
+  }
+}
+@media (max-height: 570px) {
+  .symbolDetail {
+    display: none;
+  }
+}

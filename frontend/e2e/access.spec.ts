@@ -1,4 +1,5 @@
 import { test, expect, Page } from "@playwright/test";
+import { symbols } from "../src/domain";
 const profile = {
   id: "00000000-0000-4000-8000-000000000003",
   role: "member",
@@ -13,7 +14,13 @@ type Workspace = { body?: Record<string, unknown>; rev: number };
 async function fixture(
   page: Page,
   status = "approved",
-  mode: "closed" | "delayed" | "unavailable" | "multi" | "admin" = "closed",
+  mode:
+    | "closed"
+    | "delayed"
+    | "unavailable"
+    | "multi"
+    | "admin"
+    | "watch" = "closed",
   storage: Workspace = { rev: 0 },
 ) {
   let requests = 0,
@@ -86,6 +93,32 @@ async function fixture(
     await route.fulfill({ json: result });
   });
   await page.routeWebSocket("wss://test-dx.example/**", (ws) => {
+    if (mode === "watch") {
+      // Isolated browser data exercises narrow columns and variable precision.
+      const quotes = symbols.map((symbol, i) => ({
+        symbol,
+        stamp: liveStamp,
+        price: i === 2 ? 112345.67 : i < 4 ? 121.03 + i : 1.01234 + i / 100,
+        digits: i < 4 ? 2 : 5,
+      }));
+      ws.onMessage(() =>
+        ws.send(
+          JSON.stringify({
+            quotes,
+            states: Object.fromEntries(symbols.map((s) => [s, "Live"])),
+            previous: Object.fromEntries(
+              quotes.map(({ symbol, price }, i) => [
+                symbol,
+                i === 2
+                  ? 110000
+                  : price + (i % 2 ? 0.001 : -0.002) * (i < 4 ? 1000 : 1),
+              ]),
+            ),
+          }),
+        ),
+      );
+      return;
+    }
     ws.onMessage(() =>
       ws.send(
         JSON.stringify({
@@ -479,4 +512,172 @@ test("two independent sessions combine changes and resolve overlapping edits", a
   } finally {
     await second.close();
   }
+});
+
+test("chart toolbar searches, sorts, changes intervals and edits studies", async ({
+  page,
+}) => {
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Sort by Symbol").click();
+  await expect(page.locator(".instrument").first()).toContainText("XAGUSD");
+  await page.getByTitle("Symbol search", { exact: true }).click();
+  const search = page.getByRole("searchbox", { name: "Search symbols" });
+  await expect(search).toBeFocused();
+  await expect(page.locator(".symbolRows button")).toHaveCount(11);
+  if (process.env.DX_SHOTS)
+    await page.screenshot({ path: "../../symbols.png" });
+  await page.getByRole("dialog").getByText("Metals", { exact: true }).click();
+  await expect(page.locator(".symbolRows button")).toHaveCount(2);
+  await search.press("ArrowDown");
+  await search.press("Enter");
+  await expect(page.locator(".legend b")).toHaveText("XAGUSD");
+  await page.keyboard.type("btc");
+  await expect(page.locator(".symbolRows button")).toHaveCount(1);
+  await search.press("Enter");
+  await expect(page.locator(".legend b")).toHaveText("BTCUSD");
+  await page.getByTitle("Intervals", { exact: true }).click();
+  await page.getByRole("button", { name: "5 minutes", exact: true }).click();
+  await expect(page.locator(".venue")).toContainText("5m");
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.locator(".plot").hover();
+  await page.getByTitle("Zoom in", { exact: true }).click();
+  await page.getByTitle("Reset view", { exact: true }).click();
+  await page.getByTitle("Fit loaded history").click();
+  await page.getByTitle("Indicators", { exact: true }).click();
+  if (process.env.DX_SHOTS)
+    await page.screenshot({ path: "../../studies.png" });
+  await page.getByPlaceholder("Search indicators").fill("relative strength");
+  await page.getByText("RSI", { exact: true }).click();
+  await page.getByTitle("Close", { exact: true }).click();
+  const chip = page.locator(".studyChip");
+  await chip.hover();
+  await chip.getByTitle("Hide RSI").click();
+  await chip.getByTitle("Show RSI").click();
+  await chip.getByTitle("RSI settings").click();
+  await expect(page.locator(".studyResults .formGrid")).toBeVisible();
+  await page.getByTitle("Close", { exact: true }).click();
+  await chip.hover();
+  await chip.getByTitle("Remove RSI").click();
+  await expect(chip).toHaveCount(0);
+  await page.getByTitle("Chart settings", { exact: true }).click();
+  await page
+    .getByRole("combobox", { name: "Theme", exact: true })
+    .selectOption("Light");
+  await page.getByTitle("Close", { exact: true }).click();
+  await expect(page.locator("main.light")).toBeVisible();
+  if (process.env.DX_SHOTS) await page.screenshot({ path: "../../light.png" });
+  expect(t.errors).toEqual([]);
+});
+
+test("chart drawing menu, selection, locks and undo work together", async ({
+  page,
+}) => {
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByRole("button", { name: "Line tools" }).click();
+  await page.locator(".toolMenu").getByText("Horizontal ray").click();
+  await page.keyboard.press("Escape");
+  const position = { x: 250, y: 165 };
+  await page.locator(".surface").click({ button: "right", position });
+  await page
+    .locator(".chartMenu")
+    .getByText(/Horizontal line at/)
+    .click();
+  const bar = page.getByRole("toolbar", { name: "Selected drawing" });
+  await expect(bar).toBeVisible();
+  await page.getByLabel("Drawing thickness").selectOption("4");
+  await page.getByLabel("Drawing line style").selectOption("Dashed");
+  await bar.getByTitle("Toggle drawing lock").click();
+  await expect(bar.getByTitle("Delete drawing")).toBeDisabled();
+  await bar.getByTitle("Toggle drawing lock").click();
+  await page.locator(".ink").click({ position: { x: 120, y: 250 } });
+  await expect(bar).toHaveCount(0);
+  await page.locator(".surface").click({ position });
+  await expect(bar).toBeVisible();
+  await expect(page.getByLabel("Drawing thickness")).toHaveValue("4");
+  await bar.getByTitle("Delete drawing").click();
+  await expect(bar).toHaveCount(0);
+  await page.getByTitle("Undo", { exact: true }).click();
+  await page.locator(".rail").getByTitle("Drawings").click();
+  await expect(page.locator(".panel")).toContainText("Horizontal line");
+  await page.getByTitle("Redo", { exact: true }).click();
+  await expect(page.locator(".panel")).toContainText("0 drawings");
+  await page.getByTitle("Close", { exact: true }).click();
+  await page.getByTitle("Lock all").click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTitle("Lock all")).toHaveClass(/on/);
+  expect(t.errors).toEqual([]);
+});
+
+test("phone chart keeps the interval visible and opens drawing tools on demand", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await expect(page.getByTitle("Intervals").locator("span")).toBeVisible();
+  expect((await page.locator(".surface").boundingBox())!.width).toBeGreaterThan(
+    380,
+  );
+  await page.getByTitle("Drawing tools", { exact: true }).click();
+  await page.getByLabel("Fibonacci tools").click();
+  if (process.env.DX_SHOTS)
+    await page.screenshot({ path: "../../phoneTools.png" });
+  await page.locator(".toolMenu").getByText("Fib retracement").click();
+  await expect(page.getByLabel("Drawing toolbar")).toBeHidden();
+  const box = (await page.locator(".ink").boundingBox())!;
+  await page.mouse.move(box.x + 50, box.y + 110);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 210, box.y + 340, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.locator(".drawingBar")).toBeVisible();
+  if (process.env.DX_SHOTS)
+    await page.screenshot({ path: "../../phoneEdit.png" });
+  await page.getByTitle("Deselect drawing").click();
+  await page.getByTitle("Symbol search", { exact: true }).click();
+  await page.getByPlaceholder("Search symbols").fill("silver");
+  await page.locator(".symbolRows button").click();
+  await expect(page.locator(".legend b")).toHaveText("XAGUSD");
+  for (const width of [320, 360, 768, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 740 });
+    await expect(
+      page.getByTitle(width <= 700 ? "More tools" : "Fullscreen", {
+        exact: true,
+      }),
+    ).toBeInViewport({ ratio: 0.95 });
+  }
+  expect(t.errors).toEqual([]);
+});
+
+test("watchlist shows all 11 quote precisions and resizes without clipping", async ({
+  page,
+}) => {
+  const t = await fixture(page, "approved", "watch");
+  const rows = page.locator(".watch .instrument");
+  await expect(rows).toHaveCount(11);
+  await expect(rows.nth(2)).toContainText("112345.67+2345.67+2.13%");
+  await expect(rows.nth(4)).toContainText("1.05234+0.00200+0.19%");
+  await expect(page.locator(".symbolDetail")).toContainText("121.03");
+  const handle = page.getByRole("separator", { name: "Watchlist width" });
+  await handle.press("ArrowLeft");
+  await expect(page.locator(".watch")).toHaveCSS("width", "349px");
+  await handle.dblclick();
+  await expect(page.locator(".watch")).toHaveCSS("width", "333px");
+  await page.getByTitle("Sort by Last").click();
+  await expect(rows.nth(2)).toContainText("ETHUSD");
+  await page.getByTitle("Sort by Last").click();
+  await expect(rows.nth(2)).toContainText("BTCUSD");
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.getByTitle("Watchlist", { exact: true }).click();
+  await expect(rows).toHaveCount(11);
+  await expect(handle).toBeHidden();
+  expect(
+    await rows.evaluateAll((rs) =>
+      rs.every((r) => r.scrollWidth <= r.clientWidth),
+    ),
+  ).toBe(true);
+  if (process.env.DX_SHOTS)
+    await page.screenshot({ path: "../../watchMobile.png" });
+  expect(t.errors).toEqual([]);
 });

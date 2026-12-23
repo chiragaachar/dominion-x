@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo, useCallback } from "react";
 import {
   createChart,
   LineSeries,
@@ -28,7 +28,19 @@ import {
   period,
   stamp,
 } from "./domain";
-import { RadioTower, RefreshCw } from "lucide-react";
+import {
+  RadioTower,
+  RefreshCw,
+  Eye,
+  EyeOff,
+  X,
+  Settings,
+  ChevronUp,
+  ChevronDown,
+  RotateCcw,
+  Minus,
+  Camera,
+} from "lucide-react";
 import { fillBand, Band } from "./cloudBand";
 import { drawing, dist, newDrawing, snap, stretch, XY } from "./drawing";
 import { QuoteWindow, applyUpdates, mergeHistory } from "./stream";
@@ -46,6 +58,10 @@ type Props = {
   index: number;
   active: boolean;
   cell: Cell;
+  onStudies: (studies: Cell["studies"]) => void;
+  editStudy: (id: string) => void;
+  settings: () => void;
+  searchSymbol: () => void;
   p: Pref;
   activate: () => void;
   quote?: QuoteWindow;
@@ -61,6 +77,7 @@ type Props = {
   replay: Replay | null;
   pick: boolean;
   onReplay: (r: Replay) => void;
+  bindRange: (fn: (days: number) => boolean) => void;
   register: (fn: () => void) => void;
 };
 const ts = (t: number) => t as UTCTimestamp;
@@ -78,6 +95,30 @@ export default function Chart(props: Props) {
     [hover, setHover] = useState<Bar>(),
     [ready, setReady] = useState(0),
     [issue, setIssue] = useState("");
+  const [collapsed, collapse] = useState(false);
+  const [context, menu] = useState<{
+    x: number;
+    y: number;
+    point: Point;
+  } | null>(null);
+  useEffect(() => {
+    if (!context) return;
+    const dismiss = () => menu(null);
+    const outside = (e: PointerEvent) => {
+      if (!(e.target as Element).closest(".chartMenu")) dismiss();
+    };
+    window.addEventListener("pointerdown", outside, true);
+    window.addEventListener("keydown", dismiss);
+    window.addEventListener("resize", dismiss);
+    window.addEventListener("wheel", dismiss);
+    return () => {
+      window.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("keydown", dismiss);
+      window.removeEventListener("resize", dismiss);
+      window.removeEventListener("wheel", dismiss);
+    };
+  }, [context]);
+  const screenshot = useRef(() => {});
   const [digits, setDigits] = useState(5);
   const bars = useMemo(
     () => (replay ? replay.bars.slice(0, replay.end) : history),
@@ -303,7 +344,7 @@ export default function Chart(props: Props) {
       stop = true;
     };
   }, [sourcePlan, firstTime, symbol]);
-  function xy(q: Point): XY {
+  const xy = useCallback((q: Point): XY => {
     const a = raw.current,
       tscale = chart.current!.timeScale();
     let lo = 0,
@@ -325,7 +366,27 @@ export default function Chart(props: Props) {
       x: tscale.logicalToCoordinate(u as Logical) ?? NaN,
       y: main.current!.priceToCoordinate(q.p) ?? NaN,
     };
-  }
+  }, []);
+  const findDrawing = useCallback(
+    (at: XY) => {
+      const v = live.current,
+        end = raw.current.at(-1);
+      if (v.locked || v.hidden || !end || !v.p.draw[v.cell.symbol]?.length)
+        return;
+      const ctx = canvas.current!.getContext("2d")!,
+        { width, height } = chart.current!.paneSize();
+      const hit = [...v.p.draw[v.cell.symbol]]
+        .reverse()
+        .find(
+          (d) =>
+            (!v.replay || d.points.every((pt) => pt.t <= end.time)) &&
+            drawing(ctx, d, xy, width, height, false, at),
+        );
+      repaint.current();
+      return hit;
+    },
+    [xy],
+  );
   function point(a: XY, magnet = false) {
     const u = chart.current!.timeScale().coordinateToLogical(a.x) ?? 0,
       i = Math.round(u),
@@ -497,7 +558,15 @@ export default function Chart(props: Props) {
         );
     });
     ch.subscribeClick((e) => {
-      if (!live.current.pick || e.logical == null) return;
+      const v = live.current;
+      if (!v.pick) {
+        if (v.tool === "Cursor" && e.point && !e.paneIndex) {
+          const hit = findDrawing(e.point);
+          if (hit) v.select(hit.id);
+        }
+        return;
+      }
+      if (e.logical == null) return;
       const a = raw.current.filter(
           (b) => closeAt(b.time, frame) <= Date.now() / 1000,
         ),
@@ -515,7 +584,22 @@ export default function Chart(props: Props) {
     const track = () => redraw();
     node.addEventListener("pointermove", track);
     node.addEventListener("wheel", track);
-    live.current.register(() => {
+    live.current.bindRange((days) => {
+      const a = raw.current;
+      if (!a.length) return false;
+      const start = a[a.length - 1].time - days * 86400;
+      if (!days || start < a[0].time) {
+        scale.fitContent();
+        return !days;
+      }
+      const from = a.findIndex((b) => b.time >= start);
+      scale.setVisibleLogicalRange({
+        from: Math.max(0, from - 0.5),
+        to: a.length + 2,
+      });
+      return true;
+    });
+    screenshot.current = () => {
       paint();
       const shot = ch.takeScreenshot();
       const ctx = shot.getContext("2d")!;
@@ -527,7 +611,8 @@ export default function Chart(props: Props) {
       link.download = symbol + "-" + frame + ".png";
       link.href = shot.toDataURL();
       link.click();
-    });
+    };
+    live.current.register(screenshot.current);
     return () => {
       cancelAnimationFrame(raf);
       observer.disconnect();
@@ -539,7 +624,7 @@ export default function Chart(props: Props) {
       main.current = null;
       ch.remove();
     };
-  }, [symbol, frame, type, p.zone, index, p.bg, p.up]);
+  }, [symbol, frame, type, p.zone, index, p.bg, p.up, xy, findDrawing]);
   useEffect(() => {
     const ch = chart.current!,
       series = main.current!;
@@ -771,21 +856,13 @@ export default function Chart(props: Props) {
   }
   function down(e: React.PointerEvent) {
     props.activate();
+    if (e.button !== 0) return;
     if (!bars.length || props.locked || props.hidden || props.pick) return;
     const v = pos(e),
-      q = point(v, props.magnet),
-      ctx = canvas.current!.getContext("2d")!,
-      { width, height } = chart.current!.paneSize();
+      q = point(v, props.magnet);
     let s: Shape | undefined;
     if (tool === "Select") {
-      s = [...shapes]
-        .reverse()
-        .find(
-          (d) =>
-            (!replay || d.points.every((pt) => pt.t <= bars.at(-1)!.time)) &&
-            drawing(ctx, d, xy, width, height, false, v),
-        );
-      repaint.current();
+      s = findDrawing(v);
       props.select(s?.id || "");
       if (!s || s.locked) return;
     } else {
@@ -852,6 +929,17 @@ export default function Chart(props: Props) {
     repaint.current();
   }
   const b = hover && view.includes(hover) ? hover : view.at(-1);
+  const previous = b ? view[view.lastIndexOf(b) - 1]?.close : undefined;
+  const change = b && previous ? b.close - previous : undefined;
+  function resetView() {
+    chart.current?.timeScale().resetTimeScale();
+    chart.current?.priceScale("right").applyOptions({ autoScale: true });
+  }
+  function horizontal(at: Point) {
+    const line = newDrawing("Horizontal line", at, p.style);
+    props.save([...shapes, line]);
+    props.select(line.id);
+  }
   const count =
     b && !replay && isLive
       ? Math.max(0, closeAt(view.at(-1)!.time, frame) - now / 1000)
@@ -862,9 +950,16 @@ export default function Chart(props: Props) {
       className={"chart " + (active ? "focused" : "")}
     >
       <div className="legend">
-        <b>{symbol}</b>
-        <span>{frame}</span>
-        <span className={isLive && !replay ? "positive" : ""}>
+        <button
+          className="legendName"
+          title="Change symbol"
+          onClick={props.searchSymbol}
+        >
+          <b>{symbol}</b>
+        </button>
+        <span className="venue">· {frame} · Exness</span>
+
+        <span className={"feedState " + (isLive && !replay ? "positive" : "")}>
           {replay ? "Replay" : state}
         </span>
         {b && (
@@ -877,6 +972,16 @@ export default function Chart(props: Props) {
                 </strong>
               </span>
             ))}
+            {change !== undefined && previous !== undefined && (
+              <span
+                className="barMove"
+                style={{ color: change >= 0 ? p.up : p.down }}
+              >
+                {change > 0 ? "+" : ""}
+                {change.toFixed(precision)} ({change > 0 ? "+" : ""}
+                {((100 * change) / previous).toFixed(2)}%)
+              </span>
+            )}
           </div>
         )}
         <button
@@ -890,8 +995,91 @@ export default function Chart(props: Props) {
           Auto
         </button>
       </div>
-      <div className="plot">
+      <div
+        className="plot"
+        onContextMenu={(e) => {
+          if (!bars.length || props.pick || !canvas.current || !chart.current)
+            return;
+          const rect = canvas.current.getBoundingClientRect(),
+            x = e.clientX - rect.left,
+            y = e.clientY - rect.top;
+          if (x < 0 || y < 0 || x >= rect.width || y >= rect.height) return;
+          e.preventDefault();
+          props.activate();
+          const p = point({ x, y });
+          menu({
+            x: Math.max(0, Math.min(x, rect.width - 230)),
+            y: Math.max(0, Math.min(y, rect.height - 181)),
+            point: p,
+          });
+        }}
+      >
+        {context && (
+          <div className="chartMenu" role="menu" onClick={() => menu(null)}>
+            <div style={{ left: context.x, top: context.y }}>
+              <button onClick={resetView}>
+                <RotateCcw />
+                Reset chart view
+              </button>
+              {!props.locked &&
+                !props.hidden &&
+                Number.isFinite(context.point.p) &&
+                (!replay || context.point.t <= bars.at(-1)!.time) && (
+                  <button onClick={() => horizontal(context.point)}>
+                    <Minus />
+                    Horizontal line at {context.point.p.toFixed(precision)}
+                  </button>
+                )}
+              <button onClick={() => screenshot.current()}>
+                <Camera />
+                Take a snapshot
+              </button>
+              <button onClick={props.settings}>
+                <Settings />
+                Chart settings
+              </button>
+            </div>
+          </div>
+        )}
         <div className="surface" ref={host} />
+        {!!bars.length && tool === "Cursor" && !props.pick && (
+          <div className="zoomBar">
+            {["−", "+", "‹", "›", "↺"].map((label, k) => (
+              <button
+                key={k}
+                title={
+                  [
+                    "Zoom out",
+                    "Zoom in",
+                    "Pan left",
+                    "Pan right",
+                    "Reset view",
+                  ][k]
+                }
+                onClick={() => {
+                  const scale = chart.current?.timeScale(),
+                    r = scale?.getVisibleLogicalRange();
+                  if (!scale || !r) return;
+                  if (k === 4) {
+                    resetView();
+                    return;
+                  }
+                  const width = r.to - r.from,
+                    shift = k === 2 ? -width / 4 : k === 3 ? width / 4 : 0;
+                  scale.setVisibleLogicalRange({
+                    from:
+                      r.from +
+                      shift +
+                      (k === 0 ? -width / 3 : k === 1 ? width / 4 : 0),
+                    to: r.to + shift,
+                  });
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <canvas
           ref={canvas}
           className="ink"
@@ -938,18 +1126,70 @@ export default function Chart(props: Props) {
         )}
         {!!bars.length && (
           <small className="plotNote">
-            {issue ||
-              cell.studies
-                .filter((s) => s.show)
-                .map(
-                  (s) => s.name + " " + s.n + (s.frame ? " · " + s.frame : ""),
-                )
-                .join("   ")}
-            {cell.studies.some((s) =>
-              ["Volume", "Volume MA", "OBV", "MFI", "VWAP"].includes(s.name),
-            )
-              ? " · Tick volume"
-              : ""}
+            {!collapsed &&
+              cell.studies.map((s) => (
+                <span
+                  key={s.id}
+                  className={"studyChip" + (s.show ? "" : " off")}
+                >
+                  <span>
+                    {s.name} {s.n}
+                    {s.frame ? " · " + s.frame : ""}
+                    {["Volume", "Volume MA", "OBV", "MFI", "VWAP"].includes(
+                      s.name,
+                    )
+                      ? " · Tick volume"
+                      : ""}
+                  </span>
+                  <span className="chipActions">
+                    <button
+                      title={(s.show ? "Hide " : "Show ") + s.name}
+                      onClick={() =>
+                        props.onStudies(
+                          cell.studies.map((v) =>
+                            v.id === s.id ? { ...v, show: !v.show } : v,
+                          ),
+                        )
+                      }
+                    >
+                      {s.show ? <Eye /> : <EyeOff />}
+                    </button>
+                    <button
+                      title={s.name + " settings"}
+                      onClick={() => props.editStudy(s.id)}
+                    >
+                      <Settings />
+                    </button>
+                    <button
+                      title={"Remove " + s.name}
+                      onClick={() =>
+                        props.onStudies(
+                          cell.studies.filter((v) => v.id !== s.id),
+                        )
+                      }
+                    >
+                      <X />
+                    </button>
+                  </span>
+                </span>
+              ))}
+            {!collapsed && issue && <span>{issue}</span>}
+            {cell.studies.length > 0 && (
+              <button
+                className="foldStudies"
+                title={collapsed ? "Expand studies" : "Collapse studies"}
+                onClick={() => collapse(!collapsed)}
+              >
+                {collapsed ? (
+                  <>
+                    <ChevronDown />
+                    {cell.studies.length}
+                  </>
+                ) : (
+                  <ChevronUp />
+                )}
+              </button>
+            )}
           </small>
         )}
         {!!count && <small className="count">{duration(count)}</small>}
