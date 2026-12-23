@@ -8,7 +8,7 @@ import {
   usesSource,
   fixedPeriod,
 } from "./domain";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Star,
   Trash2,
@@ -550,9 +550,11 @@ export function Indicators({
   );
 }
 export function DrawingStyle({
+  levels = true,
   s,
   update,
 }: {
+  levels?: boolean;
   s: Style;
   update: (x: Partial<Style>) => void;
 }) {
@@ -604,18 +606,20 @@ export function DrawingStyle({
           onChange={(e) => update({ label: e.target.value })}
         />
       </label>
-      <label className="wide">
-        Fibonacci levels
-        <input
-          value={s.levels}
-          maxLength={255}
-          onChange={(e) => update({ levels: e.target.value })}
-        />
-      </label>
+      {levels && (
+        <label className="wide">
+          Fibonacci levels
+          <input
+            value={s.levels}
+            maxLength={255}
+            onChange={(e) => update({ levels: e.target.value })}
+          />
+        </label>
+      )}
     </div>
   );
 }
-type Rule = {
+export type Rule = {
   id?: string;
   symbol: string;
   frame: string;
@@ -627,13 +631,62 @@ type Rule = {
   enabled: boolean;
 };
 export type AlertEvent = { id: number; message: string; created: string };
+export function useRules(
+  allowed: boolean,
+  events: AlertEvent[],
+  notice: Notice,
+) {
+  const [rules, refresh] = useState<Rule[]>([]);
+  const version = useRef(0);
+  const load = useCallback(async () => {
+    if (!allowed) return;
+    const request = ++version.current;
+    const { data, error } = await db!
+      .from("alerts")
+      .select(
+        "id,symbol,frame,source,period,direction,level,recurring,enabled",
+      );
+    if (request !== version.current) return;
+    if (error) notice("Cannot read alerts");
+    else refresh(data || []);
+  }, [allowed, notice]);
+  useEffect(() => {
+    void load();
+  }, [load, events]);
+  const busy = useRef(false);
+  async function change(rule: Rule, remove = false) {
+    if (!allowed || busy.current || (!rule.id && remove)) return false;
+    busy.current = true;
+    try {
+      const { id, ...a } = rule;
+      const req = id
+        ? (remove
+            ? db!.from("alerts").delete()
+            : db!.from("alerts").update(a)
+          ).eq("id", id)
+        : db!.from("alerts").insert(a);
+      const { data, error } = await req.select("id").single();
+      if (error || !data) {
+        notice("Alert change failed");
+        return false;
+      }
+      await load();
+      return true;
+    } finally {
+      busy.current = false;
+    }
+  }
+  return { rules, change };
+}
 export function Alerts({
+  book,
   cell,
   events,
   notice,
   zone,
 }: {
   cell: Cell;
+  book: ReturnType<typeof useRules>;
   events: AlertEvent[];
   notice: Notice;
   zone: string;
@@ -648,33 +701,10 @@ export function Alerts({
     enabled: true,
     recurring: false,
   };
-  const [r, edit] = useState<Rule>(empty),
-    [rules, refresh] = useState<Rule[]>([]);
-  const load = useCallback(async () => {
-    const { data, error } = await db!
-      .from("alerts")
-      .select(
-        "id,symbol,frame,source,period,direction,level,recurring,enabled",
-      );
-    if (error) notice("Cannot read alerts");
-    else refresh(data);
-  }, [notice]);
-  useEffect(() => {
-    void load();
-  }, [events, load]);
+  const [r, edit] = useState<Rule>(empty);
+  const { rules, change } = book;
   async function save(rule: Rule, remove = false) {
-    const { id, ...a } = rule;
-    const { error } = await (id
-      ? (remove
-          ? db!.from("alerts").delete()
-          : db!.from("alerts").update(a)
-        ).eq("id", id)
-      : db!.from("alerts").insert(a));
-    if (error) notice("Alert change failed");
-    else {
-      edit(empty);
-      await load();
-    }
+    if (await change(rule, remove)) edit(empty);
   }
   return (
     <>

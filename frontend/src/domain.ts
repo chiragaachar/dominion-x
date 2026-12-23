@@ -253,7 +253,77 @@ export const tools = [
   "Cyclic lines",
   "Time cycles",
 ];
+export type Detail = {
+  midline?: boolean;
+  fill?: number;
+  fillColor?: string;
+  reverse?: boolean;
+  prices?: boolean;
+  percent?: boolean;
+  trend?: boolean;
+  labels?: boolean;
+  align?: "Left" | "Center" | "Right";
+  extension?: "None" | "Left" | "Right" | "Both";
+  levelColors?: string[];
+  disabled?: number[];
+};
+export function validDetail(value: Detail) {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.entries(value).every(([k, v]) => {
+      switch (k) {
+        case "fill":
+          return (
+            typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 100
+          );
+        case "fillColor":
+          return typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+        case "align":
+          return (
+            typeof v === "string" && ["Left", "Center", "Right"].includes(v)
+          );
+        case "extension":
+          return (
+            typeof v === "string" &&
+            ["None", "Left", "Right", "Both"].includes(v)
+          );
+        case "levelColors":
+          return (
+            Array.isArray(v) &&
+            v.length <= 35 &&
+            v.every((c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c))
+          );
+        case "disabled":
+          return (
+            Array.isArray(v) &&
+            v.length <= 35 &&
+            v.every(
+              (i) =>
+                typeof i === "number" &&
+                Number.isInteger(i) &&
+                i >= 0 &&
+                i < 35,
+            )
+          );
+        default:
+          return (
+            [
+              "reverse",
+              "prices",
+              "percent",
+              "trend",
+              "labels",
+              "midline",
+            ].includes(k) && typeof v === "boolean"
+          );
+      }
+    })
+  );
+}
 export type Style = {
+  detail?: Detail;
   color: string;
   width: number;
   opacity: number;
@@ -313,14 +383,28 @@ export const defaults = {
   })),
   count: 1,
   stars: ["XAUUSD", "BTCUSD", "EURUSD"],
-  favFrames: ["1m", "5m", "15m", "1h", "4h", "1d"],
+  favFrames: ["1m", "3m", "5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M"],
   favStudies: [] as string[],
   studyDefaults: {} as Record<string, Study>,
   ...factory,
   zone: "Asia/Kolkata",
   recentFrames: [] as string[],
   recentSymbols: [] as string[],
-  favoriteTools: [] as string[],
+  favoriteTools: [
+    "Fib retracement",
+    "Trend line",
+    "Long position",
+    "Short position",
+    "Rectangle",
+    "Arrow",
+    "Brush",
+    "Measure",
+  ] as string[],
+  showFavorites: true,
+  flatWatch: false,
+  favoriteSpot: null as null | { x: number; y: number },
+  editorSpot: null as null | { x: number; y: number },
+  magnetMode: "Off",
   watchWidth: 333,
   lists: [] as { id: string; name: string; items: string[] }[],
   activeList: "",
@@ -525,6 +609,7 @@ export function validTemplate(t: Template) {
       typeof style.label === "string" &&
       typeof style.levels === "string" &&
       style.levels.length < 256 &&
+      (style.detail === undefined || validDetail(style.detail)) &&
       lines.includes(style.dash) &&
       style.width >= 1 &&
       style.width <= 12 &&

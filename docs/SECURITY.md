@@ -10,3 +10,7 @@
 ## Operator response
 
 If unauthorized access is suspected, suspend the relevant account, disable affected processing or distribution as necessary, revoke upstream access, rotate the affected secrets at the provider and Railway, and verify rejected requests and fresh health after deployment. Preserve sanitized records. Check the database policies after each migration and rerun the security harness and dependency audits in the deployment guide. This review does not certify the absence of security defects.
+
+## Direct price alerts and drawings
+
+The quick menu and price tags reuse the authenticated member's alerts table and its owner and permission policies. Updates request the changed row ID, so a filtered-out update is an error. No alert entry points are exposed during replay. The client never calls the worker with a privileged key. Imported style details are limited to known scalar types, bounded indices and hexadecimal colours. The clipboard action requires a user click. The temporary ruler has no cloud record.

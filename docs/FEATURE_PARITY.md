@@ -61,3 +61,22 @@ The baseline above stays intact so that changes can be traced. [The current chec
 ### Additional comparison priorities
 
 The remaining professional workflows include independent pane drawing sets, comparing normalized price performance from a common timestamp, docking, context-specific touch menus, inserting points on a path and choosing the active chart for replay synchronization. Complete these as working flows with coordinate, boundary, keyboard and persistence tests. Keep the exclusions in the checklist.
+
+## Recording review · 23 December 2026
+
+The supplied desktop capture contains 4,744 frames at 1918 × 946 and 30 fps, lasting 158.13 s. Every frame was decoded in presentation order. For each of the 4,743 transitions we measured luma changes over 18 on a 480 × 236 grid. 2,917 transitions crossed the threshold in at least one sample, including 809 with more than 400 changed samples. We reviewed representative full-resolution frames and crops around the changes. Frame ranges below are approximate, zero-based landmarks. The recording and its market data stay outside the repository.
+
+| Frames | Reference behavior | Dominion X implementation and boundary |
+| --- | --- | --- |
+| 0–51 | Compact black chrome, instrument, intervals, quotes, chart and two rails | Condensed header, white mark, configurable favorite intervals, dark shell, outline selection, collapsible large-screen details and an optional flat list. Canvas → Studio grey matches the neutral chart area. Black remains available. Only valid live bid and ask values populate quote boxes. |
+| 52–239 | Crosshair action beside price and shortcut menu | Price actions follow the pointer at either price scale. Add a horizontal line or a private touch-price alert with the account permission. No order entry. |
+| 240–614 | Alert level, drag and delete confirmation | Dashed line, draggable label, cancel and delete. Creation and changes go through existing Supabase permissions. An authorized upstream feed is necessary for evaluation. |
+| 637–795 | Chart context actions | View reset, clipboard, same-symbol paste, alert, price line, pinned vertical guide, loaded-bar table, object tree, chart templates, screenshot, confirmed bulk removal and settings. Templates open in the library. |
+| 796–2205 | Left settings navigation and right grouped rows | Symbol, Status line, Scales and lines, Canvas, Alerts, Events and Synchronization. Paired colour controls, previous-close direction, quote boxes, study opacity, plus button, price precision, watermark, margins, templates and save/reset. Native colour picker. Event breaks use UTC. Broker settings and licensed events remain absent. |
+| 2258–2633 | Scale, pan and two-point trend line | Existing chart gestures plus first click, moving preview and second click. Direct drag remains available. Escape cancels pending work. |
+| 2640–3240 | Fib retracement, floating editing, style menu and tabs | Two movable strips with saved placement, style templates, level visibility, colour, reverse, label mode, prices, fill and extensions. Coordinate inputs use UTC and price. Visibility covers all intervals or one. |
+| 3348–3900 | Categorized shapes, rectangle and handles | Section labels and favorites, rectangle fill and center line, four corners and four edge midpoints. The longer reference shape catalog remains incomplete. |
+| 3901–4104 | Magnet and temporary measure | Weak snaps within ten screen pixels, strong snaps to the nearest OHLC, off uses the pointer. Measure and Shift-drag show signed price and percent, logical bars and time. Tick totals require complete reported counts. No ruler is saved. |
+| 4212–4743 | Rescale, width change, move inspector and delete object | Price and time anchors reproject, toolbar supports width and line style, lock and removal. Standard selectors replace the reference's line preview picker. |
+
+The price axis displays a maximum of three decimals and suppresses a redundant third zero. The data window, price-copy command and alert editor retain detailed readouts. Use those values when several prices would round to the same label.

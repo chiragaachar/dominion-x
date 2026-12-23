@@ -65,6 +65,15 @@ export const factory = {
   wicks: true,
   source: "Close",
   lastPrice: true,
+  previousColor: false,
+  pricePlus: true,
+  alertLines: true,
+  activeAlerts: true,
+  bidCards: true,
+  longTitle: true,
+  watermarkFrame: true,
+  symbolIcon: true,
+  indicatorOpacity: 65,
   showQuotes: false,
   previousClose: false,
   countdown: true,
@@ -120,6 +129,7 @@ export const choices: Partial<Record<keyof Appearance, string[]>> = {
   crosshair: ["Free", "Magnet", "Hidden"],
 };
 export const limits: Partial<Record<keyof Appearance, [number, number]>> = {
+  indicatorOpacity: [0, 100],
   marginTop: [0, 40],
   marginBottom: [0, 40],
   axisSize: [9, 18],
@@ -169,4 +179,24 @@ export function effective(settings: Appearance, systemLight: boolean) {
 }
 export function lineStyle(v: string) {
   return v === "Solid" ? 0 : v === "Dotted" ? 1 : 2;
+}
+
+export const studioGray = {
+  ...palette(true),
+  bg: "#b7b7b7",
+  gridColor: "#a4a4a4",
+  axisColor: "#171717",
+  crossColor: "#202020",
+  axisBorder: "#a0a0a0",
+  watermark: true,
+  watermarkOpacity: 10,
+  rightSpace: 28,
+  grid: true,
+};
+
+// Only shorten the visible price scale. Never quantize a tick, drawing, or alert to this string.
+export function axisPrice(price: number, precision: number) {
+  const digits = Math.max(0, Math.min(3, precision));
+  const label = price.toFixed(digits);
+  return digits === 3 && label.endsWith("0") ? label.slice(0, -1) : label;
 }

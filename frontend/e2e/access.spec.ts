@@ -20,6 +20,7 @@ async function fixture(
     | "unavailable"
     | "multi"
     | "admin"
+    | "precision"
     | "watch" = "closed",
   storage: Workspace = { rev: 0 },
 ) {
@@ -234,7 +235,9 @@ async function fixture(
             close,
           };
         });
-    await route.fulfill({ json: { bars, digits: 2 } });
+    await route.fulfill({
+      json: { bars, digits: mode === "precision" ? 5 : 2 },
+    });
   });
   await page.goto("/");
   await page.getByPlaceholder("you@example.com").fill(profile.email);
@@ -638,6 +641,7 @@ test("phone chart keeps the interval visible and opens drawing tools on demand",
   await page.setViewportSize({ width: 390, height: 844 });
   const t = await fixture(page);
   await expect(page.locator(".ohlc")).toBeVisible();
+  await expect(page.locator(".rail")).toHaveCSS("width", "390px");
   await expect(page.getByTitle("Intervals").locator("span")).toBeVisible();
   expect((await page.locator(".surface").boundingBox())!.width).toBeGreaterThan(
     380,
@@ -1085,5 +1089,220 @@ test("screener handles absent studies, thresholds, saved filters, order and symb
   await expect(rows).toHaveCount(1);
   await rows.getByText("XAGUSD", { exact: true }).click();
   await expect(page.locator(".legend b")).toHaveText("XAGUSD");
+  expect(t.errors).toEqual([]);
+});
+
+test("recorded two-click tools, eight-handle box, transient ruler and floating bars", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1918, height: 946 });
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Chart settings", { exact: true }).click();
+  await expect(page.getByLabel("Bullish body")).toBeVisible();
+  await page.getByRole("button", { name: "Canvas", exact: true }).click();
+  await page.getByText("Studio grey").click();
+  await page.getByRole("button", { name: "OK", exact: true }).click();
+  await expect(page.locator(".legend")).toHaveCSS(
+    "background-color",
+    "rgb(183, 183, 183)",
+  );
+  const ink = page.locator(".ink"),
+    b = (await ink.boundingBox())!;
+  const click = (x: number, y: number) => page.mouse.click(b.x + x, b.y + y);
+  const fav = page.getByLabel("Move favorites toolbar");
+  const start = (await fav.boundingBox())!;
+  await page.mouse.move(start.x + 5, start.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 630, b.y + 80, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(() => t.body()?.favoriteSpot).toBeTruthy();
+  await page.getByTitle("Favorite tool · Rectangle").click();
+  await click(220, 190);
+  await page.mouse.move(b.x + 540, b.y + 370);
+  await expect(page.locator(".drawingBar")).toHaveCount(0);
+  await click(540, 370);
+  await expect(page.locator(".drawingBar")).toBeVisible();
+  type Draw = {
+    XAUUSD?: {
+      points: { t: number; p: number }[];
+      detail?: { prices: boolean };
+    }[];
+  };
+  const drawings = () => (t.body()?.draw as Draw)?.XAUUSD ?? [];
+  await expect.poll(() => drawings().length).toBe(1);
+  const original = drawings()[0].points;
+  await page.mouse.move(b.x + 380, b.y + 190);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 380, b.y + 120, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(() => drawings()[0].points[0].p).not.toBe(original[0].p);
+  expect(drawings()[0].points[1]).toEqual(original[1]);
+  await page.getByTitle("Favorite tool · Fib retracement").click();
+  await click(590, 175);
+  await click(1030, 435);
+  await page.getByTitle("Drawing settings").click();
+  await page.getByLabel("Level 2", { exact: true }).fill("-0.25");
+  await page.getByLabel("Prices", { exact: true }).check();
+  await page.getByLabel("Show level 3", { exact: true }).uncheck();
+  await page.getByText("Coordinates", { exact: true }).click();
+  await expect(page.getByLabel("UTC 1")).toBeVisible();
+  await page.getByText("Style", { exact: true }).click();
+  if (process.env.DX_SHOTS) await page.screenshot({ path: "../../fib.png" });
+  await page.getByRole("button", { name: "OK", exact: true }).click();
+  await expect.poll(() => drawings()[1]?.detail?.prices).toBe(true);
+  if (process.env.DX_SHOTS) await page.screenshot({ path: "../../studio.png" });
+  await page.getByTitle("Measure", { exact: true }).click();
+  await click(190, 190);
+  await click(370, 290);
+  await page.keyboard.press("Escape");
+  await page
+    .locator(".surface")
+    .click({ button: "right", position: { x: 330, y: 212 } });
+  await page.getByText("Table view", { exact: true }).click();
+  await expect(page.locator(".tableScroll tbody tr")).toHaveCount(100);
+  await page.getByText("Older", { exact: true }).click();
+  await expect(page.locator(".prefFoot")).toContainText("Page 2");
+  await page.keyboard.press("Escape");
+  await page.getByLabel("Magnet options").click();
+  await page.getByText("Strong magnet").click();
+  await expect.poll(() => t.body()?.magnetMode).toBe("Strong");
+  await page.getByTitle("Go to date", { exact: true }).click();
+  await page.locator(".jumpForm input").fill("2001-01-01T00:00");
+  await page.locator(".jumpForm button").click();
+  await expect(page.locator(".jumpForm output")).toContainText(
+    "Outside loaded history",
+  );
+  await page
+    .locator(".jumpForm input")
+    .fill(new Date((time - 3600) * 1000).toISOString().slice(0, 16));
+  await page.locator(".jumpForm button").click();
+  await expect(page.locator(".jumpForm")).toHaveCount(0);
+  await page.getByTitle("Flatten watchlist").click();
+  await expect(page.locator(".watch .instrument")).toHaveCount(11);
+  await page.getByTitle("Filter instruments").click();
+  await page.getByPlaceholder("Find instrument").fill("XAU");
+  await expect(page.locator(".watch .instrument")).toHaveCount(1);
+  expect(drawings().length).toBe(2);
+  expect(t.errors).toEqual([]);
+});
+test("price-axis menu creates moves and confirms removal of private price alerts", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const fill = CanvasRenderingContext2D.prototype.fillText;
+    const prices: string[] = [];
+    Object.assign(window, { prices });
+    CanvasRenderingContext2D.prototype.fillText = function (
+      text,
+      x,
+      y,
+      maxWidth,
+    ) {
+      if (this.canvas.clientWidth < 140 && /^\d+\.\d+$/.test(text))
+        prices.push(text);
+      if (maxWidth === undefined) fill.call(this, text, x, y);
+      else fill.call(this, text, x, y, maxWidth);
+    };
+  });
+  const t = await fixture(page, "approved", "precision");
+  await expect(page.locator(".ohlc")).toBeVisible();
+  const rows: Record<string, unknown>[] = [];
+  await page.route("**/rest/v1/alerts**", (route) => {
+    const r = route.request();
+    if (r.method() === "GET") return route.fulfill({ json: rows });
+    if (r.method() === "POST") rows.push({ ...r.postDataJSON(), id: "rule" });
+    if (r.method() === "PATCH") Object.assign(rows[0], r.postDataJSON());
+    if (r.method() === "DELETE") rows.pop();
+    return route.fulfill({ json: { id: "rule" } });
+  });
+  const b = (await page.locator(".ink").boundingBox())!;
+  await page.mouse.move(b.x + b.width - 55, b.y + 150);
+  await page.getByTitle("Price actions").click();
+  await page.getByText(/Add alert on XAUUSD/).click();
+  await expect(page.locator(".alertTag")).toBeVisible();
+  const before = Number(rows[0].level);
+  const prices = await page.evaluate(
+    () => (window as Window & { prices?: string[] }).prices ?? [],
+  );
+  expect(prices.length).toBeGreaterThan(0);
+  expect(prices.every((n) => n.split(".")[1].length <= 3)).toBe(true);
+  const readout = await page.getByTitle("Drag alert price").textContent();
+  expect(readout).toContain(before.toFixed(5));
+  const r = (await page.getByTitle("Drag alert price").boundingBox())!;
+  await page.mouse.move(r.x + 40, r.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(r.x + 40, r.y + 85, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(() => Number(rows[0].level)).toBeLessThan(before);
+  await page.getByTitle("Remove price alert").click();
+  await page.getByText("Cancel", { exact: true }).click();
+  expect(rows.length).toBe(1);
+  await page.getByTitle("Remove price alert").click();
+  await page.getByText("Delete", { exact: true }).click();
+  await expect(page.locator(".alertTag")).toHaveCount(0);
+  expect(rows.length).toBe(0);
+  expect(t.errors).toEqual([]);
+});
+
+test("compact desktop reference, shortcuts, Escape and loaded candle table", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1918, height: 946 });
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Flatten watchlist").click();
+  await page.locator(".favs").getByText("5m", { exact: true }).click();
+  await expect(page.locator(".venue")).toContainText("5m");
+  await page.getByTitle("Chart settings", { exact: true }).click();
+  await page.getByRole("button", { name: "Canvas", exact: true }).click();
+  await page.getByText("Studio grey").click();
+  await page.getByRole("button", { name: "OK", exact: true }).click();
+  await expect(page.locator(".legend")).toHaveCSS(
+    "background-color",
+    "rgb(183, 183, 183)",
+  );
+  await expect(page.locator(".watch .instrument")).toHaveCount(11);
+  await expect(page.getByTitle("Favorite tool · Rectangle")).toBeInViewport();
+  const chart = page.locator(".surface");
+  const shot = async (name: string) => {
+    if (process.env.DX_SHOTS)
+      await page.screenshot({
+        path: "../../" + name + ".png",
+        animations: "disabled",
+      });
+  };
+  await chart.hover({ position: { x: 830, y: 430 } });
+  await shot("dx-recorded");
+  await page.getByTitle("Price actions").click();
+  await expect(page.locator(".chartMenu")).toContainText("Horizontal line");
+  await shot("dx-plus");
+  await page.keyboard.press("Escape");
+  await chart.click({ button: "right", position: { x: 930, y: 245 } });
+  await shot("dx-menu");
+  await page.getByText("Lock vertical cursor by time").click();
+  await chart.click({ button: "right", position: { x: 930, y: 245 } });
+  await page.getByText("Unlock vertical cursor").click();
+  await page.keyboard.press("Alt+t");
+  await page.locator(".ink").click({ position: { x: 230, y: 230 } });
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".drawingBar")).toHaveCount(0);
+  const b = (await page.locator(".ink").boundingBox())!;
+  await page.keyboard.down("Shift");
+  await page.mouse.move(b.x + 240, b.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 600, b.y + 390, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  await expect(page.locator(".ink")).toHaveCSS("pointer-events", "none");
+  await shot("dx-measure");
+  await page.keyboard.press("Escape");
+  await chart.hover({ position: { x: 550, y: 300 } });
+  await page.keyboard.press("Alt+h");
+  await expect(page.locator(".drawingBar")).toBeVisible();
+  await expect
+    .poll(() => JSON.stringify(t.body()?.draw ?? {}))
+    .toContain("Horizontal line");
+  expect(JSON.stringify(t.body()?.draw)).not.toMatch(/Measure|Trend line/);
   expect(t.errors).toEqual([]);
 });

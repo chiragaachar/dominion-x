@@ -17,3 +17,5 @@ Retain existing values. No new credential, service subscription or migration is 
 [Railway variables](https://railway.com/project/fde15c51-f52e-4db6-8066-91d524d95c2d/service/36e31047-74f4-4053-885c-2af8e745e305/variables?environmentId=4d1956b5-0782-4e04-adb5-50873899b99b) · [Supabase Auth](https://supabase.com/dashboard/project/wyjwjqnosyangyrhttfn/auth/url-configuration) · [Operator instructions](OPERATIONS.md)
 
 Never paste secrets into chat, a Git commit, public variables, screenshots or a browser settings panel. Preview builds without public configuration cannot perform production login.
+
+The December recording-based frontend changes use existing public application settings. No new secret, SQL migration, market subscription, distribution approval or provider switch is required to deploy the interface. The ability to save an alert is separate from permission to run it against market data.

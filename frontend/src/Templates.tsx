@@ -100,7 +100,7 @@ export function Templates({
     say("");
   }
   function current(title: string): Snapshot {
-    const { width, opacity, color, dash, size, levels, label } = style;
+    const { width, opacity, color, dash, size, levels, label, detail } = style;
     return kind === "chart"
       ? appearanceSnapshot(p, cell, title)
       : {
@@ -110,7 +110,7 @@ export function Templates({
             kind === "layout"
               ? { count: p.count, cells: p.cells, arrangement: p.arrangement }
               : kind === "drawing"
-                ? { width, opacity, color, dash, size, levels, label }
+                ? { width, opacity, color, dash, size, levels, label, detail }
                 : cell.studies,
         };
   }

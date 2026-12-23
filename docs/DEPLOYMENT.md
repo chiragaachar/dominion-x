@@ -17,3 +17,7 @@ Monitor errors, market state, queue pressure, last-update ages, reconnect counts
 To roll back, identify the prior known-good frontend and backend from the release record, promote that Vercel deployment and use Railway rollback where required. Revert the release through a reviewed commit so Git matches the deployed code. Preserve the Supabase data and existing credentials. A legacy client may discard new settings if it saves a newer document. Suspend editing during rollback and verify compatibility against a private copy before reopening. For future schema changes use additive, backward-compatible migrations tested against both versions. Never delete user data as a rollback step.
 
 See [operations](OPERATIONS.md), [security](SECURITY.md), [environment](ENVIRONMENT_VARIABLES.md) and [release results](TEST_RESULTS.md).
+
+## Desktop recording release
+
+Deploy the frontend through the existing develop preview, run the pull-request checks, then merge the verified head to main. Recheck the production alias, new stylesheet, signed-out boundary and Railway health endpoint. No database changes. A frontend rollback can use the previous Vercel deployment. Existing version 2 workspace rows remain valid. Recheck rendering of the optional drawing fields after a rollback.

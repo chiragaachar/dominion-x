@@ -8,3 +8,10 @@ This release is one phase of the professional terminal. The [checklist](IMPLEMEN
 - Chart appearance is shared. Drawings follow the symbol. Named layouts do not capture a completely isolated workspace. Timeframe changes can affect time spacing and projection angles. A full set of manual patterns, advanced drawing properties, price-driven synthetic charts, multi-chart replay and comparison overlays remain outstanding.
 - No paper execution engine, order service, broker trades, external webhooks, email alert delivery or premium data subscription was added. Calendar and news cannot display licensed records until separate rights and credentials exist.
 - Access and browser testing use isolated accounts and synthetic test fixtures. Production credentials and personal account sessions are never part of CI. A real authenticated cross-device check, physical phones, accessibility evaluation, cross-browser testing, sustained load and long-running reconnect verification remain outstanding. Browser refresh can lose edits that have not synced.
+
+## Recording-specific boundaries
+
+- The comparison in [Feature parity](FEATURE_PARITY.md#recording-review--23-december-2026) identifies matched actions and remaining differences. No proprietary graphics, sample prices or order actions were transferred.
+- Studio grey is a canvas choice. Existing chart colours and custom favorites are preserved. Large and small layouts use different positions. Phones dock the strip and scroll it horizontally.
+- Axis labels may represent several fine-grained ticks. Check the detailed readout for exact quotes. Go to date navigates loaded history in UTC. A manual measurement across missing bars reports elapsed wall time and the logical bars present. The original source cannot supply missing tick counts.
+- Live delivery of price alerts is still gated. Fixture-level CRUD does not verify notifications. A custom application palette, extra shapes, multi-interval drawing filters, native mobile acceptance, and the paper ledger need further work.
