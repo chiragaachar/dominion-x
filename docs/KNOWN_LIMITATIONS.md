@@ -6,7 +6,7 @@ This release is one phase of the professional terminal. The [checklist](IMPLEMEN
 - Daily screener measures require completed source bars. Session change is a completed UTC day. Volatility assumes 252 sessions even for continuously traded instruments. Bid, spread and live comparisons may be absent. The screener supports one numeric threshold at a time. No full-market coverage.
 - Technical indicators have partial independent reference validation. Tick-volume calculations need reported counts. No true order flow. Synthetic Heikin Ashi and the long/short tools are for analysis only.
 - Chart appearance is shared. Drawings follow the symbol. Named layouts do not capture a completely isolated workspace. Timeframe changes can affect time spacing and projection angles. A full set of manual patterns, advanced drawing properties, price-driven synthetic charts, multi-chart replay and comparison overlays remain outstanding.
-- No paper execution engine, order service, broker trades, external webhooks, email alert delivery or premium data subscription was added. Calendar and news cannot display licensed records until separate rights and credentials exist.
+- No pending paper orders, broker trades, external webhooks, email alert delivery or premium data subscription was added. Calendar and news cannot display licensed records until separate rights and credentials exist.
 - Access and browser testing use isolated accounts and synthetic test fixtures. Production credentials and personal account sessions are never part of CI. A real authenticated cross-device check, physical phones, accessibility evaluation, cross-browser testing, sustained load and long-running reconnect verification remain outstanding. Browser refresh can lose edits that have not synced.
 
 ## Recording-specific boundaries
@@ -14,4 +14,10 @@ This release is one phase of the professional terminal. The [checklist](IMPLEMEN
 - The comparison in [Feature parity](FEATURE_PARITY.md#recording-review--23-december-2026) identifies matched actions and remaining differences. No proprietary graphics, sample prices or order actions were transferred.
 - Studio grey is a canvas choice. Existing chart colours and custom favorites are preserved. Large and small layouts use different positions. Phones dock the strip and scroll it horizontally.
 - Axis labels may represent several fine-grained ticks. Check the detailed readout for exact quotes. Go to date navigates loaded history in UTC. A manual measurement across missing bars reports elapsed wall time and the logical bars present. The original source cannot supply missing tick counts.
-- Live delivery of price alerts is still gated. Fixture-level CRUD does not verify notifications. A custom application palette, extra shapes, multi-interval drawing filters, native mobile acceptance, and the paper ledger need further work.
+- Live delivery of price alerts is still gated. Fixture-level CRUD does not verify notifications. A custom application palette, extra shapes, multi-interval drawing filters, native mobile acceptance, and more realistic simulated execution need further work.
+
+## Script and simulation limits
+
+[The supported grammar and execution model](SCRIPTING.md) govern this release. Pine syntax coverage is partial. Arbitrary imports, external series, unrestricted language constructs and a complete brokerage simulator remain unsupported. Only one custom program is attached per slot. Test settings and reports are local to the mounted panel. Save generated code to retain its rules. Unsaved drafts are lost on reload. No live strategy automation.
+
+The tester uses fixed costs and raw completed source candles. Open prices, intrabar ordering, leverage and variable spread can differ from real fills. Replay accounts clear when rewound or closed. Paper balances use quote currency separately for each symbol, with no broker margin or portfolio conversions. The same data rights and private access gates still apply.

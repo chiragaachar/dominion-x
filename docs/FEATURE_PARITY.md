@@ -39,7 +39,7 @@ Additional workflows identified in the references include selecting the active p
 
 ## Constraints
 
-A private admin stream does not establish redistribution or export permission. The public [Exness client agreement example](https://www.exness.com/cdn/media/exnesssc/exness_sc_client_agreement.pdf) cannot establish the agreement or API grant for this account. Obtain account-specific written permission before any community data release. Existing distribution settings are untouched. No third-party feed substitution, paid provider, real-money routing, scripting, strategy automation, ICT/SMC features, journal or performance analytics.
+A private admin stream does not establish redistribution or export permission. The public [Exness client agreement example](https://www.exness.com/cdn/media/exnesssc/exness_sc_client_agreement.pdf) cannot establish the agreement or API grant for this account. Obtain account-specific written permission before any community data release. Existing distribution settings are untouched. No third-party feed substitution, paid provider, real-money routing, automated order placement, ICT/SMC features, journal or personal performance analytics. The revised scope permits private scripting and historical simulations.
 
 ## Release comparison
 
@@ -80,3 +80,15 @@ The supplied desktop capture contains 4,744 frames at 1918 × 946 and 30 fps, la
 | 4212–4743 | Rescale, width change, move inspector and delete object | Price and time anchors reproject, toolbar supports width and line style, lock and removal. Standard selectors replace the reference's line preview picker. |
 
 The price axis displays a maximum of three decimals and suppresses a redundant third zero. The data window, price-copy command and alert editor retain detailed readouts. Use those values when several prices would round to the same label.
+
+## Script and simulation release · 23 December 2026
+
+The new request adds private scripting, manual rules and testing. See [public TradingView strategy behavior](https://www.tradingview.com/pine-script-docs/concepts/strategies/), [software license review](THIRD_PARTY.md) and [exact supported operations](SCRIPTING.md).
+
+| Area | Implemented now | Still different |
+| --- | --- | --- |
+| Editor | Monochrome CodeMirror, examples, line diagnostics, completion, syntax help, undo and shortcuts | Bounded expression interpreter. No PineTS, imports, libraries, arbitrary loops or external symbol requests. |
+| Custom studies | One private program per slot, multiple plots, optional pane, closed bars, legend, crosshair data and linked copies | No tick execution, multi-timeframe script requests, strategy markers or graphical script objects. |
+| Rules | All/any groups, technical operands, long or short direction, editable generated code and stored visual rules | No inverse compiler for freeform source or live automation. |
+| Strategy tests | Next-open fills, spread, slippage, commissions, exits, dates, equity, drawdown and fills | Single position, no tick path, exchange rules, order book, pyramiding, margin or historical conversion. Results describe strategy simulations only. |
+| Paper and replay | Per-instrument market orders, confirmations, partial close and reset. Separate replay state. | No pending orders or externally routed orders. Replay is single-chart. |

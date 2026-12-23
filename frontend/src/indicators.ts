@@ -10,7 +10,7 @@ const sum = (x: V) => x.reduce((a, b) => a + b, 0),
   high = (x: V) => Math.max(...x),
   low = (x: V) => Math.min(...x);
 export const sma = (x: V, n: number) => roll(x, n, avg);
-function wma(x: V, n: number) {
+export function wma(x: V, n: number) {
   return roll(
     x,
     n,
@@ -32,7 +32,7 @@ export function ema(x: V, n: number, k = 2 / (n + 1)) {
   });
 }
 const wild = (x: V, n: number) => ema(x, n, 1 / n);
-function rsi(x: V, n: number) {
+export function rsi(x: V, n: number) {
   const u = wild(
       x.map((v, i) => Math.max(v - x[i - 1], 0)),
       n,

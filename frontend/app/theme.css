@@ -41,7 +41,7 @@ button:disabled {
 }
 button svg,
 .file svg,
-.terminal svg {
+.terminal svg:where(:not(.tv-lightweight-charts svg)) {
   width: 17px;
   height: 17px;
   stroke-width: 1.65;

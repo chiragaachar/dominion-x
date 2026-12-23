@@ -1306,3 +1306,180 @@ test("compact desktop reference, shortcuts, Escape and loaded candle table", asy
   expect(JSON.stringify(t.body()?.draw)).not.toMatch(/Measure|Trend line/);
   expect(t.errors).toEqual([]);
 });
+
+test("analysis panel saves private plots, detaches, rejects unsupported calls and tests the editor", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1536, height: 970 });
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Script and strategy tools").click();
+  const panel = page.locator(".lab");
+  await expect(panel.locator(".cm-content")).toContainText(
+    "Moving average envelope",
+  );
+  await panel.getByText("Add to chart", { exact: true }).click();
+  await expect(panel.locator(".labNotice")).toContainText("Added to chart");
+  await expect(page.locator(".customPlot")).toContainText(
+    "Moving average envelope",
+  );
+  await expect
+    .poll(() => JSON.stringify(t.body()?.programs))
+    .toContain("ta.stdev");
+  if (process.env.DX_SHOTS)
+    await page.screenshot({ path: "../../dx-editor.png" });
+  await panel.getByText(/^Detach /).click();
+  await expect(page.locator(".customPlot")).toHaveCount(0);
+  await panel.locator(".cm-content").click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.insertText('indicator("Invalid")\nplot(fetch("no"))');
+  await page.keyboard.press("Control+Enter");
+  await expect(panel.locator(".labNotice")).toContainText("Line 2");
+  page.once("dialog", (d) => d.accept());
+  await panel.getByLabel("Open script").selectOption("strategy");
+  await panel.getByText("Test script").click();
+  await expect(panel.locator(".curve")).toBeVisible();
+  await expect(panel.locator(".tradeTable")).toContainText("Signal");
+  await panel.getByTitle("Collapse analysis panel").click();
+  await expect(panel).toBeHidden();
+  expect(t.errors).toEqual([]);
+});
+test("analysis panel builder shares editable code and updates the tester with new assumptions", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1536, height: 970 });
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.locator(".labLinks").getByText("Strategy Builder").click();
+  const panel = page.locator(".lab");
+  await panel.getByLabel("Strategy name").fill("EMA reversal");
+  await panel.getByLabel("Direction", { exact: true }).selectOption("short");
+  await panel.getByLabel("Entry 1 left parameter").fill("7");
+  if (process.env.DX_SHOTS)
+    await page.screenshot({ path: "../../dx-builder.png" });
+  await panel.getByText("Test strategy", { exact: true }).click();
+  await expect(panel.locator(".curve")).toBeVisible();
+  await expect(panel.locator(".labStatus:visible")).toContainText(
+    "EMA reversal",
+  );
+  await panel.locator("form input[type=number]").first().fill("25000");
+  await expect(panel.locator(".curve")).toHaveCount(0);
+  await panel.getByText("Run backtest").click();
+  await expect(panel.locator(".curve")).toBeVisible();
+  if (process.env.DX_SHOTS)
+    await page.screenshot({ path: "../../dx-tester.png" });
+  await panel.getByTitle("Maximize analysis panel").click();
+  await panel.locator("nav").getByText("Pine editor").click();
+  await expect(panel.locator(".cm-content")).toContainText("strategy.short");
+  await expect(panel.locator(".cm-content")).toContainText("ta.ema(close, 7)");
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(panel.locator(".labNotice")).toContainText("Saved to workspace");
+  await expect
+    .poll(() => JSON.stringify(t.body()?.programs))
+    .toContain('"plan":');
+  await panel
+    .getByRole("button", { name: "Strategy Builder", exact: true })
+    .click();
+  await panel.getByLabel("Entry 1 left parameter").fill("100");
+  await panel.getByLabel("Restore saved rules").selectOption({ index: 1 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await panel
+    .getByRole("button", { name: "Strategy Builder", exact: true })
+    .click();
+  await expect(panel.getByLabel("Entry 1 left parameter")).toHaveValue("7");
+  await expect(
+    panel.locator("nav").getByRole("button", { name: "Paper trading" }),
+  ).toBeInViewport({ ratio: 0.98 });
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(390);
+  if (process.env.DX_SHOTS)
+    await page.screenshot({ path: "../../dx-lab-phone.png" });
+  expect(t.errors).toEqual([]);
+});
+test("analysis panel paper market roundtrip persists quoted fills only after confirmation", async ({
+  page,
+}) => {
+  const t = await fixture(page, "approved", "watch");
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.locator(".labLinks").getByText("Paper trading").click();
+  const desk = page.locator(".paperDesk");
+  page.once("dialog", (d) => d.dismiss());
+  await desk.getByText(/^Buy /).click();
+  await expect(desk.getByText(/^Buy /)).toBeVisible();
+  page.on("dialog", (d) => d.accept());
+  await desk.getByText(/^Buy /).click();
+  await expect(desk).toContainText("Long 1 @ 121.05");
+  await desk.getByText("Close units").click();
+  await expect
+    .poll(() => JSON.stringify(t.body()?.paper))
+    .toContain('"exit":121.03');
+  await expect(desk).toContainText("9,999.98");
+  expect(t.errors).toEqual([]);
+});
+test("analysis panel blocks market fills on closed quotes", async ({
+  page,
+}) => {
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.locator(".labLinks").getByText("Paper trading").click();
+  await expect(page.locator(".paperDesk").getByText("Buy")).toBeDisabled();
+  expect(t.errors).toEqual([]);
+});
+test("analysis panel replay uses only the visible prefix and rewinding clears the isolated account", async ({
+  page,
+}) => {
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Replay").click();
+  await page.getByText("Pick a candle").click();
+  await page.locator(".surface").click({ position: { x: 320, y: 140 } });
+  await page.getByTitle("Step", { exact: true }).click();
+  await page.getByTitle("Paper trading", { exact: true }).first().click();
+  const desk = page.locator(".paperDesk");
+  await expect(desk).toContainText("Simulated replay account");
+  const stamp = page.locator(".labBar small");
+  await expect(stamp).toContainText("REPLAY");
+  const count = async () =>
+    Number((await stamp.innerText()).match(/(\d+) closed bars/)?.[1]);
+  const n = await count();
+  expect(n).toBeLessThan(320);
+  page.once("dialog", (d) => d.accept());
+  await desk.getByText(/^Buy /).click();
+  await expect(desk).toContainText("Long 1");
+  await page.getByTitle("Restart").click();
+  await expect.poll(count).toBe(n - 1);
+  await expect(desk).toContainText("Flat");
+  await page.getByRole("button", { name: "Exit", exact: true }).click();
+  await expect(desk.getByText("Buy")).toBeDisabled();
+  await expect(desk).toContainText("Simulated paper account");
+  expect(t.body()?.paper ?? {}).toEqual({});
+  expect(t.errors).toEqual([]);
+});
+test("analysis panel opens on a phone and saved plots restore in a new workspace session", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const storage = { rev: 0 };
+  await page.setViewportSize({ width: 390, height: 844 });
+  const t = await fixture(page, "approved", "closed", storage);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Script and strategy tools").click();
+  const lab = page.locator(".lab");
+  await lab.getByTitle("Maximize analysis panel").click();
+  await lab.getByText("Add to chart", { exact: true }).click();
+  await expect.poll(() => JSON.stringify(t.body()?.links)).toContain('"0":');
+  const second = await browser.newPage({ baseURL });
+  await second.setViewportSize({ width: 1024, height: 768 });
+  const b = await fixture(second, "approved", "closed", storage);
+  await expect(second.locator(".customPlot")).toContainText(
+    "Moving average envelope",
+  );
+  await second.getByTitle("Script and strategy tools").click();
+  await expect(second.locator(".lab .cm-content")).toContainText(
+    "basis = ta.sma",
+  );
+  expect([...t.errors, ...b.errors]).toEqual([]);
+  await second.close();
+});

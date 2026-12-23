@@ -1,3 +1,5 @@
+import { useProgram } from "./lab/useProgram";
+import type { Feed } from "./lab/model";
 import { AlertLine, BarTable, type Book } from "./ChartLayers";
 import { Coin } from "./ChartControls";
 import { axisPrice, lineStyle, sourceValue } from "./appearance";
@@ -122,6 +124,8 @@ type Props = {
   replay: Replay | null;
   pick: boolean;
   onReplay: (r: Replay) => void;
+  publish?: (data: Feed) => void;
+  openLab: () => void;
   bindRange: (fn: (days: number) => boolean) => void;
   register: (fn: () => void) => void;
 };
@@ -202,6 +206,11 @@ export default function Chart(props: Props) {
     () => (replay ? replay.bars.slice(0, replay.end) : history),
     [replay, history],
   );
+  const publish = props.publish;
+  const scope = [index, symbol, frame, replay ? "replay" : "current"].join(":");
+  useEffect(() => {
+    if (active && publish) publish({ bars, key: scope });
+  }, [publish, active, bars, scope]);
   const view = useMemo(
     () => (type === "Heikin Ashi" ? ha(bars) : bars),
     [bars, type],
@@ -1237,8 +1246,7 @@ export default function Chart(props: Props) {
         calculated.some((b, i) => b.time !== raw.current[i].time)
       )
         return;
-      let pane = 0,
-        idx = 0;
+      let idx = 0;
       const results = e.data.results as Series[][];
       setReadings({ key: studyKey, results, bars: calculated });
       const missing: string[] = [];
@@ -1249,7 +1257,8 @@ export default function Chart(props: Props) {
             s.pane === "On price" ||
             (s.pane !== "Separate" && overlays.includes(s.name))
               ? 0
-              : ++pane;
+              : (plots.current[idx]?.getPane().paneIndex() ??
+                ch.panes().length);
         if (
           rows.length &&
           !rows.some((row) => row.values.some(Number.isFinite))
@@ -1518,6 +1527,7 @@ export default function Chart(props: Props) {
       : "—";
   const previous = b ? view[view.lastIndexOf(b) - 1]?.close : undefined;
   const change = b && previous ? b.close - previous : undefined;
+  const custom = useProgram(chart, ready, p, index, bars, frame, now);
   function resetView() {
     chart.current?.timeScale().resetTimeScale();
     chart.current
@@ -1675,6 +1685,17 @@ export default function Chart(props: Props) {
               <div className="between">
                 Tick volume <strong>{at.volume ?? "—"}</strong>
               </div>
+              {custom.program && (
+                <section>
+                  <b>{custom.program.title}</b>
+                  {custom.at(at.time).map((item, i) => (
+                    <div className="between" key={i}>
+                      {item.name}
+                      <strong>{format(item.value)}</strong>
+                    </div>
+                  ))}
+                </section>
+              )}
               {cell.studies
                 .filter((s) => s.show)
                 .map((s) => (
@@ -2083,6 +2104,20 @@ export default function Chart(props: Props) {
         )}
         {p.studyNames && !!bars.length && (
           <small className="plotNote">
+            {!collapsed && custom.program && (
+              <span className="studyChip customPlot">
+                <button title="Open script editor" onClick={props.openLab}>
+                  {custom.program.title} · Script{" "}
+                  {custom.error ||
+                    (p.studyValues && at
+                      ? custom
+                          .at(at.time)
+                          .map((a) => format(a.value))
+                          .join(" ")
+                      : "")}
+                </button>
+              </span>
+            )}
             {!collapsed &&
               cell.studies.map((s) => (
                 <span
@@ -2131,7 +2166,7 @@ export default function Chart(props: Props) {
                 </span>
               ))}
             {!collapsed && issue && <span>{issue}</span>}
-            {cell.studies.length > 0 && (
+            {(cell.studies.length > 0 || !!custom.program) && (
               <button
                 className="foldStudies"
                 title={collapsed ? "Expand studies" : "Collapse studies"}

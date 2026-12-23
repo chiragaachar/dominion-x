@@ -3,6 +3,7 @@
 **Patience over impulse.** Private market analysis workspace with member approval.
 
 - [Implementation checklist](docs/IMPLEMENTATION_CHECKLIST.md) · [Feature parity](docs/FEATURE_PARITY.md) · [Progress](docs/DEVELOPMENT_PROGRESS.md)
+- [Script editor, strategy tests and paper trading](docs/SCRIPTING.md) · [Software licenses](docs/THIRD_PARTY.md)
 - [Test results](docs/TEST_RESULTS.md) · [Limitations](docs/KNOWN_LIMITATIONS.md)
 - [Deployment](docs/DEPLOYMENT.md) · [Environment](docs/ENVIRONMENT_VARIABLES.md) · [Security](docs/SECURITY.md)
 

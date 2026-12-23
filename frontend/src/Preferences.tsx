@@ -380,7 +380,10 @@ export function Preferences({
           >
             Lightweight Charts™ by TradingView
           </a>{" "}
-          · Apache 2.0
+          · Apache 2.0 ·{" "}
+          <a href="/component-licenses.txt" target="_blank" rel="noreferrer">
+            Licenses
+          </a>
         </p>
       </div>
       <div className="prefFoot">

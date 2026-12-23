@@ -49,6 +49,7 @@ const units: [string, Key[]][] = [
   ["favourite studies", ["favStudies"]],
   ["custom watchlists", ["lists", "activeList"]],
   ["watchlist favourites", ["stars"]],
+  ["custom indicator library", ["programs", "links"]],
   ["display name", ["displayName"]],
   ["time zone", ["zone"]],
   [

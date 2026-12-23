@@ -1,0 +1,550 @@
+import { useEffectEvent, useEffect, useRef, useState } from "react";
+import {
+  Play,
+  Save,
+  Plus,
+  Trash2,
+  X,
+  Maximize2,
+  Minimize2,
+  BookOpen,
+  SquareCode,
+  GitBranch,
+  ChartNoAxesCombined,
+  Wallet,
+} from "lucide-react";
+import { type Pref, type Quote } from "../domain";
+import {
+  sampleIndicator,
+  sampleStrategy,
+  type Feed,
+  type Program,
+  type Plan,
+  completed,
+} from "./model";
+import { run, type Result } from "./jobs";
+import { assumptions, initialPaper, type Paper } from "./simulation";
+import Code from "./Code";
+import Builder from "./Builder";
+import { Tester, PaperPanel } from "./Results";
+
+const tabs = [
+  "Pine editor",
+  "Strategy Builder",
+  "Strategy Tester",
+  "Paper trading",
+] as const;
+export type Tab = (typeof tabs)[number];
+export default function Workbench({
+  tab,
+  openProgram,
+  go,
+  close,
+  p,
+  update,
+  feed,
+  index,
+  quote,
+  live,
+  replay,
+  replayAccount,
+  saveReplay,
+  now,
+}: {
+  tab: Tab;
+  openProgram?: { id: string };
+  go: (tab: Tab) => void;
+  close: () => void;
+  p: Pref;
+  update: (x: Partial<Pref>) => void;
+  feed?: Feed;
+  index: number;
+  quote?: Quote;
+  live: boolean;
+  replay: boolean;
+  replayAccount: Paper;
+  saveReplay: (v: Paper) => void;
+  now: number;
+}) {
+  const cell = p.cells[index],
+    key = [index, cell.symbol, cell.frame, replay ? "replay" : "current"].join(
+      ":",
+    ),
+    current = feed?.key === key ? feed.bars : [];
+  const bars = completed(current, cell.frame, now);
+  const identity =
+    key + ":" + bars[0]?.time + ":" + bars.at(-1)?.time + ":" + bars.length;
+  const linked = p.links[index],
+    chosen = p.programs.find((x) => x.id === linked);
+  const [source, setSource] = useState(chosen?.source ?? sampleIndicator),
+    [id, select] = useState(chosen?.id ?? ""),
+    [busy, working] = useState(false),
+    [message, say] = useState(""),
+    [settings, configure] = useState(assumptions),
+    [result, show] = useState<{ snapshot: string; r: Result }>(),
+    [help, read] = useState(false),
+    [large, expand] = useState(false);
+  const [baseSource, remember] = useState(chosen?.source);
+  const [plan, setPlan] = useState<Plan | undefined>(chosen?.plan);
+  const stop = useRef<() => void>(() => {}),
+    latest = useRef(identity),
+    library = useRef(p);
+  library.current = p;
+  latest.current = identity;
+  const file = p.programs.find((x) => x.id === id);
+  const dirty =
+    baseSource !== undefined
+      ? source !== baseSource
+      : source !== sampleIndicator && source !== sampleStrategy;
+  useEffect(() => () => stop.current(), []);
+  function cancel() {
+    stop.current();
+    working(false);
+    show(undefined);
+    say("");
+  }
+  function edit(s: string) {
+    if (s === source) return;
+    cancel();
+    setPlan(undefined);
+    setSource(s);
+  }
+  function load(s: string, nextId = "", rules?: Plan) {
+    if (dirty && source !== s && !confirm("Replace the unsaved editor text?"))
+      return false;
+    cancel();
+    const next = p.programs.find((x) => x.id === nextId);
+    remember(next?.source);
+    setPlan(rules ?? next?.plan);
+    select(nextId);
+    setSource(s);
+    return true;
+  }
+  const reveal = useEffectEvent((requested: string) => {
+    const item = p.programs.find((x) => x.id === requested);
+    if (item && item.id !== id) load(item.source, item.id);
+  });
+  useEffect(() => {
+    if (openProgram) reveal(openProgram.id);
+  }, [openProgram]);
+  function execute(
+    action: "save" | "attach" | "test",
+    text = source,
+    programId = id,
+  ) {
+    cancel();
+    if (action !== "test" && programId && baseSource !== file?.source) {
+      say(
+        "This script changed on another device. Open the synced version before saving.",
+      );
+      return;
+    }
+    if (action === "test" && bars.length < 2) {
+      say("Load at least two completed bars to test a strategy.");
+      return;
+    }
+    if (action === "attach" && !bars.length) {
+      say("Chart history unavailable. You can still save a validated script.");
+      return;
+    }
+    working(true);
+    stop.current = run(
+      {
+        bars,
+        source: text,
+        settings: action === "test" ? settings : undefined,
+      },
+      (r) => {
+        working(false);
+        if (identity !== latest.current && action !== "save") {
+          say("Chart history changed. Pause replay and run again.");
+          return;
+        }
+        if (action === "test") {
+          if (!r.report) {
+            say(
+              "This is an indicator. Select a strategy or use Strategy Builder.",
+            );
+            return;
+          }
+          show({ snapshot: identity, r });
+          go("Strategy Tester");
+          return;
+        }
+        if (action === "attach" && !r.plots.length) {
+          say(
+            "Include a plot to display this strategy. Use Strategy Tester to simulate orders.",
+          );
+          return;
+        }
+        const root = library.current;
+        if (!programId && root.programs.length >= 20) {
+          say("Limit of 20 private scripts.");
+          return;
+        }
+        if (
+          programId &&
+          root.programs.find((x) => x.id === programId)?.source !== baseSource
+        ) {
+          say("The saved source changed. Reopen it before saving.");
+          return;
+        }
+        const record: Program = {
+          id: programId || crypto.randomUUID(),
+          title: r.title,
+          source: text,
+          ...(plan ? { plan } : {}),
+        };
+        const programs = [
+          ...root.programs.filter((x) => x.id !== record.id),
+          record,
+        ];
+        const links = {
+          ...root.links,
+          ...(action === "attach" ? { [index]: record.id } : {}),
+        };
+        update({ programs, links });
+        select(record.id);
+        remember(text);
+        say(
+          action === "attach"
+            ? "Added to chart · " + r.title
+            : "Saved to workspace · " + r.title,
+        );
+      },
+      (error) => {
+        working(false);
+        say(error);
+      },
+    );
+  }
+  function remove() {
+    if (
+      !file ||
+      file.source !== baseSource ||
+      !confirm(
+        "Delete " + file.title + " from your scripts and detach its plots?",
+      )
+    )
+      return;
+    update({
+      programs: p.programs.filter((x) => x !== file),
+      links: Object.fromEntries(
+        Object.entries(p.links).filter(([, v]) => v !== file.id),
+      ),
+    });
+    cancel();
+    select("");
+    remember(undefined);
+    setPlan(undefined);
+    setSource(sampleIndicator);
+  }
+  const height = large ? "100dvh" : p.dockHeight + "px";
+  return (
+    <section
+      className={"lab" + (large ? " big" : "")}
+      style={{ height }}
+      aria-label="Analysis tools"
+    >
+      {!large && (
+        <div
+          className="labResize"
+          role="separator"
+          tabIndex={0}
+          aria-label="Panel height"
+          aria-valuemin={210}
+          aria-valuemax={700}
+          aria-valuenow={p.dockHeight}
+          onDoubleClick={() => update({ dockHeight: 330 })}
+          onKeyDown={(e) => {
+            if (["ArrowUp", "ArrowDown"].includes(e.key)) {
+              e.preventDefault();
+              update({
+                dockHeight: Math.max(
+                  210,
+                  Math.min(
+                    700,
+                    p.dockHeight + (e.key === "ArrowUp" ? 20 : -20),
+                  ),
+                ),
+              });
+            }
+          }}
+          onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+          onPointerMove={(e) => {
+            if (e.currentTarget.hasPointerCapture(e.pointerId))
+              update({
+                dockHeight: Math.round(
+                  Math.min(
+                    700,
+                    Math.max(
+                      210,
+                      e.currentTarget.parentElement!.getBoundingClientRect()
+                        .bottom - e.clientY,
+                    ),
+                  ),
+                ),
+              });
+          }}
+        />
+      )}
+      <div className="labBar">
+        <nav>
+          {tabs.map((label, i) => {
+            const Icon = [SquareCode, GitBranch, ChartNoAxesCombined, Wallet][
+              i
+            ];
+            return (
+              <button
+                key={label}
+                aria-label={label}
+                className={tab === label ? "picked" : ""}
+                onClick={() => {
+                  say("");
+                  go(label);
+                }}
+              >
+                <Icon />
+                <span className="tabLabel">{label}</span>
+                <span className="tabShort">
+                  {["Editor", "Builder", "Tester", "Paper"][i]}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+        <div className="spacer" />
+        <small>
+          {cell.symbol} · {cell.frame} · {bars.length} closed bars
+          {replay ? " · REPLAY" : ""}
+        </small>
+        <button
+          title={large ? "Restore analysis panel" : "Maximize analysis panel"}
+          onClick={() => expand(!large)}
+        >
+          {large ? <Minimize2 /> : <Maximize2 />}
+        </button>
+        <button title="Collapse analysis panel" onClick={close}>
+          <X />
+        </button>
+      </div>
+      {message && (
+        <div className="labNotice" role="status">
+          {message}
+        </div>
+      )}
+      <div className="labContent" hidden={tab !== "Pine editor"}>
+        <div className="labActions">
+          <select
+            aria-label="Open script"
+            value={
+              id ||
+              (source === sampleIndicator
+                ? "indicator"
+                : source === sampleStrategy
+                  ? "strategy"
+                  : "draft")
+            }
+            onChange={(e) => {
+              const v = e.target.value,
+                x = p.programs.find((x) => x.id === v);
+              load(
+                x?.source ??
+                  (v === "strategy" ? sampleStrategy : sampleIndicator),
+                x?.id,
+              );
+            }}
+          >
+            <optgroup label="Examples">
+              <option value="indicator">Moving average envelope</option>
+              <option value="strategy">EMA crossover</option>
+            </optgroup>
+            <option disabled value="draft">
+              Unsaved script
+            </option>
+            <optgroup label="My scripts">
+              {p.programs.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.title}
+                </option>
+              ))}
+            </optgroup>
+          </select>
+          {file?.source !== baseSource && (
+            <button
+              onClick={() => load(file?.source ?? sampleIndicator, file?.id)}
+            >
+              Reload saved version
+            </button>
+          )}
+          <button
+            title="New indicator"
+            onClick={() =>
+              load(
+                '//@version=6\nindicator("My indicator", overlay=true)\nplot(close)',
+              )
+            }
+          >
+            <Plus />
+          </button>
+          <button
+            title="Delete script"
+            disabled={!file || file.source !== baseSource}
+            onClick={remove}
+          >
+            <Trash2 />
+          </button>
+          <button disabled={busy} onClick={() => execute("save")}>
+            <Save />
+            Save
+          </button>
+          {id && (
+            <button disabled={busy} onClick={() => execute("save", source, "")}>
+              Save copy
+            </button>
+          )}
+          <button onClick={() => read(!help)} aria-expanded={help}>
+            <BookOpen />
+            Syntax
+          </button>
+          <div className="spacer" />
+          {chosen && (
+            <button
+              onClick={() => {
+                const links = { ...p.links };
+                delete links[index];
+                update({ links });
+                say("Removed from chart");
+              }}
+            >
+              Detach {chosen.title}
+            </button>
+          )}
+          <button
+            disabled={busy}
+            onClick={() => {
+              go("Strategy Tester");
+              execute("test");
+            }}
+          >
+            Test script
+          </button>
+          <button
+            disabled={busy}
+            className="primary"
+            onClick={() => execute("attach")}
+          >
+            <Play />
+            Add to chart
+          </button>
+        </div>
+        <div className="editBody">
+          <Code
+            source={source}
+            edit={edit}
+            execute={() => execute("attach")}
+            save={() => execute("save")}
+          />
+          {help && (
+            <div className="syntax">
+              <b>Supported Pine syntax</b>
+              <p>
+                One statement per line. Declare indicator or strategy, then
+                series assignments and up to eight plots. Use Ctrl+Space for
+                suggestions. Input values come from the script defaults.
+              </p>
+              <code>
+                fast = ta.ema(close, 9)
+                <br />
+                plot(fast, &quot;EMA&quot;)
+              </code>
+              <p>
+                OHLC, time, tick volume when available, hl2, hlc3, ohlc4, [1]
+                history, arithmetic, comparisons, and, or, not, ternaries, na
+                and nz.
+              </p>
+              <p>
+                ta.sma, ema, rma, wma, rsi, atr, stdev, highest, lowest, change,
+                roc, stoch, cross, crossover, crossunder. Assign three outputs
+                for ta.macd or ta.bb, for example [m, s, h] = ta.macd(close, 12,
+                26, 9). Use an indented strategy.entry or strategy.close below
+                if. No loops, external requests or live orders.
+              </p>
+              <a
+                href="/component-licenses.txt"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Component licenses
+              </a>
+            </div>
+          )}
+        </div>
+        <div className="labStatus">
+          {file?.source !== baseSource
+            ? "Cloud copy changed · Save a copy to keep these edits"
+            : busy
+              ? "Calculating…"
+              : dirty
+                ? "Unsaved changes"
+                : file
+                  ? "Private script"
+                  : "Example"}{" "}
+          · Pine-compatible subset · Ctrl+Enter to add · Ctrl+S to save ·{" "}
+          {source.length} / 12,000
+        </div>
+      </div>
+      <div hidden={tab !== "Strategy Builder"} className="labContent">
+        <Builder
+          library={p.programs}
+          send={(s, test, nextPlan) => {
+            if (!load(s, source === s ? id : "", nextPlan)) return;
+            go(test ? "Strategy Tester" : "Pine editor");
+            if (test) execute("test", s, "");
+          }}
+        />
+      </div>
+      {tab === "Strategy Tester" && (
+        <div className="labContent">
+          <div className="labStatus">
+            {result?.r.title ?? "Current editor source"}
+            {result && identity !== result.snapshot
+              ? " · History changed. Run again."
+              : ""}
+          </div>
+          <Tester
+            settings={settings}
+            change={(v) => {
+              cancel();
+              configure(v);
+            }}
+            report={result?.snapshot === identity ? result.r.report : undefined}
+            run={() => execute("test")}
+            busy={busy}
+            currency={cell.symbol.slice(-3)}
+          />
+        </div>
+      )}
+      {tab === "Paper trading" && (
+        <div className="labContent">
+          <PaperPanel
+            key={key}
+            symbol={cell.symbol}
+            account={
+              replay ? replayAccount : (p.paper[cell.symbol] ?? initialPaper())
+            }
+            save={(account) =>
+              replay
+                ? saveReplay(account)
+                : update({ paper: { ...p.paper, [cell.symbol]: account } })
+            }
+            live={live}
+            quote={quote}
+            bar={bars.at(-1)}
+            replay={replay}
+          />
+        </div>
+      )}
+    </section>
+  );
+}
