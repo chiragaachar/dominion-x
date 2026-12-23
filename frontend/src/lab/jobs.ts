@@ -21,11 +21,27 @@ export function run(
     worker.onerror = null;
     worker.terminate();
   };
-  const timer = setTimeout(() => {
+  // A network fetch or worker module import may take longer than the
+  // calculation budget. Send no user data until the worker has initialized.
+  let started = false;
+  let timer = setTimeout(() => {
     stop();
-    fail("Execution limit reached. Simplify your calculation.");
-  }, 4000);
+    fail(
+      "Calculation worker took too long to load. Check the connection and retry.",
+    );
+  }, 30000);
   worker.onmessage = (e) => {
+    if (e.data.ready) {
+      if (started) return;
+      started = true;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        stop();
+        fail("Execution limit reached. Simplify your calculation.");
+      }, 4000);
+      worker.postMessage(job);
+      return;
+    }
     stop();
     if (e.data.error) fail(e.data.error);
     else done(e.data);
@@ -35,6 +51,5 @@ export function run(
     stop();
     fail("Calculation worker unavailable");
   };
-  worker.postMessage(job);
   return stop;
 }

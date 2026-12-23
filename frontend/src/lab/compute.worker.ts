@@ -15,3 +15,4 @@ self.onmessage = ({ data }: { data: Request }) => {
     });
   }
 };
+self.postMessage({ ready: true });
