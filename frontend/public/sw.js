@@ -1,9 +1,9 @@
-const cache = "dx-shell-4.0.1";
+const cache = "dx-shell-4.1.0";
 self.addEventListener("install", (e) =>
   e.waitUntil(
     caches
       .open(cache)
-      .then((c) => c.addAll(["/offline.html", "/mark.svg"]))
+      .then((c) => c.addAll(["/offline.html", "/mark.svg", "/icon-192.png", "/icon-512.png", "/manifest.webmanifest"]))
       .then(() => self.skipWaiting()),
   ),
 );

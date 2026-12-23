@@ -155,39 +155,56 @@ const units = {
   M: "month",
 };
 export function IntervalList({
+  query,
   current,
   stars,
   choose,
   fav,
 }: {
   current: string;
+  query: string;
   stars: string[];
   choose: (s: string) => void;
   fav: (s: string[]) => void;
 }) {
-  const all = [...new Set([...frames, ...stars, current])];
+  const all = [...new Set([...frames, ...stars, current])].filter(
+    (f) =>
+      !query ||
+      f.startsWith(query) ||
+      (
+        parseInt(f) +
+        " " +
+        units[f.slice(-1) as keyof typeof units] +
+        "s"
+      ).includes(query.toLowerCase()),
+  );
   return (
     <div className="intervalList">
-      {Object.entries(units).map(([unit, name]) => (
-        <details open key={unit}>
-          <summary>
-            <ChevronDown />
-            {name}s
-          </summary>
-          {all
-            .filter((f) => f.endsWith(unit))
-            .sort((a, b) => parseInt(a) - parseInt(b))
-            .map((f) => (
-              <div key={f} className={current === f ? "selectedInterval" : ""}>
-                <button onClick={() => choose(f)}>
-                  {parseInt(f)} {name}
-                  {parseInt(f) === 1 ? "" : "s"}
-                </button>
-                <StarButton value={f} items={stars} change={fav} />
-              </div>
-            ))}
-        </details>
-      ))}
+      {Object.entries(units)
+        .filter(([unit]) => all.some((f) => f.endsWith(unit)))
+        .map(([unit, name]) => (
+          <details open key={unit}>
+            <summary>
+              <ChevronDown />
+              {name}s
+            </summary>
+            {all
+              .filter((f) => f.endsWith(unit))
+              .sort((a, b) => parseInt(a) - parseInt(b))
+              .map((f) => (
+                <div
+                  key={f}
+                  className={current === f ? "selectedInterval" : ""}
+                >
+                  <button onClick={() => choose(f)}>
+                    {parseInt(f)} {name}
+                    {parseInt(f) === 1 ? "" : "s"}
+                  </button>
+                  <StarButton value={f} items={stars} change={fav} />
+                </div>
+              ))}
+          </details>
+        ))}
     </div>
   );
 }

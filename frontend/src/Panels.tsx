@@ -6,7 +6,6 @@ import {
   EyeOff,
   Download,
   Upload,
-  Share2,
   Search,
   Activity,
   Layers,
@@ -15,17 +14,15 @@ import {
   Waves,
   TrendingUp,
 } from "lucide-react";
-import { db, get, User, recent } from "./cloud";
+import { db, get, User } from "./cloud";
 import {
   Pref,
   Study,
   studies,
   frames,
   Cell,
-  Template,
   Style,
   validStudies,
-  validTemplate,
   symbols,
   stamp,
   sessions,
@@ -93,9 +90,9 @@ export function Numeric({
 const categories = [
   { title: "All indicators", icon: Activity, items: studies },
   { title: "Moving averages", icon: ChartSpline, items: studies.slice(0, 7) },
-  { title: "Momentum", icon: Activity, items: studies.slice(7, 16) },
-  { title: "Volatility", icon: Waves, items: studies.slice(16, 21) },
-  { title: "Trend", icon: TrendingUp, items: studies.slice(21, 26) },
+  { title: "Momentum", icon: Activity, items: studies.slice(7, 15) },
+  { title: "Volatility", icon: Waves, items: studies.slice(15, 20) },
+  { title: "Trend", icon: TrendingUp, items: studies.slice(20, 26) },
   { title: "Volume", icon: BarChart3, items: studies.slice(26) },
 ];
 const studyTitles: Record<string, string> = {
@@ -172,7 +169,7 @@ export function Indicators({
       factor: name === "Supertrend" ? 3 : 2,
       frame: "",
       show: true,
-      color: ["#efb566", "#9e8dff", "#5caeff", "#ed88af"][current.length % 4],
+      color: ["#999999", "#686868", "#b5b5b5", "#828282"][current.length % 4],
     };
     set([...current, s]);
     choose(s.id);
@@ -429,270 +426,6 @@ export function DrawingStyle({
         />
       </label>
     </div>
-  );
-}
-export function Settings({
-  p,
-  set,
-}: {
-  p: Pref;
-  set: (v: Partial<Pref>) => void;
-}) {
-  const [zones, change] = useState(["UTC", "Asia/Kolkata", p.zone]);
-  useEffect(() => {
-    void recent("tz-v1").then((list) => {
-      const z = list.length
-        ? list
-        : ["UTC", "Asia/Kolkata", ...Intl.supportedValuesOf("timeZone")];
-      change([...new Set(z)]);
-      if (!list) void recent("tz-v1", z);
-    });
-  }, []);
-  return (
-    <>
-      <div className="formGrid">
-        <label>
-          Theme
-          <select
-            value={p.theme}
-            onChange={(e) => {
-              const theme = e.target.value;
-              set({
-                theme,
-                bg: theme === "Dark" ? "#131722" : "#ffffff",
-                gridColor: theme === "Dark" ? "#232733" : "#eaf0f4",
-              });
-            }}
-          >
-            <Options items={["Dark", "Light"]} />
-          </select>
-        </label>
-        <label>
-          Scale
-          <select
-            value={p.mode}
-            onChange={(e) => set({ mode: e.target.value })}
-          >
-            <Options items={["Linear", "Log", "Percentage"]} />
-          </select>
-        </label>
-        <label className="wide">
-          Time zone
-          <select
-            value={p.zone}
-            onChange={(e) => set({ zone: e.target.value })}
-          >
-            <Options items={[...new Set(zones)]} />
-          </select>
-        </label>
-        {(["up", "down", "wick", "border", "bg", "gridColor"] as const).map(
-          (k, i) => (
-            <label key={k}>
-              {
-                ["Bullish", "Bearish", "Wick", "Border", "Background", "Grid"][
-                  i
-                ]
-              }
-              <input
-                type="color"
-                value={p[k]}
-                onChange={(e) =>
-                  set({
-                    [k]: e.target.value,
-                    ...(k === "wick"
-                      ? { customWick: true }
-                      : k === "border"
-                        ? { customBorder: true }
-                        : {}),
-                  })
-                }
-              />
-            </label>
-          ),
-        )}
-      </div>
-      {(
-        [
-          "grid",
-          "separators",
-          "customWick",
-          "customBorder",
-          "syncTime",
-          "syncCross",
-          "syncFrame",
-          "syncSymbol",
-        ] as const
-      ).map((k, i) => (
-        <label className="check" key={k}>
-          <input
-            type="checkbox"
-            checked={p[k]}
-            onChange={() => set({ [k]: !p[k] })}
-          />
-          {
-            [
-              "Grid",
-              "UTC day separators",
-              "Use custom wick",
-              "Use custom border",
-              "Sync time range",
-              "Sync crosshair",
-              "Sync interval",
-              "Sync instrument",
-            ][i]
-          }
-        </label>
-      ))}
-      <h3>Shortcuts</h3>
-      <p>
-        V Cursor · T Trend line · H Horizontal line · Delete Remove · Ctrl Z
-        Undo · Ctrl Shift Z Redo · Esc Close · Space Play or pause replay
-      </p>
-      <p>
-        <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">
-          Lightweight Charts™ by TradingView
-        </a>{" "}
-        · Apache 2.0
-      </p>
-    </>
-  );
-}
-type Shared = Template & { id: string; owner: string };
-export function Templates({
-  p,
-  set,
-  cell,
-  user,
-  notice,
-  apply,
-  style,
-}: {
-  p: Pref;
-  set: (x: Partial<Pref>) => void;
-  cell: Cell;
-  user: User;
-  notice: Notice;
-  apply: (v: Template) => void;
-  style: Style;
-}) {
-  const [kind, choose] = useState<Template["kind"]>("layout"),
-    [title, name] = useState(""),
-    [list, refresh] = useState<Shared[]>([]);
-  const load = useCallback(async () => {
-    const res = await db!
-      .from("shares")
-      .select("*")
-      .order("created", { ascending: false })
-      .limit(100);
-    if (res.error) notice("Cannot load shared items");
-    else
-      refresh(
-        res.data.filter((t) => {
-          try {
-            return validTemplate(t);
-          } catch {
-            return false;
-          }
-        }),
-      );
-  }, [notice]);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  function save() {
-    const { width, opacity, color, dash, size, levels, label } = style;
-    const body =
-      kind === "layout"
-        ? { cells: p.cells, count: p.count }
-        : kind === "drawing"
-          ? { width, opacity, color, dash, size, levels, label }
-          : cell.studies;
-    set({ templates: [...p.templates, { title: title.trim(), kind, body }] });
-    name("");
-  }
-  return (
-    <>
-      <select
-        value={kind}
-        onChange={(e) => choose(e.target.value as Template["kind"])}
-      >
-        <option value="layout">Chart layout</option>
-        <option value="indicators">Indicator configuration</option>
-        <option value="drawing">Drawing style</option>
-      </select>
-      <div className="row">
-        <input
-          value={title}
-          placeholder="Template name"
-          maxLength={64}
-          onChange={(e) => name(e.target.value)}
-        />
-        <button disabled={!title.trim()} onClick={save}>
-          Save
-        </button>
-      </div>
-      <h3>Private</h3>
-      {p.templates.map((t, i) => (
-        <div className="row" key={i}>
-          <button onClick={() => apply(t)}>
-            {t.title} · {t.kind}
-          </button>
-          {user.can_share && (
-            <button
-              title="Share"
-              onClick={async () => {
-                if (
-                  confirm(
-                    "Share this " +
-                      t.kind +
-                      " template, including its settings and labels, with all approved members?",
-                  )
-                ) {
-                  const { error } = await db!
-                    .from("shares")
-                    .insert({ kind: t.kind, title: t.title, body: t.body });
-                  if (error) notice("Sharing failed");
-                  else await load();
-                }
-              }}
-            >
-              <Share2 />
-            </button>
-          )}
-          <button
-            title="Delete"
-            onClick={() =>
-              set({ templates: p.templates.filter((_, j) => j !== i) })
-            }
-          >
-            <Trash2 />
-          </button>
-        </div>
-      ))}
-      <h3>Community</h3>
-      {!list.length && <p>No shared templates.</p>}
-      {list.map((t) => (
-        <div key={t.id} className="row">
-          <button onClick={() => apply(t)}>
-            {t.title} · {t.kind}
-          </button>
-          {user.id === t.owner && (
-            <button
-              onClick={async () => {
-                const { error } = await db!
-                  .from("shares")
-                  .delete()
-                  .eq("id", t.id);
-                if (error) notice("Removal failed");
-                else await load();
-              }}
-            >
-              Unshare
-            </button>
-          )}
-        </div>
-      ))}
-    </>
   );
 }
 type Rule = {

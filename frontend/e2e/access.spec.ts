@@ -285,10 +285,10 @@ test("chart tools, workspace sync, indicators, replay and mobile", async ({
   await page.getByTitle("Close", { exact: true }).click();
   await page.locator('select[title="Chart type"]').selectOption("Line");
   await page.locator('select[title="Chart type"]').selectOption("Heikin Ashi");
-  await page.getByTitle("Layout").click();
+  await page.getByTitle("Layout", { exact: true }).click();
   await page.getByText("2 charts", { exact: true }).click();
   await expect(page.locator(".chart")).toHaveCount(2);
-  await page.getByTitle("Layout").click();
+  await page.getByTitle("Layout", { exact: true }).click();
   await page.getByText("1 chart", { exact: true }).click();
   await page.getByTitle("Replay").click();
   await page.getByText("Pick a candle").click();
@@ -370,10 +370,10 @@ test("unavailable history shows no prices and recovers from a phone", async ({
 test("eight charts, chart export, and Ichimoku fill", async ({ page }) => {
   const t = await fixture(page);
   await expect(page.locator(".ohlc")).toBeVisible();
-  await page.getByTitle("Layout").click();
+  await page.getByTitle("Layout", { exact: true }).click();
   await page.getByText("8 charts", { exact: true }).click();
   await expect(page.locator(".chart .ohlc")).toHaveCount(8);
-  await page.getByTitle("Layout").click();
+  await page.getByTitle("Layout", { exact: true }).click();
   await page.getByText("1 chart", { exact: true }).click();
   await page.getByTitle("Indicators").click();
   await page.getByText("Ichimoku Cloud", { exact: true }).click();
@@ -564,7 +564,7 @@ test("chart toolbar searches, sorts, changes intervals and edits studies", async
   await page
     .getByRole("combobox", { name: "Theme", exact: true })
     .selectOption("Light");
-  await page.getByTitle("Close", { exact: true }).click();
+  await page.getByRole("button", { name: "OK", exact: true }).click();
   await expect(page.locator("main.light")).toBeVisible();
   if (process.env.DX_SHOTS) await page.screenshot({ path: "../../light.png" });
   expect(t.errors).toEqual([]);
@@ -679,5 +679,137 @@ test("watchlist shows all 11 quote precisions and resizes without clipping", asy
   ).toBe(true);
   if (process.env.DX_SHOTS)
     await page.screenshot({ path: "../../watchMobile.png" });
+  expect(t.errors).toEqual([]);
+});
+
+test("workspace appearance changes are transactional and survive a new session", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const storage: Workspace = { rev: 0 };
+  const t = await fixture(page, "approved", "closed", storage);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  const settings = page.getByTitle("Chart settings", { exact: true });
+  await settings.click();
+  await page.getByLabel("Theme", { exact: true }).selectOption("Light");
+  if (process.env.DX_SHOTS)
+    await page.screenshot({
+      path: "../../settings.png",
+      animations: "disabled",
+    });
+  await page.getByText("Cancel", { exact: true }).click();
+  await expect(page.locator(".terminal")).not.toHaveClass(/light/);
+  await page.emulateMedia({ colorScheme: "light" });
+  await settings.click();
+  await page.getByLabel("Theme", { exact: true }).selectOption("System");
+  await page.getByRole("button", { name: "Scales", exact: true }).click();
+  await page.getByLabel("Price scale side").selectOption("Left");
+  await page
+    .getByLabel("Scale", { exact: true })
+    .selectOption("Indexed to 100");
+  await page.getByLabel("Invert price scale").check();
+  await page.getByRole("button", { name: "Canvas", exact: true }).click();
+  await page.getByLabel("Symbol watermark").check();
+  await page.getByText("Save as default", { exact: true }).click();
+  await page.getByRole("button", { name: "OK", exact: true }).click();
+  await expect(page.locator("main.light")).toBeVisible();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator(".terminal")).not.toHaveClass(/light/);
+  await expect.poll(() => storage.body?.scaleSide).toEqual("Left");
+  await expect
+    .poll(() =>
+      page
+        .locator(".ink")
+        .evaluate(
+          (e) =>
+            e.getBoundingClientRect().left -
+            e.parentElement!.getBoundingClientRect().left,
+        ),
+    )
+    .toBeGreaterThan(20);
+  const other = await browser.newPage({ baseURL });
+  const t2 = await fixture(other, "approved", "closed", storage);
+  await expect(other.locator(".ohlc")).toBeVisible();
+  await other.getByTitle("Chart settings", { exact: true }).click();
+  await expect(other.getByLabel("Theme", { exact: true })).toHaveValue(
+    "System",
+  );
+  await other.getByText("Scales", { exact: true }).click();
+  await expect(other.getByLabel("Invert price scale")).toBeChecked();
+  await other.close();
+  expect(t.errors.concat(t2.errors)).toEqual([]);
+});
+test("all price renderers, pane layouts, inspector and keyboard interval", async ({
+  page,
+}) => {
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  const select = page.getByTitle("Chart type", { exact: true });
+  const types = await select.locator("option").allTextContents();
+  expect(types.length).toBe(11);
+  for (const type of types) {
+    await select.selectOption(type);
+    await expect(page.locator(".surface canvas").first()).toBeAttached();
+    await expect(page.locator(".ohlc")).toBeVisible();
+    if (type === "Heikin Ashi")
+      await expect(page.getByText(/Synthetic/)).toBeVisible();
+  }
+  await select.selectOption("Candles");
+  await page.locator(".surface").click();
+  await page.keyboard.type("45");
+  await page.getByLabel("Search or enter interval").press("Enter");
+  await expect(page.locator(".venue")).toContainText("45m");
+  await page.getByTitle("Data window", { exact: true }).click();
+  await page.locator(".surface").hover({ position: { x: 350, y: 220 } });
+  await expect(page.locator(".dataWindow")).toContainText("Exness");
+  await page.getByTitle("Close data window").click();
+  for (const n of [2, 3, 4, 6, 8, 9, 12, 16, 1]) {
+    await page.getByTitle("Layout", { exact: true }).click();
+    await page
+      .getByText(n + " chart" + (n === 1 ? "" : "s"), { exact: true })
+      .click();
+    await expect(page.locator(".chart .ohlc")).toHaveCount(n);
+    if (n === 3) {
+      await page.getByTitle("Maximize chart").nth(1).click();
+      await expect(page.locator(".chart")).toHaveCount(1);
+      await page.getByTitle("Restore grid").click();
+      await expect(page.locator(".chart")).toHaveCount(3);
+    }
+  }
+  expect(t.errors).toEqual([]);
+});
+test("template creation, private import guard, applying and restoring a named chart", async ({
+  page,
+}) => {
+  const t = await fixture(page);
+  await page.getByTitle("Templates", { exact: true }).click();
+  await expect(page.locator(".templateTitle")).toHaveCount(11);
+  await page.getByPlaceholder("Template name").fill("My chart");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByTitle("Manage My chart").click();
+  await page.getByText("Set as default", { exact: true }).click();
+  await page.getByTitle("Manage My chart").click();
+  const started = page.waitForEvent("download");
+  await page.getByText("Export", { exact: true }).click();
+  expect((await started).suggestedFilename()).toBe("Dominion-X-chart.json");
+  await page
+    .locator(".libraryPanel input[type=file]")
+    .setInputFiles({
+      name: "bad.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        '{"version":2,"template":{"title":"Bad","__proto__":{"theme":"Light"}}}',
+      ),
+    });
+  await expect(page.locator(".libraryPanel")).toContainText(
+    "Invalid or incompatible",
+  );
+  await page.getByTitle("Apply Pure White").click();
+  await expect(page.locator("main.light")).toBeVisible();
+  await page.getByTitle("Templates", { exact: true }).click();
+  await page.getByText("Load default · My chart").click();
+  await expect(page.locator("main.light")).toHaveCount(0);
+  await expect.poll(() => t.body()?.defaultLook).toBe("My chart");
   expect(t.errors).toEqual([]);
 });

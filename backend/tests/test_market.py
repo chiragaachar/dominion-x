@@ -300,3 +300,23 @@ def test_vendor_contract(monkeypatch):
             )
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("symbol", market.SYMBOLS)
+def test_two_sided_quote_integrity(symbol):
+    f = market.Feed()
+    f.mapping = {symbol: symbol}
+    f.state = "Live"
+    sent = []
+    f.send = sent.append
+    now = int(time.time() * 1000)
+    e = dict(instrument=symbol, bid="12.01", ask="12.015", timestamp=now)
+    f.accept(e)
+    f.accept(e)
+    f.accept({**e, "ask": "12.016"})
+    f.accept({**e, "timestamp": now - 1})
+    assert len(sent) == 2 and sent[-1]["digits"] == 3
+    assert sent[-1]["ask"] == 12.016 and sent[-1]["bar"]["close"] == 12.01
+    for i, invalid in enumerate([None, True, "?", 10, "nan", "inf"]):
+        f.accept({**e, "timestamp": now + 1 + i, "ask": invalid})
+        assert "ask" not in sent[-1] and sent[-1]["price"] == 12.01

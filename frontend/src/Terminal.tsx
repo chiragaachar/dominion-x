@@ -1,4 +1,9 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { Opening } from "./Brand";
+import { chartTypes, grids, effective } from "./appearance";
+import { Preferences } from "./Preferences";
+import { Templates, type Kind } from "./Templates";
+import { applyLook, upgrade, layoutPatch, recentList } from "./workspace";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
   Crosshair,
   Settings as Gear,
@@ -56,6 +61,10 @@ import {
   Grid2x2,
   LibraryBig,
   Activity,
+  Save,
+  StepBack,
+  Table2,
+  Keyboard,
 } from "lucide-react";
 import { api, db, get, User } from "./cloud";
 import { reconcile, sameValue } from "./reconcile";
@@ -75,11 +84,9 @@ import {
   Sessions,
   Feed,
   StarButton,
-  Settings,
   DrawingStyle,
   Indicators,
   Options,
-  Templates,
 } from "./Panels";
 import {
   defaults,
@@ -93,6 +100,7 @@ import {
   Shape,
   Bar,
   Template,
+  Look,
   Study,
   Layout,
   Style,
@@ -154,7 +162,7 @@ function useCloud(user: User, hold: boolean) {
     if (error) return null;
     return {
       revision: data?.revision ?? 0,
-      body: { ...defaults, ...data?.body },
+      body: upgrade(data?.body),
     };
   }, [user.id]);
 
@@ -383,6 +391,7 @@ export default function Terminal({
   logout: () => void;
 }) {
   const [i, activate] = useState(0),
+    [category, browse] = useState<Kind>("chart"),
     [panel, open] = useState(""),
     [symbolQuery, setSymbolQuery] = useState(""),
     [studyEdit, editStudy] = useState(""),
@@ -392,7 +401,11 @@ export default function Terminal({
     [fly, setFly] = useState(-1),
     [collapsed, fold] = useState<string[]>(["Favourites"]),
     [more, showMore] = useState(false),
-    [watchWidth, resizeWatch] = useState(333),
+    [systemLight, system] = useState(
+      () => matchMedia("(prefers-color-scheme: light)").matches,
+    ),
+    [inspect, inspectData] = useState(false),
+    [focus, zoomChart] = useState(false),
     [watch, sidebar] = useState(() => innerWidth > 900),
     [search, find] = useState(""),
     [tool, draw] = useState("Cursor"),
@@ -411,6 +424,17 @@ export default function Terminal({
   const { p, update, ready, status, load, conflicts, review, resolve, dirty } =
       useCloud(user, !!replay || pick),
     { q, prev, states, connection } = useStream();
+  useEffect(() => {
+    const media = matchMedia("(prefers-color-scheme: light)");
+    const sync = () => system(media.matches);
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+  const design = useMemo(
+    () => ({ ...p, ...effective(p, systemLight) }),
+    [p, systemLight],
+  );
+  const watchWidth = p.watchWidth;
   const index = i < p.count ? i : 0,
     cell = p.cells[index],
     symbol = cell.symbol,
@@ -449,6 +473,12 @@ export default function Terminal({
       return;
     }
     update({
+      ...(patch.frame
+        ? { recentFrames: recentList(p.recentFrames, patch.frame, "frame") }
+        : {}),
+      ...(patch.symbol
+        ? { recentSymbols: recentList(p.recentSymbols, patch.symbol, "symbol") }
+        : {}),
       cells: p.cells.map((c, j) =>
         j === index
           ? { ...c, ...patch }
@@ -490,11 +520,17 @@ export default function Terminal({
       selectTool("Cursor");
     }
   }
-  function apply(t: Template) {
-    if (replay) return notice("Exit replay first");
+  function apply(t: Template | Look) {
+    if (replay || pick) return notice("Exit replay first");
+    if ("appearance" in t) {
+      update(applyLook(p, index, t));
+      open("");
+      return;
+    }
     if (t.kind === "layout") {
-      const { cells, count } = t.body as Layout;
-      update({ cells, count });
+      update(layoutPatch(t.body as Layout));
+      zoomChart(false);
+      selectTool("Cursor");
       activate(0);
     }
     if (t.kind === "drawing") update({ style: t.body as Style });
@@ -593,7 +629,7 @@ export default function Terminal({
   }, [more]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (panel === "Symbol search" || panel === "Indicators") return;
+      if (["Symbol search", "Indicators", "Settings"].includes(panel)) return;
       if (
         e.key !== "Escape" &&
         (e.target as HTMLElement)?.matches("input,textarea,select")
@@ -609,12 +645,44 @@ export default function Terminal({
         selectTool("Cursor");
         choose(false);
       }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        browse("layout");
+        open("Templates");
+        return;
+      }
       if (e.key === "Delete") remove();
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         undo(e.shiftKey);
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!panel && !pick && !replay && /^[1-9]$/.test(e.key)) {
+        e.preventDefault();
+        input(e.key);
+        open("Intervals");
+        return;
+      }
+      if (e.key === "?") {
+        e.preventDefault();
+        toggle("Shortcuts");
+        return;
+      }
+      if (replay && ["ArrowLeft", "ArrowRight"].includes(e.key)) {
+        e.preventDefault();
+        play({
+          ...replay,
+          run: false,
+          end: Math.max(
+            replay.start,
+            Math.min(
+              replay.bars.length,
+              replay.end + (e.key === "ArrowRight" ? 1 : -1),
+            ),
+          ),
+        });
+        return;
+      }
       if (e.key === " " && replay) {
         e.preventDefault();
         play({ ...replay, run: !replay.run });
@@ -703,11 +771,15 @@ export default function Terminal({
         : states[s] || connection;
   if (!ready)
     return (
-      <div className="center">
-        {status}
-        <button onClick={() => load(true)}>Retry</button>
-        <button onClick={logout}>Sign out</button>
-      </div>
+      <Opening>
+        {status}{" "}
+        {status !== "Opening…" && (
+          <>
+            <button onClick={() => load(true)}>Retry</button>
+            <button onClick={logout}>Sign out</button>
+          </>
+        )}
+      </Opening>
     );
   const entry = (
     name: string,
@@ -872,20 +944,25 @@ export default function Terminal({
         {entry("Close", X, () => open(""))}
       </div>
       <div className="content">
+        {panel === "Shortcuts" && <ShortcutReference />}
         {panel === "Intervals" && (
           <>
             <form
               className="row"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!validFrame(custom))
+                const f = /^\d+$/.test(custom) ? custom + "m" : custom;
+                if (!validFrame(f))
                   return notice("Use a valid interval such as 7m or 2M");
-                setCell({ frame: custom });
+                setCell({ frame: f });
+                input("");
                 open("");
               }}
             >
               <input
-                placeholder="Custom · 7m"
+                autoFocus
+                aria-label="Search or enter interval"
+                placeholder="Search or enter 7m"
                 value={custom}
                 onChange={(e) => input(e.target.value)}
               />
@@ -894,12 +971,33 @@ export default function Terminal({
             <small>
               s seconds · m minutes · h hours · d days · w weeks · M months
             </small>
+            {!!p.recentFrames.length && !custom && (
+              <div className="recentFrames">
+                {p.recentFrames.map((f) => (
+                  <button
+                    key={f}
+                    title={"Recent " + f}
+                    onClick={() => {
+                      setCell({ frame: f });
+                      open("");
+                    }}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+            )}
+            <p>
+              Tick intervals need a complete tick history and are unavailable.
+            </p>
             <IntervalList
+              query={custom}
               current={cell.frame}
               stars={p.favFrames}
               fav={(favFrames) => update({ favFrames })}
               choose={(frame) => {
                 setCell({ frame });
+                input("");
                 open("");
               }}
             />
@@ -907,17 +1005,25 @@ export default function Terminal({
         )}
         {panel === "Layout" && (
           <>
-            {[1, 2, 4, 8].map((count) => (
+            {grids.map((count) => (
               <button
                 key={count}
                 className={p.count === count ? "on" : ""}
                 onClick={() => {
                   update({ count });
+                  zoomChart(false);
+                  selectTool("Cursor");
                   activate(0);
                   open("");
                 }}
               >
-                <span className={"layoutIcon n" + count}>
+                <span
+                  className={"layoutIcon n" + count}
+                  style={{
+                    gridTemplateColumns:
+                      "repeat(" + columns(count, "Grid") + ",1fr)",
+                  }}
+                >
                   {Array.from({ length: count }, (_, n) => (
                     <i key={n} />
                   ))}
@@ -925,10 +1031,20 @@ export default function Terminal({
                 {count} chart{count > 1 ? "s" : ""}
               </button>
             ))}
-            <p>Configure synchronization in Settings.</p>
+            <label className="arrange">
+              Arrangement
+              <select
+                aria-label="Arrangement"
+                value={p.arrangement}
+                onChange={(e) => update({ arrangement: e.target.value })}
+              >
+                <Options items={["Grid", "Rows", "Columns"]} />
+              </select>
+            </label>
+            <p>Large grids use more memory. Adjust sync in Settings.</p>
           </>
         )}
-        {panel === "Settings" && <Settings p={p} set={update} />}
+
         {panel === "Drawings" && (
           <>
             <h3>{active ? active.tool : "Default style"}</h3>
@@ -997,6 +1113,8 @@ export default function Terminal({
         )}
         {panel === "Templates" && (
           <Templates
+            initial={category}
+            key={category}
             p={p}
             cell={cell}
             set={update}
@@ -1115,7 +1233,7 @@ export default function Terminal({
     </>
   );
   return (
-    <main className={"terminal " + (p.theme === "Light" ? "light" : "")}>
+    <main className={"terminal " + (design.theme === "Light" ? "light" : "")}>
       <header>
         <div className="word" title="Dominion X">
           <img src="/mark.svg" width="26" alt="" />
@@ -1160,7 +1278,7 @@ export default function Terminal({
             value={cell.type}
             onChange={(e) => setCell({ type: e.target.value })}
           >
-            <Options items={["Candles", "Line", "Heikin Ashi"]} />
+            <Options items={chartTypes} />
           </select>
         </label>
         <button title="Indicators" onClick={() => showStudies()}>
@@ -1195,11 +1313,21 @@ export default function Terminal({
           <Ellipsis />
         </button>
         <div className={"extraTools" + (more ? " expanded" : "")}>
+          {entry("Shortcuts", Keyboard, () => {
+            showMore(false);
+            toggle("Shortcuts");
+          })}
           {entry("Chart settings", Gear, () => {
             showMore(false);
             toggle("Settings");
           })}
+          {entry("Save layout", Save, () => {
+            browse("layout");
+            open("Templates");
+            showMore(false);
+          })}
           {entry("Templates", LibraryBig, () => {
+            browse("chart");
             showMore(false);
             toggle("Templates");
           })}
@@ -1229,6 +1357,15 @@ export default function Terminal({
                 replay.run ? Pause : Play,
                 () => play({ ...replay, run: !replay.run }),
               )}
+              <button
+                title="Previous candle"
+                disabled={replay.end === replay.start}
+                onClick={() =>
+                  play({ ...replay, run: false, end: replay.end - 1 })
+                }
+              >
+                <StepBack />
+              </button>
               {entry("Step", StepForward, step)}
               <select
                 aria-label="Speed"
@@ -1410,11 +1547,21 @@ export default function Terminal({
             {entry("Deselect drawing", X, () => selectTool("Cursor"))}
           </div>
         )}
-        <div className={"charts n" + (replay || pick ? 1 : p.count)}>
+        <div
+          className={"charts n" + (replay || pick || focus ? 1 : p.count)}
+          style={
+            {
+              "--cols": columns(
+                replay || pick || focus ? 1 : p.count,
+                p.arrangement,
+              ),
+            } as React.CSSProperties
+          }
+        >
           {p.cells.map(
             (c, j) =>
               j < p.count &&
-              (!(replay || pick) || index === j) && (
+              (!(replay || pick || focus) || index === j) && (
                 <Chart
                   key={[
                     j,
@@ -1431,7 +1578,17 @@ export default function Terminal({
                       activate(j);
                     }
                   }}
-                  p={p}
+                  p={design}
+                  previous={prev[c.symbol]}
+                  inspect={inspect}
+                  dismissInspector={() => inspectData(false)}
+                  notify={notice}
+                  focusedPane={focus}
+                  maximize={
+                    p.count > 1 && !replay && !pick
+                      ? () => zoomChart(!focus)
+                      : undefined
+                  }
                   cell={c}
                   onStudies={(studies) =>
                     update({
@@ -1474,7 +1631,10 @@ export default function Terminal({
               { "--sidebar-width": watchWidth + "px" } as React.CSSProperties
             }
           >
-            <WatchDivider width={watchWidth} resize={resizeWatch} />
+            <WatchDivider
+              width={watchWidth}
+              resize={(watchWidth) => update({ watchWidth })}
+            />
             <div className="watchRows">{lists}</div>
             <section className="symbolDetail">
               <b>{symbol}</b>
@@ -1487,6 +1647,31 @@ export default function Terminal({
               {detail && (
                 <div className={detail.tone}>
                   {detail.points} ({detail.percent}) today
+                </div>
+              )}
+              {!replay && state(symbol) === "Live" && q[symbol] && (
+                <div className="quotes">
+                  <span>
+                    Bid <b>{q[symbol].price.toFixed(q[symbol].digits)}</b>
+                  </span>
+                  <span>
+                    Ask <b>{q[symbol].ask?.toFixed(q[symbol].digits) ?? "—"}</b>
+                  </span>
+                  <span>
+                    Spread{" "}
+                    <b>
+                      {typeof q[symbol].ask === "number"
+                        ? (q[symbol].ask! - q[symbol].price).toFixed(
+                            q[symbol].digits,
+                          )
+                        : "—"}
+                    </b>
+                  </span>
+                  <small>
+                    Updated {stamp(q[symbol].stamp / 1000, p.zone)} ·{" "}
+                    {Math.max(0, Math.floor((now - q[symbol].stamp) / 1000))}s
+                    ago
+                  </small>
                 </div>
               )}
               <span>{replay ? "Replay" : state(symbol)}</span>
@@ -1521,12 +1706,26 @@ export default function Terminal({
           {entry("Calendar", CalendarDays)}
           {entry("News", Newspaper)}
           {entry("Sessions", Clock3)}
+          {entry(
+            "Data window",
+            Table2,
+            () => {
+              open("");
+              sidebar(false);
+              inspectData(!inspect);
+            },
+            inspect,
+          )}
           {entry("Drawings", Layers3)}
           {entry("Settings", Settings2)}
           {user.role === "admin" && entry("Administration", Users)}
           {entry("Profile", UserRound)}
         </nav>
-        {panel === "Symbol search" ? (
+        {panel === "Settings" ? (
+          <Picker title="Chart settings" close={() => open("")}>
+            <Preferences p={p} set={update} close={() => open("")} />
+          </Picker>
+        ) : panel === "Symbol search" ? (
           <Picker title="Symbol search" close={() => open("")}>
             <SymbolPicker
               initial={symbolQuery}
@@ -1619,5 +1818,54 @@ export default function Terminal({
         </div>
       )}
     </main>
+  );
+}
+
+function columns(n: number, arrangement: string) {
+  return arrangement === "Rows"
+    ? 1
+    : arrangement === "Columns"
+      ? n
+      : n === 3
+        ? 3
+        : n === 8
+          ? 4
+          : Math.ceil(Math.sqrt(n));
+}
+function ShortcutReference() {
+  const [q, filter] = useState("");
+  const pairs = [
+    ["A–Z except V, T, H", "Search symbols"],
+    ["1–9", "Enter interval · minutes by default"],
+    ["V", "Cursor"],
+    ["T", "Trend line"],
+    ["H", "Horizontal line"],
+    ["Delete", "Remove selection"],
+    ["Ctrl / ⌘ Z", "Undo"],
+    ["Ctrl / ⌘ Shift Z", "Redo"],
+    ["Ctrl / ⌘ S", "Save a layout or template"],
+    ["Space", "Play or pause replay"],
+    ["← / →", "Previous / next replay candle"],
+    ["?", "Show shortcuts"],
+    ["Esc", "Dismiss or cancel"],
+  ];
+  return (
+    <>
+      <input
+        aria-label="Find shortcut"
+        placeholder="Find shortcut"
+        value={q}
+        onChange={(e) => filter(e.target.value)}
+      />
+      {pairs
+        .filter((pair) =>
+          pair.join(" ").toLowerCase().includes(q.toLowerCase()),
+        )
+        .map(([key, label]) => (
+          <p key={key}>
+            <kbd>{key}</kbd> {label}
+          </p>
+        ))}
+    </>
   );
 }

@@ -13,6 +13,7 @@ export function appendQuote(
     (q.stamp < prev.stamp ||
       (q.stamp === prev.stamp &&
         q.price === prev.price &&
+        q.ask === prev.ask &&
         (!q.bar || prev.bar)))
   )
     return prev;

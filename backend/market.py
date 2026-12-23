@@ -255,9 +255,19 @@ class Feed:
         if not math.isfinite(price) or price <= 0 or stamp > now + 5000 or stamp < 1:
             return
         old = self.prices.get(s)
-        if old and stamp < old["stamp"] or (stamp, price) in self.seen[s]:
+        # Never derive an ask from bid, digits, or a presumed spread.
+        ask = None
+        if not isinstance(tick.get("ask"), bool):
+            try:
+                candidate = float(tick["ask"])
+                if math.isfinite(candidate) and candidate >= price:
+                    ask = candidate
+            except (KeyError, TypeError, ValueError, OverflowError):
+                pass
+        event = (stamp, price, ask)
+        if (old and stamp < old["stamp"]) or event in self.seen[s]:
             return
-        self.seen[s].append((stamp, price))
+        self.seen[s].append(event)
         if old and stamp - old["stamp"] > 60000:
             self.gaps += 1
         if stamp > now - 20000:
@@ -268,7 +278,13 @@ class Feed:
             self.digits[s] = max(
                 self.digits[s], min(10, len(str(tick["bid"]).partition(".")[2]))
             )
+        if ask is not None:
+            self.digits[s] = max(
+                self.digits[s], min(10, len(str(tick["ask"]).partition(".")[2]))
+            )
         quote = dict(symbol=s, stamp=stamp, price=price, digits=self.digits[s])
+        if ask is not None:
+            quote["ask"] = ask
         if self.retention:
             self.buffers[s].append((stamp, price))
         bar = self.candles.get(s)

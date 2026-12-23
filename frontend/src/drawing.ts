@@ -109,8 +109,8 @@ export function drawing(
     const right = Math.max(b.x, a.x + 70),
       stop = b.y,
       target = c.y;
-    box(a.x, a.y, right, stop, "#ff546d");
-    box(a.x, a.y, right, target, "#25dca1");
+    box(a.x, a.y, right, stop, "#888888");
+    box(a.x, a.y, right, target, "#c8c8c8");
     line(
       a.x,
       a.y,
@@ -178,7 +178,7 @@ export function drawing(
     ctx.globalAlpha = 1;
     ctx.setLineDash([]);
     for (const p of ps) {
-      ctx.fillStyle = "#111821";
+      ctx.fillStyle = "#111111";
       ctx.beginPath();
       ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
       ctx.fill();

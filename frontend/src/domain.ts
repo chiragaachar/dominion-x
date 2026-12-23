@@ -1,3 +1,11 @@
+import {
+  factory,
+  chartTypes,
+  grids,
+  sources,
+  lines,
+  type Appearance,
+} from "./appearance";
 export const groups = {
   Metals: ["XAUUSD", "XAGUSD"],
   Cryptocurrencies: ["BTCUSD", "ETHUSD"],
@@ -26,7 +34,7 @@ export const names = [
   "New Zealand Dollar / US Dollar",
 ];
 export const frames =
-  "1s 5s 10s 15s 30s 45s 1m 2m 3m 5m 10m 15m 20m 30m 45m 1h 2h 3h 4h 6h 8h 12h 1d 1w 1M".split(
+  "1s 5s 10s 15s 30s 45s 1m 2m 3m 4m 5m 10m 15m 20m 30m 45m 1h 2h 3h 4h 6h 8h 12h 1d 2d 3d 1w 2w 1M 3M 6M 12M".split(
     " ",
   );
 export type Bar = {
@@ -40,6 +48,7 @@ export type Bar = {
 export type Quote = {
   symbol: string;
   price: number;
+  ask?: number;
   stamp: number;
   digits: number;
   bar?: Bar;
@@ -98,6 +107,11 @@ export type Study = {
   color: string;
   frame: string;
   show: boolean;
+  source?: string;
+  width?: number;
+  dash?: string;
+  pane?: string;
+  visibleFrame?: string;
 };
 export const tools = [
   "Trend line",
@@ -134,6 +148,9 @@ export type Shape = Style & {
   tool: string;
   points: Point[];
   locked: boolean;
+  name?: string;
+  hidden?: boolean;
+  frame?: string;
 };
 export type Cell = {
   symbol: string;
@@ -141,14 +158,23 @@ export type Cell = {
   type: string;
   studies: Study[];
 };
-export type Layout = { cells: Cell[]; count: number };
+export type Layout = { cells: Cell[]; count: number; arrangement?: string };
+export type Look = {
+  title: string;
+  appearance: Appearance;
+  type: string;
+  studies: Study[];
+  style: Style;
+  favorite?: boolean;
+};
 export type Template = {
   kind: "layout" | "indicators" | "drawing";
   title: string;
   body: Layout | Study[] | Style;
+  favorite?: boolean;
 };
 export const style: Style = {
-  color: "#82e8cf",
+  color: "#a0a0a0",
   width: 2,
   opacity: 90,
   dash: "Solid",
@@ -157,8 +183,9 @@ export const style: Style = {
   levels: "0,0.236,0.382,0.5,0.618,0.786,1,1.618",
 };
 export const defaults = {
-  cells: symbols.slice(0, 8).map((symbol) => ({
-    symbol,
+  schemaVersion: 2,
+  cells: Array.from({ length: 16 }, (_, i) => ({
+    symbol: symbols[i % symbols.length],
     frame: "15m",
     type: "Candles",
     studies: [] as Study[],
@@ -167,19 +194,20 @@ export const defaults = {
   stars: ["XAUUSD", "BTCUSD", "EURUSD"],
   favFrames: ["1m", "5m", "15m", "1h", "4h", "1d"],
   favStudies: [] as string[],
-  theme: "Dark",
+  ...factory,
   zone: "Asia/Kolkata",
-  grid: true,
-  separators: false,
-  mode: "Linear",
-  up: "#26a69a",
-  down: "#ef5350",
-  wick: "#94a6b5",
-  border: "#778595",
-  customWick: false,
-  customBorder: false,
-  bg: "#131722",
-  gridColor: "#232733",
+  recentFrames: [] as string[],
+  recentSymbols: [] as string[],
+  favoriteTools: [] as string[],
+  watchWidth: 333,
+  arrangement: "Grid",
+  keepDrawing: false,
+  looks: [] as Look[],
+  savedAppearance: null as Appearance | null,
+  defaultLook: "",
+  defaultLayout: "",
+  defaultStudy: "",
+  defaultDrawing: "",
   syncTime: true,
   syncFrame: false,
   syncSymbol: false,
@@ -346,6 +374,13 @@ export function validStudies(x: unknown): x is Study[] {
         s.factor <= 100 &&
         /^#[\da-f]{6}$/i.test(s.color) &&
         typeof s.show === "boolean" &&
+        (s.source === undefined || sources.includes(s.source)) &&
+        (s.width === undefined ||
+          (Number.isInteger(s.width) && s.width >= 1 && s.width <= 4)) &&
+        (s.dash === undefined || lines.includes(s.dash)) &&
+        (s.pane === undefined ||
+          ["Auto", "On price", "Separate"].includes(s.pane)) &&
+        (!s.visibleFrame || validFrame(s.visibleFrame)) &&
         (s.frame === "" || validFrame(s.frame)),
     )
   );
@@ -364,19 +399,26 @@ export function validTemplate(t: Template) {
       typeof style.label === "string" &&
       typeof style.levels === "string" &&
       style.levels.length < 256 &&
-      typeof style.dash === "string"
+      lines.includes(style.dash) &&
+      style.width >= 1 &&
+      style.width <= 12 &&
+      style.size >= 8 &&
+      style.size <= 48 &&
+      style.label.length <= 1024
     );
   return (
     t.kind === "layout" &&
     b &&
-    [1, 2, 4, 8].includes(b.count) &&
+    grids.includes(b.count) &&
     Array.isArray(b.cells) &&
-    b.cells.length === 8 &&
+    [8, 16].includes(b.cells.length) &&
+    b.count <= b.cells.length &&
+    (!b.arrangement || ["Grid", "Rows", "Columns"].includes(b.arrangement)) &&
     b.cells.every(
       (c) =>
         symbols.includes(c.symbol) &&
         validFrame(c.frame) &&
-        ["Candles", "Line", "Heikin Ashi"].includes(c.type) &&
+        chartTypes.includes(c.type) &&
         validStudies(c.studies),
     )
   );
