@@ -138,6 +138,8 @@ export default function Chart(props: Props) {
     canvas = useRef<HTMLCanvasElement>(null),
     chart = useRef<IChartApi | null>(null),
     main = useRef<Main | null>(null);
+  const futureGrid = useRef<ISeriesApi<"Line"> | null>(null);
+  const futureKey = useRef("");
   const [history, setHistory] = useState<Bar[]>([]),
     [sources, setSources] = useState<Record<string, Bar[]>>({}),
     [message, setMessage] = useState("Loading history…"),
@@ -251,9 +253,10 @@ export default function Chart(props: Props) {
       .sort()
       .join(",");
   const playing = !!replay;
+  const displayDigits = /^(BTC|ETH)/.test(symbol) ? 2 : /^(XAU|XAG)|JPY$/.test(symbol) ? 3 : 5;
   const precision =
     p.pricePrecision < 0
-      ? (replay?.digits ?? quote?.digits ?? digits)
+      ? Math.min(replay?.digits ?? quote?.digits ?? digits, displayDigits)
       : p.pricePrecision;
   const precisionRef = useRef(precision);
   precisionRef.current = precision;
@@ -558,6 +561,12 @@ export default function Chart(props: Props) {
                 })
               : ch.addSeries(CandlestickSeries, config);
     main.current = series;
+    // Whitespace-only timestamps extend the native grid without synthetic prices.
+    const future = ch.addSeries(LineSeries, {
+      priceScaleId: side, priceLineVisible: false, lastValueVisible: false,
+      crosshairMarkerVisible: false, lineVisible: false,
+    });
+    futureGrid.current = future;
     first.current = true;
     setReady((v) => v + 1);
     let raf = 0,
@@ -916,6 +925,8 @@ export default function Chart(props: Props) {
       bus?.removeEventListener("cross", sync);
       chart.current = null;
       main.current = null;
+      futureGrid.current = null;
+      futureKey.current = "";
       ch.remove();
     };
   }, [
@@ -1162,6 +1173,15 @@ export default function Chart(props: Props) {
     )
       series.update(convert(view.at(-1)!, view.length - 1) as never);
     else series.setData(view.map(convert) as never);
+    const last = view.at(-1)?.time;
+    const step = period(frame);
+    const key = `${last}:${step}:${playing}`;
+    if (futureKey.current !== key) {
+      futureGrid.current?.setData(last != null && step > 0 && !playing
+        ? Array.from({ length: 512 }, (_, i) => ({ time: ts(last + (i + 1) * step) }))
+        : []);
+      futureKey.current = key;
+    }
     previousStyle.current = perBarStyle;
     lastView.current = view;
     if (view.length && first.current) {
@@ -1178,6 +1198,7 @@ export default function Chart(props: Props) {
   }, [
     view,
     type,
+    frame,
     ready,
     playing,
     p.source,
@@ -1611,6 +1632,7 @@ export default function Chart(props: Props) {
     return () => window.removeEventListener("keydown", key);
   });
   const fullPrecision = quote?.digits ?? replay?.digits ?? digits;
+  const quotePrecision = Math.min(fullPrecision, displayDigits);
   const priceText = context?.point.p.toFixed(fullPrecision);
   const removable = shapes.filter(
     (d) =>
@@ -2002,16 +2024,16 @@ export default function Chart(props: Props) {
         {p.statusLine && p.bidCards && isLive && !replay && quote && (
           <div className="bidCards">
             <span>
-              {quote.price.toFixed(fullPrecision)}
+              {quote.price.toFixed(quotePrecision)}
               <small>BID</small>
             </span>
             {quote.ask != null && (
               <>
                 <small title="Spread">
-                  {(quote.ask - quote.price).toFixed(fullPrecision)}
+                  {(quote.ask - quote.price).toFixed(quotePrecision)}
                 </small>
                 <span>
-                  {quote.ask.toFixed(fullPrecision)}
+                  {quote.ask.toFixed(quotePrecision)}
                   <small>ASK</small>
                 </span>
               </>

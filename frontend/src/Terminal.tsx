@@ -2034,7 +2034,7 @@ export default function Terminal({
               <div>{names[symbols.indexOf(symbol)]} · Exness</div>
               <strong>
                 {!replay && state(symbol) === "Live"
-                  ? q[symbol]?.price.toFixed(q[symbol].digits)
+                  ? q[symbol] ? compactQuote(q[symbol].price, symbol) : "—"
                   : "—"}
               </strong>
               {detail && (
@@ -2045,18 +2045,16 @@ export default function Terminal({
               {!replay && state(symbol) === "Live" && q[symbol] && (
                 <div className="quotes">
                   <span>
-                    Bid <b>{q[symbol].price.toFixed(q[symbol].digits)}</b>
+                    Bid <b>{compactQuote(q[symbol].price, symbol)}</b>
                   </span>
                   <span>
-                    Ask <b>{q[symbol].ask?.toFixed(q[symbol].digits) ?? "—"}</b>
+                    Ask <b>{q[symbol].ask != null ? compactQuote(q[symbol].ask!, symbol) : "—"}</b>
                   </span>
                   <span>
                     Spread{" "}
                     <b>
                       {typeof q[symbol].ask === "number"
-                        ? (q[symbol].ask! - q[symbol].price).toFixed(
-                            q[symbol].digits,
-                          )
+                        ? compactQuote(q[symbol].ask! - q[symbol].price, symbol)
                         : "—"}
                     </b>
                   </span>
