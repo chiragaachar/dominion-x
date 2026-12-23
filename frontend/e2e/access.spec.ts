@@ -689,7 +689,7 @@ test("watchlist shows all 11 quote precisions and resizes without clipping", asy
   const rows = page.locator(".watch .instrument");
   await expect(rows).toHaveCount(11);
   await expect(rows.nth(2)).toContainText("112345.67+2345.67+2.13%");
-  await expect(rows.nth(4)).toContainText("1.05234+0.00200+0.19%");
+  await expect(rows.nth(4)).toContainText("1.05234+0.002+0.19%");
   await expect(page.locator(".symbolDetail")).toContainText("121.03");
   const handle = page.getByRole("separator", { name: "Watchlist width" });
   await handle.press("ArrowLeft");

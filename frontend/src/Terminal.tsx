@@ -963,6 +963,10 @@ export default function Terminal({
       (typeof x === "string" ? x.localeCompare(String(y)) : x - Number(y))
     );
   }
+  function compactQuote(value: number, symbol: string) {
+    const digits = /^(BTC|ETH)/.test(symbol) ? 2 : /^(XAU|XAG)|JPY$/.test(symbol) ? 3 : 5;
+    return Number(value.toFixed(digits)).toString();
+  }
   function dailyChange(s: string) {
     const quote = !replay && state(s) === "Live" ? q[s] : undefined;
     if (!quote || !prev[s]) return null;
@@ -970,7 +974,7 @@ export default function Terminal({
       sign = delta > 0 ? "+" : "";
     return {
       tone: delta >= 0 ? "positive" : "negative",
-      points: sign + delta.toFixed(quote.digits),
+      points: sign + compactQuote(delta, s),
       percent: sign + ((delta / prev[s]) * 100).toFixed(2) + "%",
     };
   }
@@ -1137,16 +1141,16 @@ export default function Terminal({
                         {s}
                       </b>
                       <span>
-                        {price ? price.price.toFixed(price.digits) : "—"}
+                        {price ? compactQuote(price.price, s) : "—"}
                       </span>
                       {quotesView ? (
                         <>
                           <span>
-                            {price?.ask?.toFixed(price.digits) ?? "—"}
+                            {price?.ask != null ? compactQuote(price.ask, s) : "—"}
                           </span>
                           <span>
                             {price?.ask != null
-                              ? (price.ask - price.price).toFixed(price.digits)
+                              ? compactQuote(price.ask - price.price, s)
                               : "—"}
                           </span>
                         </>
