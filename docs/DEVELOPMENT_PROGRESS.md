@@ -47,3 +47,7 @@ The recording release merged in [PR 5](https://github.com/chiragaachar/dominion-
 The next phase adds private custom indicators, visual rules, simulation results and an isolated paper ledger. It reuses the existing chart library and adds MIT editor and parser dependencies. See [licensing](THIRD_PARTY.md), [supported syntax](SCRIPTING.md) and [test evidence](TEST_RESULTS.md). No new SQL, credentials, subscriptions, user changes or data redistribution.
 
 Next, exercise signed-in owner access across actual devices, verify alerts and streaming under reconnects, and compare custom studies against independent fixtures covering sparse history. Add pending order state transitions only with explicit gap and expiration rules. Keep historical tests separate from live accounts and continue the comparison and chart work above.
+
+### Release verification and follow-up
+
+[PR 6](https://github.com/chiragaachar/dominion-x/pull/6) merged at 58fdfa7 after CI and a protected preview. Vercel served the new production styles and notices. Railway skipped the frontend-only release. A production asset test with isolated accounts and prices exposed a slow first-load timeout. The follow-up separates worker startup from the calculation budget. Retest slow connections on the same public assets after promotion. See [test evidence](TEST_RESULTS.md#additional-verification-and-worker-startup-regression).

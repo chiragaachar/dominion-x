@@ -37,7 +37,7 @@ Studio.tsx holds the two clamped floating strips and the transactional drawing e
 
 ## Script and simulation layer
 
-The terminal lazy-loads the analysis panel and CodeMirror on first use. Chart slots publish raw source candles to the active workspace. Replay supplies a slice ending at the cursor. The shared completion filter removes unfinished candles. The [worker](../frontend/src/lab/compute.worker.ts) receives only bounded candle data, text and optional cost assumptions. Attached plots and interactive tests share the same parser and numeric operations. Each run has an independent, cancellable worker. Built-in studies and custom plots allocate distinct panes.
+The terminal lazy-loads the analysis panel and CodeMirror on first use. Chart slots publish raw source candles to the active workspace. Replay supplies a slice ending at the cursor. The shared completion filter removes unfinished candles. The [worker](../frontend/src/lab/compute.worker.ts) receives only bounded candle data, text and optional cost assumptions. Attached plots and interactive tests share the same parser and numeric operations. Each run has an independent, cancellable worker. A ready message starts the execution budget after loading the worker and its imports. A separate 30-second deadline covers startup. Built-in studies and custom plots allocate distinct panes.
 
 The rule builder emits readable source. A saved generated program retains its visual plan if unedited. Restore checks regeneration against source. The simulation engine takes aligned vectors and OHLC data and returns a per-run report. The separate paper ledger accepts only manual confirmed actions. There is no strategy-to-order adapter.
 

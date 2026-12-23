@@ -1483,3 +1483,31 @@ test("analysis panel opens on a phone and saved plots restore in a new workspace
   expect([...t.errors, ...b.errors]).toEqual([]);
   await second.close();
 });
+
+test("a slow first script worker download does not consume calculation time", async ({
+  page,
+  context,
+}) => {
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Script and strategy tools").click();
+  const lab = page.locator(".lab");
+  await expect(lab.locator(".cm-content")).toBeVisible();
+  let delayed = false;
+  await context.route("**/_next/static/chunks/*.js", async (route) => {
+    if (!delayed) {
+      delayed = true;
+      await new Promise((resolve) => setTimeout(resolve, 4400));
+    }
+    await route.continue();
+  });
+  await lab.getByText("Add to chart", { exact: true }).click();
+  await expect(lab.locator(".labNotice")).toContainText("Added to chart", {
+    timeout: 15000,
+  });
+  expect(delayed).toBe(true);
+  await expect(page.locator(".customPlot")).toContainText(
+    "Moving average envelope",
+  );
+  expect(t.errors).toEqual([]);
+});
