@@ -1511,3 +1511,76 @@ test("a slow first script worker download does not consume calculation time", as
   );
   expect(t.errors).toEqual([]);
 });
+
+test("long and short position settings, colours, quantity and cloud persistence", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  const drawings = () =>
+    (
+      t.body()?.draw as
+        | Record<
+            string,
+            {
+              tool: string;
+              points: { p: number; t: number }[];
+              detail?: {
+                position?: {
+                  targetColor: string;
+                  stopColor: string;
+                  accountSize: number;
+                  riskPercent: number;
+                };
+              };
+            }[]
+          >
+        | undefined
+    )?.XAUUSD ?? [];
+  for (const [i, tool] of ["Long position", "Short position"].entries()) {
+    await page.getByLabel("Measurement tools").click();
+    await page.locator(".toolMenu").getByText(tool, { exact: true }).click();
+    const b = (await page.locator(".ink").boundingBox())!;
+    const x = b.x + b.width * (0.2 + i * 0.27),
+      y = b.y + b.height * 0.46;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + b.width * 0.22, y + b.height * 0.11, {
+      steps: 6,
+    });
+    await page.mouse.up();
+    await expect(page.getByTitle("Drawing settings")).toBeVisible();
+    await page.getByTitle("Drawing settings").click();
+    await page.getByLabel("Target colour", { exact: true }).fill("#aaaaaa");
+    await page.getByLabel("Stop colour", { exact: true }).fill("#555555");
+    await page.getByRole("button", { name: "Inputs", exact: true }).click();
+    await page.getByLabel("Account size (quote currency)").fill("5000");
+    await page.getByLabel("Account risk %").fill("2");
+    await expect(page.getByText("Risk budget", { exact: true })).toBeVisible();
+    await expect(page.locator(".objectEditor dd").first()).toHaveText("100");
+    await page.getByRole("button", { name: "OK", exact: true }).click();
+    await expect
+      .poll(() => drawings()[i]?.detail?.position?.riskPercent)
+      .toBe(2);
+    const d = drawings()[i];
+    expect(d.tool).toBe(tool);
+    expect(d.detail?.position).toMatchObject({
+      targetColor: "#aaaaaa",
+      stopColor: "#555555",
+      accountSize: 5000,
+    });
+    expect(d.points[1].t).toBe(d.points[2].t);
+    expect(
+      (d.points[0].p - d.points[1].p) * (i === 0 ? 1 : -1),
+    ).toBeGreaterThan(0);
+    expect(
+      (d.points[2].p - d.points[0].p) * (i === 0 ? 1 : -1),
+    ).toBeGreaterThan(0);
+    await page.getByTitle("Deselect drawing").click();
+  }
+  await page.reload();
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await expect.poll(() => drawings().length).toBe(2);
+  expect(t.errors).toEqual([]);
+});

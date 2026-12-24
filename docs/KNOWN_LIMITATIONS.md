@@ -21,3 +21,7 @@ This release is one phase of the professional terminal. The [checklist](IMPLEMEN
 [The supported grammar and execution model](SCRIPTING.md) govern this release. Pine syntax coverage is partial. Arbitrary imports, external series, unrestricted language constructs and a complete brokerage simulator remain unsupported. Only one custom program is attached per slot. Test settings and reports are local to the mounted panel. Save generated code to retain its rules. Unsaved drafts are lost on reload. No live strategy automation.
 
 The tester uses fixed costs and raw completed source candles. Open prices, intrabar ordering, leverage and variable spread can differ from real fills. Replay accounts clear when rewound or closed. Paper balances use quote currency separately for each symbol, with no broker margin or portfolio conversions. The same data rights and private access gates still apply.
+
+## Position plan scope
+
+Position quantities are illustrative base units computed from the entered account size in the instrument quote currency and the risk percentage. The defaults are 10,000 quote-currency units and 1% risk. The plan does not infer brokerage contract sizes, lot steps, leverage, commissions, spreads, FX conversions or actual account balances. Projected target/stop amounts are not live P&L. At dense zoom levels boundary labels may be suppressed to avoid overlap; coordinates and metrics are available in the settings.

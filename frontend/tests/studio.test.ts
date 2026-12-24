@@ -3,7 +3,14 @@ import assert from "node:assert/strict";
 import { axisPrice, appearanceOf, studioGray } from "../src/appearance";
 import { style } from "../src/domain";
 import { decodeTemplate } from "../src/workspace";
-import { handles, resizeBox, fibPrice } from "../src/drawing";
+import {
+  handles,
+  resizeBox,
+  fibPrice,
+  positionMetrics,
+  positionStyle,
+  resizePosition,
+} from "../src/drawing";
 
 test("axis drops padding after two digits and keeps significant third digit", () => {
   for (const [value, digits, expected] of [
@@ -78,4 +85,94 @@ test("drawing style round trip only accepts bounded visual properties", () => {
   ])
     assert.throws(() => decode(detail));
   assert.equal(appearanceOf(studioGray, true).axisColor, studioGray.axisColor);
+});
+
+test("long and short position plans have symmetric quote-currency risk calculations", () => {
+  for (const [tool, stop, target] of [
+    ["Long position", 95, 110],
+    ["Short position", 105, 90],
+  ] as const) {
+    const d = {
+      ...style,
+      tool,
+      id: "plan",
+      locked: false,
+      detail: { position: { accountSize: 5000, riskPercent: 2 } },
+      points: [
+        { t: 1, p: 100 },
+        { t: 2, p: stop },
+        { t: 2, p: target },
+      ],
+    };
+    assert.deepEqual(positionMetrics(d), {
+      risk: 5,
+      reward: 10,
+      riskAmount: 100,
+      quantity: 20,
+      ratio: 2,
+      targetAmount: 200,
+      riskChange: 5,
+      rewardChange: 10,
+    });
+    assert.equal(
+      positionMetrics({
+        ...d,
+        points: [d.points[0], d.points[0], d.points[2]],
+      }),
+      null,
+    );
+    assert.deepEqual(resizePosition(d.points, 1, { t: 3, p: stop }), [
+      d.points[0],
+      { t: 3, p: stop },
+      { t: 3, p: target },
+    ]);
+    assert.deepEqual(resizePosition(d.points, 2, { t: 4, p: target }), [
+      d.points[0],
+      { t: 4, p: stop },
+      { t: 4, p: target },
+    ]);
+    assert.equal(positionStyle(d).targetColor, "#d4d4d4");
+  }
+});
+
+test("position template round trip accepts separate colours, fills and risk settings", () => {
+  const decode = (position: unknown) =>
+    decodeTemplate(
+      JSON.stringify({
+        version: 2,
+        template: {
+          kind: "drawing",
+          title: "Position",
+          body: { ...style, detail: { position } },
+        },
+      }),
+    );
+  const position = {
+    targetColor: "#123456",
+    stopColor: "#654321",
+    textColor: "#eeeeee",
+    targetFill: 30,
+    stopFill: 42,
+    accountSize: 5000,
+    riskPercent: 2,
+    showMetrics: false,
+    showPrices: true,
+  };
+  assert.deepEqual(
+    (decode(position) as { body: { detail: { position: object } } }).body.detail
+      .position,
+    position,
+  );
+  for (const invalid of [
+    { riskPercent: 0 },
+    { riskPercent: 101 },
+    { accountSize: -1 },
+    { targetFill: 101 },
+    { stopFill: 1.2 },
+    { targetColor: "red" },
+    { unknown: true },
+    { showMetrics: "true" },
+  ]) {
+    assert.throws(() => decode(invalid));
+  }
 });
