@@ -102,3 +102,7 @@ The [worker fix](https://github.com/chiragaachar/dominion-x/pull/7) passed the [
 ## Long and short position drawing update · 24 December 2026
 
 Local typecheck, lint, production build and all 36 frontend unit tests passed. The targeted Chromium scenario passed for both long and short tools, including independent colours, risk budget, correct direction and persisted workspace settings. The calculation tests independently cover opposite trade directions and reject invalid preferences on drawing-template import. Browser fixtures use isolated synthetic data, not live Exness prices or real members. See GitHub CI for regression and deployment status.
+
+## XAUUSD247 catalog update · 24 December 2026
+
+Local production build, TypeScript, ESLint, 36 frontend unit tests, 52 backend tests, Ruff and the PostgreSQL permission/constraint harness passed. Regression cases cover exact and suffixed gold symbols, ambiguous/missing names, independent ticks and status, historical routing and alert ownership. Browser and production evidence must be checked in CI and Railway. All local market fixtures are synthetic and do not prove account-specific live availability.

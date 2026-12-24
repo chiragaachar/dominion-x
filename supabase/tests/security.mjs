@@ -11,6 +11,7 @@ create function auth.jwt() returns jsonb language sql as $$select jsonb_build_ob
 grant usage on schema auth to authenticated;`)
 await db.exec(readFileSync(new URL('../migrations/202612220001_dominion.sql',import.meta.url),'utf8'))
 await db.exec(readFileSync(new URL('../migrations/202612230001_first_administrator.sql',import.meta.url),'utf8'))
+await db.exec(readFileSync(new URL('../migrations/202612240001_xauusd247.sql',import.meta.url),'utf8'))
 for (let i=1;i<=4;i++)await db.exec(`insert into auth.users values('${id(i)}','test${i}@example.invalid',null,null,null);insert into auth.sessions values('${id(i)}','${id(i)}',null)`)
 await db.exec(`insert into dx_private.first_admin(nominated,email_digest) select id,sha256(convert_to(lower(email),'UTF8')) from profiles where id='${id(1)}';
 update auth.users set email_confirmed_at=now() where id!='${id(1)}'; insert into dx_private.worker values(sha256(convert_to('test-only','UTF8')))`)
@@ -40,6 +41,9 @@ const [a]=(await db.query("select alert_worker('test-only') rules")).rows[0].rul
 for(let i=0;i<2;i++)await db.query("select alert_worker('test-only',$1,$2,1,'test')",[a.id,a.version])
 await as(2);await count('notifications',1)
 assert.equal((await db.query('select enabled from alerts')).rows[0].enabled,false)
+await db.exec("insert into alerts(symbol,frame,source,period,direction,level) values('XAUUSD247','1m','Price',14,'above',100)")
+await assert.rejects(db.exec("insert into alerts(symbol,frame,source,period,direction,level) values('OTHER','1m','Price',14,'above',100)"))
+await count('alerts',2);await as(3);await count('alerts',0)
 await as(1);await db.exec(`update profiles set status='suspended' where id='${id(2)}'`)
 await as(2);await count('workspaces',0);await count('shares',0);await count('notifications',0)
 await db.exec("reset role;delete from auth.sessions")

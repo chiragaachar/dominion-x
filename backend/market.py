@@ -22,6 +22,7 @@ from screen import screen_daily
 SYMBOLS = [
     "XAUUSD",
     "XAGUSD",
+    "XAUUSD247",
     "BTCUSD",
     "ETHUSD",
     "EURUSD",
@@ -143,17 +144,27 @@ def aggregate(rows, f):
 
 
 def resolve(names):
+    # Assign each broker identifier to the longest matching canonical ticker.
+    # XAUUSD247 is an independent instrument, never a suffix of XAUUSD.
+    candidates = {s: set() for s in SYMBOLS}
+    ordered = sorted(SYMBOLS, key=len, reverse=True)
+    for name in names:
+        if not isinstance(name, str):
+            continue
+        for s in ordered:
+            if name.startswith(s):
+                if re.fullmatch(s + r"[a-zA-Z0-9._-]{0,5}", name):
+                    candidates[s].add(name)
+                # Do not fall back to a shorter symbol if the longest
+                # canonical prefix has an unsupported suffix.
+                break
     found = {}
     for s in SYMBOLS:
-        matches = [
-            x
-            for x in names
-            if isinstance(x, str) and re.fullmatch(s + r"[a-zA-Z0-9._-]{0,5}", x)
-        ]
+        matches = candidates[s]
         if s in matches:
             found[s] = s
         elif len(matches) == 1:
-            found[s] = matches[0]
+            found[s] = next(iter(matches))
     return found
 
 
@@ -471,8 +482,8 @@ class Feed:
             self.event("signed_limits")
             self.stage = "symbols"
             self.mapping = resolve(self.rest(self.base + "/instruments")["instruments"])
-            for symbol in self.mapping:
-                self.event("resolved", symbol)
+            for symbol in SYMBOLS:
+                self.event("resolved" if symbol in self.mapping else "unresolved", symbol)
             if not self.mapping:
                 raise ValueError()
 

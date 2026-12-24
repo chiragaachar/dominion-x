@@ -160,7 +160,7 @@ export function Screener({
       <div className="screenFilters">
         <input
           type="search"
-          placeholder="Search 11 instruments"
+          placeholder={`Search ${symbols.length} instruments`}
           value={text}
           onChange={(e) => find(e.target.value)}
         />

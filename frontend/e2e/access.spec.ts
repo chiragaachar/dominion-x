@@ -96,13 +96,23 @@ async function fixture(
   await page.routeWebSocket("wss://test-dx.example/**", (ws) => {
     if (mode === "watch") {
       // Isolated browser data exercises narrow columns and variable precision.
-      const quotes = symbols.map((symbol, i) => ({
-        symbol,
-        stamp: liveStamp,
-        price: i === 2 ? 112345.67 : i < 4 ? 121.03 + i : 1.01234 + i / 100,
-        ask: i === 0 ? 121.05 : undefined,
-        digits: i < 4 ? 2 : 5,
-      }));
+      const quotes = symbols.map((symbol) => {
+        const i = symbols.filter((s) => s !== "XAUUSD247").indexOf(symbol);
+        return {
+          symbol,
+          stamp: liveStamp,
+          price:
+            symbol === "XAUUSD247"
+              ? 122.45
+              : i === 2
+                ? 112345.67
+                : i < 4
+                  ? 121.03 + i
+                  : 1.01234 + i / 100,
+          ask: i === 0 ? 121.05 : undefined,
+          digits: i < 4 ? 2 : 5,
+        };
+      });
       ws.onMessage(() =>
         ws.send(
           JSON.stringify({
@@ -113,12 +123,17 @@ async function fixture(
             },
             states: Object.fromEntries(symbols.map((s) => [s, "Live"])),
             previous: Object.fromEntries(
-              quotes.map(({ symbol, price }, i) => [
-                symbol,
-                i === 2
-                  ? 110000
-                  : price + (i % 2 ? 0.001 : -0.002) * (i < 4 ? 1000 : 1),
-              ]),
+              quotes.map(({ symbol, price }) => {
+                const i = symbols
+                  .filter((s) => s !== "XAUUSD247")
+                  .indexOf(symbol);
+                return [
+                  symbol,
+                  i === 2
+                    ? 110000
+                    : price + (i % 2 ? 0.001 : -0.002) * (i < 4 ? 1000 : 1),
+                ];
+              }),
             ),
           }),
         ),
@@ -454,12 +469,12 @@ test("administrator can inspect availability and manage only member profiles", a
   const panel = page.locator(".panel");
   await expect(panel.locator(".monitor")).toContainText("Community data Off");
   await expect(panel.locator(".healthStats b")).toHaveText([
-    "0/11",
-    "0/11",
-    "0/11",
+    "0/12",
+    "0/12",
+    "0/12",
   ]);
   await panel.getByText("Instrument status").click();
-  await expect(panel.locator("tbody tr")).toHaveCount(11);
+  await expect(panel.locator("tbody tr")).toHaveCount(12);
   await expect(panel.locator("tbody tr").first()).toContainText("Unavailable");
   await panel.getByText("Instrument status").click();
   await expect(
@@ -542,14 +557,14 @@ test("chart toolbar searches, sorts, changes intervals and edits studies", async
   await page.getByTitle("Symbol search", { exact: true }).click();
   const search = page.getByRole("searchbox", { name: "Search symbols" });
   await expect(search).toBeFocused();
-  await expect(page.locator(".symbolRows button")).toHaveCount(11);
+  await expect(page.locator(".symbolRows button")).toHaveCount(12);
   if (process.env.DX_SHOTS)
     await page.screenshot({
       animations: "disabled",
       path: "../../symbols.png",
     });
   await page.getByRole("dialog").getByText("Metals", { exact: true }).click();
-  await expect(page.locator(".symbolRows button")).toHaveCount(2);
+  await expect(page.locator(".symbolRows button")).toHaveCount(3);
   await search.press("ArrowDown");
   await search.press("Enter");
   await expect(page.locator(".legend b")).toHaveText("XAGUSD");
@@ -682,27 +697,40 @@ test("phone chart keeps the interval visible and opens drawing tools on demand",
   expect(t.errors).toEqual([]);
 });
 
-test("watchlist shows all 11 quote precisions and resizes without clipping", async ({
+test("watchlist shows all 12 quote precisions and resizes without clipping", async ({
   page,
 }) => {
   const t = await fixture(page, "approved", "watch");
   const rows = page.locator(".watch .instrument");
-  await expect(rows).toHaveCount(11);
-  await expect(rows.nth(2)).toContainText("112345.67+2345.67+2.13%");
-  await expect(rows.nth(4)).toContainText("1.05234+0.002+0.19%");
+  await expect(rows).toHaveCount(12);
+  await expect(rows.filter({ hasText: "BTCUSD" })).toContainText(
+    "112345.67+2345.67+2.13%",
+  );
+  await expect(rows.filter({ hasText: "EURUSD" })).toContainText(
+    "1.05234+0.002+0.19%",
+  );
   await expect(page.locator(".symbolDetail")).toContainText("121.03");
+  await rows.filter({ hasText: "XAUUSD247" }).click();
+  await expect(page.locator(".legend b")).toHaveText("XAUUSD247");
+  await expect(page.locator(".symbolDetail")).toContainText("122.45");
+  await page.getByTitle("Symbol search", { exact: true }).click();
+  await page
+    .getByRole("searchbox", { name: "Search symbols" })
+    .fill("XAUUSD247");
+  await expect(page.locator(".symbolRows button")).toHaveCount(1);
+  await page.locator(".symbolRows button").click();
   const handle = page.getByRole("separator", { name: "Watchlist width" });
   await handle.press("ArrowLeft");
   await expect(page.locator(".watch")).toHaveCSS("width", "349px");
   await handle.dblclick();
   await expect(page.locator(".watch")).toHaveCSS("width", "333px");
   await page.getByTitle("Sort by Last").click();
-  await expect(rows.nth(2)).toContainText("ETHUSD");
+  await expect(rows.nth(3)).toContainText("ETHUSD");
   await page.getByTitle("Sort by Last").click();
-  await expect(rows.nth(2)).toContainText("BTCUSD");
+  await expect(rows.nth(3)).toContainText("BTCUSD");
   await page.setViewportSize({ width: 360, height: 780 });
   await page.getByTitle("Watchlist", { exact: true }).click();
-  await expect(rows).toHaveCount(11);
+  await expect(rows).toHaveCount(12);
   await expect(handle).toBeHidden();
   expect(
     await rows.evaluateAll((rs) =>
@@ -858,7 +886,7 @@ test("named lists keep order and columns in an independent browser and reject fo
   page.once("dialog", (d) => d.accept("Metals desk"));
   await page.getByTitle("New watchlist").click();
   for (const name of ["XAUUSD", "XAGUSD"])
-    await page.locator(".symbolsGrid").getByText(name).click();
+    await page.locator(".symbolsGrid").getByText(name, { exact: true }).click();
   await page.getByLabel("Watchlist columns").selectOption("Quotes");
   const rows = page.locator(".instrument");
   await expect(rows).toHaveCount(2);
@@ -1070,7 +1098,7 @@ test("screener handles absent studies, thresholds, saved filters, order and symb
   const t = await fixture(page, "approved", "watch");
   await page.getByTitle("Screener", { exact: true }).click();
   const rows = page.locator(".screenTable tbody tr");
-  await expect(rows).toHaveCount(11);
+  await expect(rows).toHaveCount(12);
   await page.getByLabel("Screen metric").selectOption("rsi");
   await page.getByLabel("Threshold").fill("50");
   await expect(rows).toHaveCount(1);
@@ -1082,7 +1110,7 @@ test("screener handles absent studies, thresholds, saved filters, order and symb
   page.once("dialog", (d) => d.accept("Momentum"));
   await page.getByTitle("Save screen").click();
   await page.getByText("Reset", { exact: true }).click();
-  await expect(rows).toHaveCount(11);
+  await expect(rows).toHaveCount(12);
   await page.getByLabel("Screener presets").selectOption("Momentum");
   await expect(rows).toHaveCount(1);
   await page.getByLabel("Comparison", { exact: true }).selectOption("<");
@@ -1179,10 +1207,10 @@ test("recorded two-click tools, eight-handle box, transient ruler and floating b
   await page.locator(".jumpForm button").click();
   await expect(page.locator(".jumpForm")).toHaveCount(0);
   await page.getByTitle("Flatten watchlist").click();
-  await expect(page.locator(".watch .instrument")).toHaveCount(11);
+  await expect(page.locator(".watch .instrument")).toHaveCount(12);
   await page.getByTitle("Filter instruments").click();
   await page.getByPlaceholder("Find instrument").fill("XAU");
-  await expect(page.locator(".watch .instrument")).toHaveCount(1);
+  await expect(page.locator(".watch .instrument")).toHaveCount(2);
   expect(drawings().length).toBe(2);
   expect(t.errors).toEqual([]);
 });
@@ -1262,7 +1290,7 @@ test("compact desktop reference, shortcuts, Escape and loaded candle table", asy
     "background-color",
     "rgb(183, 183, 183)",
   );
-  await expect(page.locator(".watch .instrument")).toHaveCount(11);
+  await expect(page.locator(".watch .instrument")).toHaveCount(12);
   await expect(page.getByTitle("Favorite tool · Rectangle")).toBeInViewport();
   const chart = page.locator(".surface");
   const shot = async (name: string) => {

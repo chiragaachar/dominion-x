@@ -9,7 +9,7 @@ import {
   type Appearance,
 } from "./appearance";
 export const groups = {
-  Metals: ["XAUUSD", "XAGUSD"],
+  Metals: ["XAUUSD", "XAGUSD", "XAUUSD247"],
   Cryptocurrencies: ["BTCUSD", "ETHUSD"],
   "Forex majors": [
     "EURUSD",
@@ -25,6 +25,7 @@ export const symbols = Object.values(groups).flat();
 export const names = [
   "Gold / US Dollar",
   "Silver / US Dollar",
+  "Gold / US Dollar · 7-day",
   "Bitcoin / US Dollar",
   "Ether / US Dollar",
   "Euro / US Dollar",
