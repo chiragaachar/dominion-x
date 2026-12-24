@@ -5,11 +5,14 @@ import {
   style,
   type Shape,
   type Detail,
+  type PositionStyle,
+  validPositionStyle,
   type Style,
   type Template,
 } from "./domain";
 import { Picker } from "./ChartControls";
 import { DrawingStyle } from "./Panels";
+import { positionStyle, positionMetrics, positionNumber } from "./drawing";
 
 type Spot = { x: number; y: number };
 export function Floating({
@@ -149,6 +152,9 @@ export function DrawingEditor({
   const opt = d.detail ?? {},
     fib = d.tool === "Fib retracement" || d.tool === "Fib extension",
     rect = d.tool === "Rectangle",
+    position = d.tool.endsWith("position"),
+    cfg = positionStyle(d),
+    metrics = positionMetrics(d),
     levels = d.levels.split(","),
     disabled = opt.disabled ?? [];
   const edit = (patch: Partial<Shape>) => {
@@ -156,6 +162,8 @@ export function DrawingEditor({
     warn("");
   };
   const change = (patch: Detail) => edit({ detail: { ...opt, ...patch } });
+  const positionChange = (patch: Partial<PositionStyle>) =>
+    change({ position: { ...cfg, ...opt.position, ...patch } });
   function apply() {
     if (
       fib &&
@@ -184,7 +192,11 @@ export function DrawingEditor({
     if (d.tool.endsWith("position")) {
       const [a, b, c] = d.points,
         dir = d.tool === "Long position" ? 1 : -1;
-      if ((a.p - b.p) * dir <= 0 || (c.p - a.p) * dir <= 0)
+      if (opt.position && !validPositionStyle(opt.position))
+        return warn(
+          "Enter a positive account size (up to 1 trillion) and risk between 0 and 100%.",
+        );
+      if ((a.p - b.p) * dir <= 0 || (c.p - a.p) * dir <= 0 || !metrics)
         return warn("Check the stop and target against entry.");
     }
     save(d);
@@ -210,6 +222,7 @@ export function DrawingEditor({
   const colors = levels.map((_, i) => opt.levelColors?.[i] ?? d.color);
   const tabs = [
     "Style",
+    ...(position ? ["Inputs"] : []),
     ...(["Freehand", "Brush"].includes(d.tool) ? [] : ["Coordinates"]),
     "Visibility",
   ];
@@ -370,11 +383,135 @@ export function DrawingEditor({
                 {opt.fill ?? (rect ? 17 : 0)}%
               </label>
             )}
+            {position && (
+              <>
+                <div className="formGrid">
+                  {(
+                    [
+                      ["Target colour", "targetColor"],
+                      ["Stop colour", "stopColor"],
+                      ["Label text colour", "textColor"],
+                    ] as const
+                  ).map(([label, key]) => (
+                    <label key={key}>
+                      {label}
+                      <input
+                        type="color"
+                        value={cfg[key]}
+                        onChange={(e) =>
+                          positionChange({ [key]: e.target.value })
+                        }
+                      />
+                    </label>
+                  ))}
+                  {(
+                    [
+                      ["Target fill %", "targetFill"],
+                      ["Stop fill %", "stopFill"],
+                    ] as const
+                  ).map(([label, key]) => (
+                    <label key={key}>
+                      {label}
+                      <input
+                        type="range"
+                        min="0"
+                        max="100"
+                        value={cfg[key]}
+                        onChange={(e) =>
+                          positionChange({ [key]: +e.target.value })
+                        }
+                      />
+                      {cfg[key]}%
+                    </label>
+                  ))}
+                </div>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={cfg.showMetrics}
+                    onChange={(e) =>
+                      positionChange({ showMetrics: e.target.checked })
+                    }
+                  />{" "}
+                  Show risk, reward and quantity
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={cfg.showPrices}
+                    onChange={(e) =>
+                      positionChange({ showPrices: e.target.checked })
+                    }
+                  />{" "}
+                  Show entry, stop and target prices
+                </label>
+              </>
+            )}
             <DrawingStyle
               s={d}
               update={edit}
               levels={d.tool.startsWith("Fib") && !fib}
             />
+          </>
+        ) : tab === "Inputs" && position ? (
+          <>
+            <div className="formGrid">
+              <label>
+                Account size (quote currency)
+                <input
+                  type="number"
+                  min="0.01"
+                  max="1000000000000"
+                  step="any"
+                  value={
+                    Number.isFinite(
+                      opt.position?.accountSize ?? cfg.accountSize,
+                    )
+                      ? (opt.position?.accountSize ?? cfg.accountSize)
+                      : ""
+                  }
+                  onChange={(e) =>
+                    positionChange({ accountSize: e.target.valueAsNumber })
+                  }
+                />
+              </label>
+              <label>
+                Account risk %
+                <input
+                  type="number"
+                  min="0.0001"
+                  max="100"
+                  step="any"
+                  value={
+                    Number.isFinite(
+                      opt.position?.riskPercent ?? cfg.riskPercent,
+                    )
+                      ? (opt.position?.riskPercent ?? cfg.riskPercent)
+                      : ""
+                  }
+                  onChange={(e) =>
+                    positionChange({ riskPercent: e.target.valueAsNumber })
+                  }
+                />
+              </label>
+            </div>
+            {metrics && (!opt.position || validPositionStyle(opt.position)) && (
+              <dl className="positionSummary">
+                <dt>Risk budget</dt>
+                <dd>{positionNumber(metrics.riskAmount, 2)}</dd>
+                <dt>Estimated quantity (units)</dt>
+                <dd>{positionNumber(metrics.quantity)}</dd>
+                <dt>Projected target gain</dt>
+                <dd>{positionNumber(metrics.targetAmount, 2)}</dd>
+                <dt>Risk / reward</dt>
+                <dd>1 : {metrics.ratio.toFixed(2)}</dd>
+              </dl>
+            )}
+            <p className="positionNote">
+              Illustrative measurement in the instrument’s quote currency.
+              Quantity is in base units, not broker lots. Spread, fees, leverage
+              and currency conversion are excluded. No order is placed.
+            </p>
           </>
         ) : tab === "Coordinates" ? (
           d.points.map(({ p, t }, i) => (
@@ -397,7 +534,11 @@ export function DrawingEditor({
                 />
               </label>
               <label>
-                UTC {i + 1}
+                {position
+                  ? i === 0
+                    ? "Start (UTC)"
+                    : "End (UTC)"
+                  : "UTC " + (i + 1)}
                 <input
                   type="datetime-local"
                   step="1"
@@ -409,7 +550,7 @@ export function DrawingEditor({
                   onChange={(e) =>
                     edit({
                       points: d.points.map((q, j) =>
-                        j === i
+                        j === i || (position && i > 0 && j > 0)
                           ? { ...q, t: e.target.valueAsNumber / 1000 }
                           : q,
                       ),

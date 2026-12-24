@@ -1,4 +1,11 @@
-import { Shape, Point, Style, Bar } from "./domain";
+import {
+  Shape,
+  Point,
+  Style,
+  Bar,
+  positionDefaults,
+  validPositionStyle,
+} from "./domain";
 export type XY = { x: number; y: number };
 export const dist = (a: XY, b: XY) => Math.hypot(a.x - b.x, a.y - b.y);
 export function segment(p: XY, a: XY, b: XY) {
@@ -20,6 +27,57 @@ export function snap(p: number, b: Bar) {
 }
 export function rr(a: Point, b: Point, c: Point) {
   return Math.abs(c.p - a.p) / Math.abs(b.p - a.p);
+}
+// Position drawings are quote-currency measurements, not broker orders.
+export function positionStyle(d: Shape) {
+  const v = d.detail?.position;
+  return { ...positionDefaults, ...(validPositionStyle(v) ? v : {}) };
+}
+export function positionMetrics(d: Shape) {
+  const [entry, stop, target] = d.points;
+  if (
+    !entry ||
+    !stop ||
+    !target ||
+    ![entry, stop, target].every((p) => Number.isFinite(p.p) && p.p > 0)
+  )
+    return null;
+  const direction = d.tool === "Long position" ? 1 : -1;
+  const risk = (entry.p - stop.p) * direction;
+  const reward = (target.p - entry.p) * direction;
+  if (risk <= 0 || reward <= 0) return null;
+  const { accountSize, riskPercent } = positionStyle(d);
+  const riskAmount = (accountSize * riskPercent) / 100;
+  const quantity = riskAmount / risk;
+  const ratio = reward / risk;
+  const targetAmount = quantity * reward;
+  if (![quantity, ratio, targetAmount].every(Number.isFinite)) return null;
+  return {
+    risk,
+    reward,
+    riskAmount,
+    quantity,
+    ratio,
+    targetAmount,
+    riskChange: (risk / entry.p) * 100,
+    rewardChange: (reward / entry.p) * 100,
+  };
+}
+export function resizePosition(
+  points: Point[],
+  handle: number,
+  q: Point,
+): Point[] {
+  const [a, b, c] = points;
+  if (handle === 1) return [a, q, { ...c, t: q.t }];
+  if (handle === 2) return [a, { ...b, t: q.t }, q];
+  return points;
+}
+export function positionNumber(n: number, digits = 4) {
+  return n.toLocaleString("en-US", {
+    maximumFractionDigits: digits,
+    useGrouping: true,
+  });
 }
 // Handle order is anchor-relative, so crossing an opposite edge never swaps the dragged corner.
 export function handles(a: XY, b: XY) {
@@ -59,6 +117,7 @@ export function drawing(
   h: number,
   selected = false,
   pick?: XY,
+  priceDigits = 5,
 ) {
   const ps = d.points.map(xy),
     [a, b = a, c = b] = ps,
@@ -303,35 +362,101 @@ export function drawing(
       }
     }
   } else if (t.endsWith("position")) {
-    const right = Math.max(b.x, a.x + 70),
+    const left = Math.min(a.x, b.x, c.x),
+      right = Math.max(a.x, b.x, c.x),
       stop = b.y,
-      target = c.y;
-    box(a.x, a.y, right, stop, "#888888");
-    box(a.x, a.y, right, target, "#c8c8c8");
-    line(
-      a.x,
-      a.y,
-      right,
-      a.y,
-      "R/R  " +
-        (d.points[0].p === d.points[1].p
-          ? "—"
-          : rr(d.points[0], d.points[1], d.points[2]).toFixed(2)),
-    );
-    line(
-      a.x,
-      stop,
-      right,
-      stop,
-      "Risk  " + Math.abs(d.points[1].p - d.points[0].p).toPrecision(5),
-    );
-    line(
-      a.x,
-      target,
-      right,
-      target,
-      "Reward  " + Math.abs(d.points[2].p - d.points[0].p).toPrecision(5),
-    );
+      target = c.y,
+      cfg = positionStyle(d),
+      m = positionMetrics(d);
+    box(left, a.y, right, stop, cfg.stopColor, cfg.stopFill);
+    box(left, a.y, right, target, cfg.targetColor, cfg.targetFill);
+    ctx.strokeStyle = cfg.stopColor;
+    line(left, stop, right, stop);
+    ctx.strokeStyle = cfg.targetColor;
+    line(left, target, right, target);
+    ctx.strokeStyle = d.color;
+    line(left, a.y, right, a.y);
+    if (m && (cfg.showMetrics || cfg.showPrices)) {
+      const fmt = (n: number) => positionNumber(n, priceDigits);
+      const amount = (n: number) => positionNumber(n, 2);
+      const center = Math.max(0, Math.min(w, (left + right) / 2));
+      // Distinct compact labels sit at the plan boundaries, avoiding the chart's native axes.
+      const tag = (rows: string[], y: number, color: string, edge: number) => {
+        if (!rows.length) return;
+        const height = rows.length * (d.size + 4) + 10;
+        const width = Math.min(
+          w,
+          Math.max(...rows.map((row) => ctx.measureText(row).width)) + 16,
+        );
+        const x = Math.max(0, Math.min(w - width, center - width / 2));
+        const top = Math.max(
+          0,
+          Math.min(
+            h - height,
+            edge < 0 ? y - height - 4 : edge > 0 ? y + 4 : y - height / 2,
+          ),
+        );
+        ctx.save();
+        ctx.fillStyle = "#111111";
+        ctx.globalAlpha = d.opacity / 100;
+        ctx.fillRect(x, top, width, height);
+        ctx.strokeStyle = color;
+        ctx.setLineDash([]);
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 0.5, top + 0.5, width - 1, height - 1);
+        ctx.fillStyle = cfg.textColor;
+        ctx.textAlign = "center";
+        rows.forEach((row, i) =>
+          ctx.fillText(
+            row,
+            x + width / 2,
+            top + d.size + 5 + i * (d.size + 4),
+            Math.max(1, width - 12),
+          ),
+        );
+        ctx.restore();
+      };
+      const targetRows = [],
+        stopRows = [],
+        entryRows = [];
+      if (cfg.showPrices) {
+        targetRows.push("Target  " + fmt(d.points[2].p));
+        stopRows.push("Stop  " + fmt(d.points[1].p));
+        entryRows.push(
+          (t === "Long position" ? "LONG" : "SHORT") +
+            " · Entry  " +
+            fmt(d.points[0].p),
+        );
+      }
+      if (cfg.showMetrics) {
+        targetRows.push(
+          "+" +
+            fmt(m.reward) +
+            " (" +
+            m.rewardChange.toFixed(2) +
+            "%) · +" +
+            amount(m.targetAmount),
+        );
+        stopRows.push(
+          "−" +
+            fmt(m.risk) +
+            " (" +
+            m.riskChange.toFixed(2) +
+            "%) · −" +
+            amount(m.riskAmount),
+        );
+        entryRows.push(
+          "R/R " + m.ratio.toFixed(2) + " · Qty " + positionNumber(m.quantity),
+        );
+      }
+      // At dense zoom levels render only the entry summary instead of overlapping labels.
+      const rowsHeight = (rows: string[]) => rows.length * (d.size + 4) + 10;
+      tag(entryRows, a.y, d.color, 0);
+      if (Math.abs(target - a.y) > rowsHeight(entryRows) / 2 + 8)
+        tag(targetRows, target, cfg.targetColor, Math.sign(target - a.y));
+      if (Math.abs(stop - a.y) > rowsHeight(entryRows) / 2 + 8)
+        tag(stopRows, stop, cfg.stopColor, Math.sign(stop - a.y));
+    }
   } else if (t === "Text") {
     ctx.fillText(d.label, a.x, a.y);
     if (
@@ -429,7 +554,10 @@ export function stretch(s: Shape, p: Point, offset: Point): Shape {
   if (s.points.length === 1) return { ...s, points: [p] };
   if (s.tool.endsWith("position")) {
     const dir = s.tool === "Long position" ? 1 : -1,
-      delta = Math.abs(a.p - p.p) || Math.abs(offset.p - a.p) || a.p * 0.001;
+      delta = Math.min(
+        Math.abs(a.p - p.p) || Math.abs(offset.p - a.p) || a.p * 0.001,
+        a.p * (dir === 1 ? 0.99 : 0.49),
+      );
     return {
       ...s,
       points: [

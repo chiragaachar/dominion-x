@@ -98,3 +98,7 @@ The [worker fix](https://github.com/chiragaachar/dominion-x/pull/7) passed the [
 - A Chromium check retrieved 28 public assets from the production origin through a TLS-verifying HTTP client. Supabase identity and storage, history and WebSocket data were isolated fixtures. The worker and its dependency took 2.02 and 2.52 seconds on the first load. The editor attached the envelope, a generated backtest displayed equity and trades, and a closed market disabled paper fills. Zero page errors. No real login or live account orders were attempted.
 - Railway skipped the frontend-only commits. The service at 98dbac1 returned healthy. Anonymous administrator and history requests returned 401. No additional database migrations. Verify private two-device behavior with the owner and compare tick timestamps before certifying live use. Redistribution remains gated.
 - The [main workflow](https://github.com/chiragaachar/dominion-x/actions/runs/51384270982) passed on the deployed revision after merge.
+
+## Long and short position drawing update · 24 December 2026
+
+Local typecheck, lint, production build and all 36 frontend unit tests passed. The targeted Chromium scenario passed for both long and short tools, including independent colours, risk budget, correct direction and persisted workspace settings. The calculation tests independently cover opposite trade directions and reject invalid preferences on drawing-template import. Browser fixtures use isolated synthetic data, not live Exness prices or real members. See GitHub CI for regression and deployment status.

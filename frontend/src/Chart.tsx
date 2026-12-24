@@ -67,6 +67,7 @@ import { fillBand, Band } from "./cloudBand";
 import {
   handles,
   resizeBox,
+  resizePosition,
   drawing,
   dist,
   newDrawing,
@@ -253,7 +254,11 @@ export default function Chart(props: Props) {
       .sort()
       .join(",");
   const playing = !!replay;
-  const displayDigits = /^(BTC|ETH)/.test(symbol) ? 2 : /^(XAU|XAG)|JPY$/.test(symbol) ? 3 : 5;
+  const displayDigits = /^(BTC|ETH)/.test(symbol)
+    ? 2
+    : /^(XAU|XAG)|JPY$/.test(symbol)
+      ? 3
+      : 5;
   const precision =
     p.pricePrecision < 0
       ? Math.min(replay?.digits ?? quote?.digits ?? digits, displayDigits)
@@ -486,7 +491,7 @@ export default function Chart(props: Props) {
             !d.hidden &&
             (!d.frame || d.frame === v.cell.frame) &&
             (!v.replay || d.points.every((pt) => pt.t <= end.time)) &&
-            drawing(ctx, d, xy, width, height, false, at),
+            drawing(ctx, d, xy, width, height, false, at, precisionRef.current),
         );
       repaint.current();
       return hit;
@@ -563,8 +568,11 @@ export default function Chart(props: Props) {
     main.current = series;
     // Whitespace-only timestamps extend the native grid without synthetic prices.
     const future = ch.addSeries(LineSeries, {
-      priceScaleId: side, priceLineVisible: false, lastValueVisible: false,
-      crosshairMarkerVisible: false, lineVisible: false,
+      priceScaleId: side,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false,
+      lineVisible: false,
     });
     futureGrid.current = future;
     first.current = true;
@@ -712,11 +720,29 @@ export default function Chart(props: Props) {
             (!v.replay ||
               d.points.every((pt) => pt.t <= raw.current.at(-1)!.time))
           )
-            drawing(ctx, d, xy, w, h, v.active && d.id === v.selected);
+            drawing(
+              ctx,
+              d,
+              xy,
+              w,
+              h,
+              v.active && d.id === v.selected,
+              undefined,
+              precisionRef.current,
+            );
         const measure =
           draft.current?.tool === "Measure" ? draft.current : ruler.current;
         if (draft.current && draft.current.tool !== "Measure")
-          drawing(ctx, draft.current, xy, w, h, true);
+          drawing(
+            ctx,
+            draft.current,
+            xy,
+            w,
+            h,
+            true,
+            undefined,
+            precisionRef.current,
+          );
         if (measure) {
           const [a, b] = measure.points,
             l = xy(a),
@@ -1177,9 +1203,13 @@ export default function Chart(props: Props) {
     const step = period(frame);
     const key = `${last}:${step}:${playing}`;
     if (futureKey.current !== key) {
-      futureGrid.current?.setData(last != null && step > 0 && !playing
-        ? Array.from({ length: 512 }, (_, i) => ({ time: ts(last + (i + 1) * step) }))
-        : []);
+      futureGrid.current?.setData(
+        last != null && step > 0 && !playing
+          ? Array.from({ length: 512 }, (_, i) => ({
+              time: ts(last + (i + 1) * step),
+            }))
+          : [],
+      );
       futureKey.current = key;
     }
     previousStyle.current = perBarStyle;
@@ -1470,14 +1500,16 @@ export default function Chart(props: Props) {
         points:
           d.s.tool === "Rectangle" && d.handle >= 0
             ? resizeBox(d.s.points, d.handle, q)
-            : d.s.points.map((pt, i) =>
-                d.handle < 0 ||
-                (d.s.tool.endsWith("position") && d.handle === 0)
-                  ? { t: pt.t + q.t - d.from.t, p: pt.p + q.p - d.from.p }
-                  : i === d.handle
-                    ? q
-                    : pt,
-              ),
+            : d.s.tool.endsWith("position") && d.handle > 0
+              ? resizePosition(d.s.points, d.handle, q)
+              : d.s.points.map((pt, i) =>
+                  d.handle < 0 ||
+                  (d.s.tool.endsWith("position") && d.handle === 0)
+                    ? { t: pt.t + q.t - d.from.t, p: pt.p + q.p - d.from.p }
+                    : i === d.handle
+                      ? q
+                      : pt,
+                ),
       };
     }
     repaint.current();

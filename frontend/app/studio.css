@@ -744,3 +744,25 @@
     scrollbar-width: none;
   }
 }
+
+.positionSummary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 16px;
+  margin: 14px 0;
+  padding: 12px 0;
+  border-block: 1px solid var(--edge);
+}
+.positionSummary dt {
+  color: var(--muted);
+}
+.positionSummary dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.positionNote {
+  margin: 10px 0;
+  font-size: 12px;
+  line-height: 1.5;
+}

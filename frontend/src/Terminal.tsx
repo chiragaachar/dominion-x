@@ -4,6 +4,7 @@ import { initialPaper } from "./lab/simulation";
 import type { Feed as LabFeed } from "./lab/model";
 import { SquareCode, Wallet } from "lucide-react";
 const Workbench = lazy(() => import("./lab/Workbench"));
+import { positionStyle } from "./drawing";
 import { Floating, DrawingEditor } from "./Studio";
 import { Screener, type DailyMetrics } from "./Screener";
 import { ObjectTree, AnchorEditor } from "./ObjectTree";
@@ -964,7 +965,11 @@ export default function Terminal({
     );
   }
   function compactQuote(value: number, symbol: string) {
-    const digits = /^(BTC|ETH)/.test(symbol) ? 2 : /^(XAU|XAG)|JPY$/.test(symbol) ? 3 : 5;
+    const digits = /^(BTC|ETH)/.test(symbol)
+      ? 2
+      : /^(XAU|XAG)|JPY$/.test(symbol)
+        ? 3
+        : 5;
     return Number(value.toFixed(digits)).toString();
   }
   function dailyChange(s: string) {
@@ -1140,13 +1145,13 @@ export default function Terminal({
                         <Coin symbol={s} />
                         {s}
                       </b>
-                      <span>
-                        {price ? compactQuote(price.price, s) : "—"}
-                      </span>
+                      <span>{price ? compactQuote(price.price, s) : "—"}</span>
                       {quotesView ? (
                         <>
                           <span>
-                            {price?.ask != null ? compactQuote(price.ask, s) : "—"}
+                            {price?.ask != null
+                              ? compactQuote(price.ask, s)
+                              : "—"}
                           </span>
                           <span>
                             {price?.ask != null
@@ -1857,6 +1862,39 @@ export default function Terminal({
                   onChange={(e) => amend({ color: e.target.value })}
                 />
               </label>
+              {active.tool.endsWith("position") &&
+                (["targetColor", "stopColor"] as const).map((key) => (
+                  <label
+                    key={key}
+                    title={
+                      key === "targetColor"
+                        ? "Position target colour"
+                        : "Position stop colour"
+                    }
+                  >
+                    <input
+                      type="color"
+                      aria-label={
+                        key === "targetColor"
+                          ? "Position target colour"
+                          : "Position stop colour"
+                      }
+                      disabled={locked || active.locked}
+                      value={positionStyle(active)[key]}
+                      onChange={(e) =>
+                        amend({
+                          detail: {
+                            ...active.detail,
+                            position: {
+                              ...positionStyle(active),
+                              [key]: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                ))}
               <select
                 aria-label="Drawing thickness"
                 disabled={locked || active.locked}
@@ -2034,7 +2072,9 @@ export default function Terminal({
               <div>{names[symbols.indexOf(symbol)]} · Exness</div>
               <strong>
                 {!replay && state(symbol) === "Live"
-                  ? q[symbol] ? compactQuote(q[symbol].price, symbol) : "—"
+                  ? q[symbol]
+                    ? compactQuote(q[symbol].price, symbol)
+                    : "—"
                   : "—"}
               </strong>
               {detail && (
@@ -2048,7 +2088,12 @@ export default function Terminal({
                     Bid <b>{compactQuote(q[symbol].price, symbol)}</b>
                   </span>
                   <span>
-                    Ask <b>{q[symbol].ask != null ? compactQuote(q[symbol].ask!, symbol) : "—"}</b>
+                    Ask{" "}
+                    <b>
+                      {q[symbol].ask != null
+                        ? compactQuote(q[symbol].ask!, symbol)
+                        : "—"}
+                    </b>
                   </span>
                   <span>
                     Spread{" "}

@@ -255,7 +255,51 @@ export const tools = [
   "Cyclic lines",
   "Time cycles",
 ];
+export type PositionStyle = {
+  targetColor: string;
+  stopColor: string;
+  textColor: string;
+  targetFill: number;
+  stopFill: number;
+  accountSize: number;
+  riskPercent: number;
+  showMetrics: boolean;
+  showPrices: boolean;
+};
+export const positionDefaults: PositionStyle = {
+  targetColor: "#d4d4d4",
+  stopColor: "#737373",
+  textColor: "#ffffff",
+  targetFill: 30,
+  stopFill: 38,
+  accountSize: 10000,
+  riskPercent: 1,
+  showMetrics: true,
+  showPrices: true,
+};
+export function validPositionStyle(
+  value: unknown,
+): value is Partial<PositionStyle> {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.entries(value).every(([key, v]) => {
+      if (["targetColor", "stopColor", "textColor"].includes(key))
+        return typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+      if (["showMetrics", "showPrices"].includes(key))
+        return typeof v === "boolean";
+      if (typeof v !== "number" || !Number.isFinite(v)) return false;
+      if (["targetFill", "stopFill"].includes(key))
+        return Number.isInteger(v) && v >= 0 && v <= 100;
+      if (key === "accountSize") return v > 0 && v <= 1e12;
+      if (key === "riskPercent") return v > 0 && v <= 100;
+      return false;
+    })
+  );
+}
 export type Detail = {
+  position?: Partial<PositionStyle>;
   midline?: boolean;
   fill?: number;
   fillColor?: string;
@@ -276,6 +320,8 @@ export function validDetail(value: Detail) {
     !Array.isArray(value) &&
     Object.entries(value).every(([k, v]) => {
       switch (k) {
+        case "position":
+          return validPositionStyle(v);
         case "fill":
           return (
             typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 100
