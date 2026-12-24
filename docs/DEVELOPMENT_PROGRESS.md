@@ -61,3 +61,7 @@ The follow-up on develop records this release only. Start the next implementatio
 ## Position drawing settings · 24 December 2026
 
 Long and short position plans now have independent profit and stop zone colours, fill opacity, label text colour, visibility and a quote-currency account risk budget. The selected-object strip offers quick zone colour changes. The original drawing coordinate, lock, undo, template and sync mechanisms remain in use. Both end handles share the same time when adjusted; existing saved drawings need no migration. See TEST_RESULTS.md for local acceptance and GitHub Actions for release verification. No broker execution, credentials, backend or database changes.
+
+## Seven-day gold instrument · 24 December 2026
+
+XAUUSD247 is supported as a distinct twelfth instrument in the frontend, the Exness adapter and the alert symbol allowlist. Discovery prefers the longest canonical prefix and refuses ambiguous suffixes so the two gold contracts cannot be confused. No provider fallback or fabricated data. Authorized account discovery, fresh tick and OHLC milestones are required before claiming live availability. Migration 202612240001 expands the existing alerts check without changing any saved rows or access policies.

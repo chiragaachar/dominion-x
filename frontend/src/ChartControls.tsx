@@ -6,7 +6,7 @@ import { StarButton } from "./Panels";
 export function Coin({ symbol: s }: { symbol: string }) {
   return (
     <i className={"coin " + s} aria-hidden="true">
-      {s === "XAUUSD"
+      {s === "XAUUSD" || s === "XAUUSD247"
         ? "Au"
         : s === "XAGUSD"
           ? "Ag"
@@ -29,14 +29,25 @@ export function Picker({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  const drag = useRef<{
+    x: number;
+    y: number;
+    left: number;
+    top: number;
+  } | null>(null);
   useEffect(() => {
     const node = ref.current!;
     node.showModal();
     node.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
-    const reset = () => { node.style.transform = ""; drag.current = null; };
+    const reset = () => {
+      node.style.transform = "";
+      drag.current = null;
+    };
     window.addEventListener("resize", reset);
-    return () => { window.removeEventListener("resize", reset); node.close(); };
+    return () => {
+      window.removeEventListener("resize", reset);
+      node.close();
+    };
   }, []);
   return (
     <dialog
@@ -52,26 +63,59 @@ export function Picker({
       }}
     >
       <div className="pickerBody">
-        <div className="panelTitle"
+        <div
+          className="panelTitle"
           style={{ cursor: "move", touchAction: "none", userSelect: "none" }}
           onPointerDown={(e) => {
-            if (e.button !== 0 || (e.target as Element).closest("button")) return;
+            if (e.button !== 0 || (e.target as Element).closest("button"))
+              return;
             const node = ref.current!;
             const rect = node.getBoundingClientRect();
-            drag.current = { x: e.clientX, y: e.clientY, left: rect.left, top: rect.top };
+            drag.current = {
+              x: e.clientX,
+              y: e.clientY,
+              left: rect.left,
+              top: rect.top,
+            };
             e.currentTarget.setPointerCapture(e.pointerId);
           }}
           onPointerMove={(e) => {
             const start = drag.current;
             const node = ref.current;
-            if (!start || !node || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+            if (
+              !start ||
+              !node ||
+              !e.currentTarget.hasPointerCapture(e.pointerId)
+            )
+              return;
             const rect = node.getBoundingClientRect();
-            const matrix = new DOMMatrixReadOnly(getComputedStyle(node).transform);
-            const left = Math.max(0, Math.min(Math.max(0, window.innerWidth - rect.width), start.left + e.clientX - start.x));
-            const top = Math.max(0, Math.min(Math.max(0, window.innerHeight - rect.height), start.top + e.clientY - start.y));
-            node.style.transform = "translate(" + (matrix.m41 + left - rect.left) + "px, " + (matrix.m42 + top - rect.top) + "px)";
+            const matrix = new DOMMatrixReadOnly(
+              getComputedStyle(node).transform,
+            );
+            const left = Math.max(
+              0,
+              Math.min(
+                Math.max(0, window.innerWidth - rect.width),
+                start.left + e.clientX - start.x,
+              ),
+            );
+            const top = Math.max(
+              0,
+              Math.min(
+                Math.max(0, window.innerHeight - rect.height),
+                start.top + e.clientY - start.y,
+              ),
+            );
+            node.style.transform =
+              "translate(" +
+              (matrix.m41 + left - rect.left) +
+              "px, " +
+              (matrix.m42 + top - rect.top) +
+              "px)";
           }}
-          onLostPointerCapture={() => { drag.current = null; }}
+          onLostPointerCapture={() => {
+            drag.current = null;
+          }}
         >
           <b>{title}</b>
           <button title="Close" aria-label="Close" onClick={close}>
@@ -100,9 +144,9 @@ export function SymbolPicker({
     group === "All" ? symbols : groups[group as keyof typeof groups];
   const rows = choices.filter((s) =>
     (s + names[symbols.indexOf(s)])
-      .replace(/[^a-zA-Z]/g, "")
+      .replace(/[^a-zA-Z0-9]/g, "")
       .toLowerCase()
-      .includes(query.replace(/[\s/]/g, "").toLowerCase()),
+      .includes(query.replace(/[^a-zA-Z0-9]/g, "").toLowerCase()),
   );
   const list = useRef<HTMLDivElement>(null);
   function move(delta: number) {

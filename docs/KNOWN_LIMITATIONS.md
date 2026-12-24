@@ -25,3 +25,5 @@ The tester uses fixed costs and raw completed source candles. Open prices, intra
 ## Position plan scope
 
 Position quantities are illustrative base units computed from the entered account size in the instrument quote currency and the risk percentage. The defaults are 10,000 quote-currency units and 1% risk. The plan does not infer brokerage contract sizes, lot steps, leverage, commissions, spreads, FX conversions or actual account balances. Projected target/stop amounts are not live P&L. At dense zoom levels boundary labels may be suppressed to avoid overlap; coordinates and metrics are available in the settings.
+
+XAUUSD247 has independent Exness pricing and market status, not an extension or synthetic version of XAUUSD. Availability depends on the configured account's instrument catalog and current source conditions. Maintenance can interrupt the seven-day schedule. A missing or ambiguous upstream identifier is shown as unavailable.

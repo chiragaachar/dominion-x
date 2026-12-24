@@ -39,10 +39,37 @@ def test_sign():
 
 
 def test_account_mapping():
-    assert len(market.SYMBOLS) == 11
+    assert len(market.SYMBOLS) == 12
     assert market.resolve(
         ["EURUSDm", "FOO", "BTCUSDx", "BTCUSDm", "XAUUSD", "XAUUSDc"]
     ) == {"EURUSD": "EURUSDm", "XAUUSD": "XAUUSD"}
+
+
+def test_gold_247_is_not_a_regular_gold_suffix():
+    assert market.resolve(["XAUUSD247"]) == {"XAUUSD247": "XAUUSD247"}
+    assert market.resolve(["XAUUSDm", "XAUUSD247m"]) == {
+        "XAUUSD": "XAUUSDm", "XAUUSD247": "XAUUSD247m"
+    }
+    assert market.resolve(["XAUUSD247m", "XAUUSD247c", "XAUUSD"]) == {
+        "XAUUSD": "XAUUSD"
+    }
+    assert market.resolve(["XAUUSD247", "XAUUSD247m", "XAUUSDm"]) == {
+        "XAUUSD": "XAUUSDm", "XAUUSD247": "XAUUSD247"
+    }
+    assert market.resolve(["XAUUSDm", "XAUUSDm"]) == {"XAUUSD": "XAUUSDm"}
+
+
+def test_gold_247_ticks_and_market_state_are_isolated():
+    f = market.Feed()
+    f.mapping = market.resolve(["XAUUSDm", "XAUUSD247m"])
+    f.state = "Live"
+    f.closed.add("XAUUSD")
+    now = int(time.time() * 1000)
+    f.accept(dict(instrument="XAUUSD247m", bid="2501.01", ask="2501.02", timestamp=now))
+    assert f.prices["XAUUSD247"]["price"] == 2501.01
+    assert "XAUUSD" not in f.prices
+    assert f.status("XAUUSD") == "Market closed"
+    assert f.status("XAUUSD247") == "Live"
 
 
 def test_seconds():
@@ -127,20 +154,21 @@ def test_gate(monkeypatch):
     ) as socket:
         socket.send_text("test")
         snap = socket.receive_json()
-        assert not snap["quotes"] and len(snap["states"]) == 11
+        assert not snap["quotes"] and len(snap["states"]) == len(market.SYMBOLS)
         monkeypatch.setattr(main.time, "monotonic", time.monotonic)
 
 
-def test_history(monkeypatch):
+@pytest.mark.parametrize("symbol", ["EURUSD", "XAUUSD", "XAUUSD247"])
+def test_history(monkeypatch, symbol):
     f = market.Feed()
     f.enabled = True
-    f.mapping = {"EURUSD": "EURUSDm"}
+    f.mapping = market.resolve([symbol + "m"])
     f.cap = 100
     f.account = "1"
 
     def response(p):
         assert (
-            "timeframe=S5" in p and "price_type=bid" in p and "instrument=EURUSDm" in p
+            "timeframe=S5" in p and "price_type=bid" in p and f"instrument={symbol}m&" in p
         )
         return {
             "candles": [
@@ -150,7 +178,7 @@ def test_history(monkeypatch):
         }
 
     f.rest = response
-    assert f.history("EURUSD", "10s")[0]["high"] == 5
+    assert f.history(symbol, "10s")[0]["high"] == 5
 
 
 def test_stream_protocol_no_leak(monkeypatch, capsys):
