@@ -73,9 +73,9 @@ export function resizePosition(
   if (handle === 2) return [a, { ...b, t: q.t }, q];
   return points;
 }
-export function positionNumber(n: number) {
+export function positionNumber(n: number, digits = 4) {
   return n.toLocaleString("en-US", {
-    maximumFractionDigits: 8,
+    maximumFractionDigits: digits,
     useGrouping: true,
   });
 }
@@ -117,6 +117,7 @@ export function drawing(
   h: number,
   selected = false,
   pick?: XY,
+  priceDigits = 5,
 ) {
   const ps = d.points.map(xy),
     [a, b = a, c = b] = ps,
@@ -376,7 +377,8 @@ export function drawing(
     ctx.strokeStyle = d.color;
     line(left, a.y, right, a.y);
     if (m && (cfg.showMetrics || cfg.showPrices)) {
-      const fmt = positionNumber;
+      const fmt = (n: number) => positionNumber(n, priceDigits);
+      const amount = (n: number) => positionNumber(n, 2);
       const center = Math.max(0, Math.min(w, (left + right) / 2));
       // Distinct compact labels sit at the plan boundaries, avoiding the chart's native axes.
       const tag = (rows: string[], y: number, color: string, edge: number) => {
@@ -433,7 +435,7 @@ export function drawing(
             " (" +
             m.rewardChange.toFixed(2) +
             "%) · +" +
-            fmt(m.targetAmount),
+            amount(m.targetAmount),
         );
         stopRows.push(
           "−" +
@@ -441,10 +443,10 @@ export function drawing(
             " (" +
             m.riskChange.toFixed(2) +
             "%) · −" +
-            fmt(m.riskAmount),
+            amount(m.riskAmount),
         );
         entryRows.push(
-          "R/R " + m.ratio.toFixed(2) + " · Qty " + fmt(m.quantity),
+          "R/R " + m.ratio.toFixed(2) + " · Qty " + positionNumber(m.quantity),
         );
       }
       // At dense zoom levels render only the entry summary instead of overlapping labels.

@@ -491,7 +491,7 @@ export default function Chart(props: Props) {
             !d.hidden &&
             (!d.frame || d.frame === v.cell.frame) &&
             (!v.replay || d.points.every((pt) => pt.t <= end.time)) &&
-            drawing(ctx, d, xy, width, height, false, at),
+            drawing(ctx, d, xy, width, height, false, at, precisionRef.current),
         );
       repaint.current();
       return hit;
@@ -720,11 +720,29 @@ export default function Chart(props: Props) {
             (!v.replay ||
               d.points.every((pt) => pt.t <= raw.current.at(-1)!.time))
           )
-            drawing(ctx, d, xy, w, h, v.active && d.id === v.selected);
+            drawing(
+              ctx,
+              d,
+              xy,
+              w,
+              h,
+              v.active && d.id === v.selected,
+              undefined,
+              precisionRef.current,
+            );
         const measure =
           draft.current?.tool === "Measure" ? draft.current : ruler.current;
         if (draft.current && draft.current.tool !== "Measure")
-          drawing(ctx, draft.current, xy, w, h, true);
+          drawing(
+            ctx,
+            draft.current,
+            xy,
+            w,
+            h,
+            true,
+            undefined,
+            precisionRef.current,
+          );
         if (measure) {
           const [a, b] = measure.points,
             l = xy(a),

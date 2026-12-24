@@ -496,21 +496,21 @@ export function DrawingEditor({
               </label>
             </div>
             {metrics && (!opt.position || validPositionStyle(opt.position)) && (
-              <dl>
+              <dl className="positionSummary">
                 <dt>Risk budget</dt>
-                <dd>{positionNumber(metrics.riskAmount)}</dd>
+                <dd>{positionNumber(metrics.riskAmount, 2)}</dd>
                 <dt>Estimated quantity (units)</dt>
                 <dd>{positionNumber(metrics.quantity)}</dd>
                 <dt>Projected target gain</dt>
-                <dd>{positionNumber(metrics.targetAmount)}</dd>
+                <dd>{positionNumber(metrics.targetAmount, 2)}</dd>
                 <dt>Risk / reward</dt>
                 <dd>1 : {metrics.ratio.toFixed(2)}</dd>
               </dl>
             )}
-            <p>
+            <p className="positionNote">
               Illustrative measurement in the instrument’s quote currency.
-              Quantity is in price units, not broker lots. Spread, fees,
-              leverage and currency conversion are excluded. No order is placed.
+              Quantity is in base units, not broker lots. Spread, fees, leverage
+              and currency conversion are excluded. No order is placed.
             </p>
           </>
         ) : tab === "Coordinates" ? (
