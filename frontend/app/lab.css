@@ -146,6 +146,14 @@
   max-height: 70px;
   overflow: auto;
 }
+.terminal .labNotice .labError {
+  white-space: normal;
+  text-align: left;
+  padding: 0;
+  color: var(--text);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
 .labStatus {
   border-top: 1px solid var(--edge);
 }

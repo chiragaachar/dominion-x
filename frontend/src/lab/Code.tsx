@@ -26,7 +26,7 @@ import {
 } from "@codemirror/autocomplete";
 import { tags } from "@lezer/highlight";
 const words =
-  "indicator strategy plot hline input.int input.float ta.sma ta.ema ta.macd ta.bb ta.stoch ta.rsi ta.atr ta.roc ta.wma ta.rma ta.highest ta.lowest ta.stdev ta.change ta.cross ta.crossover ta.crossunder math.min math.max math.abs na nz open high low close time volume hl2 hlc3 ohlc4 strategy.entry strategy.close strategy.long strategy.short".split(
+  "indicator strategy plot hline input input.int input.float input.bool input.source bar_index barstate.isfirst barstate.isconfirmed hlcc4 ta.tr ta.variance ta.cum ta.valuewhen ta.barssince math.sum math.sqrt math.round math.ceil math.floor math.log math.log10 math.exp math.pow math.avg math.sign color.new color.white color.black color.gray color.silver color.blue color.red color.lime color.green color.purple color.yellow color.aqua color.orange color.teal ta.sma ta.ema ta.macd ta.bb ta.stoch ta.rsi ta.atr ta.roc ta.wma ta.rma ta.highest ta.lowest ta.stdev ta.change ta.cross ta.crossover ta.crossunder math.min math.max math.abs na nz open high low close time volume hl2 hlc3 ohlc4 strategy.entry strategy.close strategy.long strategy.short".split(
     " ",
   );
 const language = StreamLanguage.define({
@@ -42,7 +42,24 @@ const language = StreamLanguage.define({
       const w = stream.current();
       return words.includes(w)
         ? "typeName"
-        : ["and", "or", "not", "if", "true", "false"].includes(w)
+        : [
+              "and",
+              "or",
+              "not",
+              "if",
+              "else",
+              "for",
+              "to",
+              "by",
+              "true",
+              "false",
+              "var",
+              "int",
+              "float",
+              "bool",
+              "simple",
+              "series",
+            ].includes(w)
           ? "keyword"
           : null;
     }
@@ -54,17 +71,21 @@ export default function Code({
   source,
   edit,
   execute,
+  compile,
+  jump,
   save,
 }: {
   source: string;
   edit: (s: string) => void;
+  compile: () => void;
+  jump?: { line: number };
   execute: () => void;
   save: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null),
     view = useRef<EditorView | null>(null);
-  const live = useRef({ source, edit, execute, save });
-  live.current = { source, edit, execute, save };
+  const live = useRef({ source, edit, execute, compile, save });
+  live.current = { source, edit, execute, compile, save };
   useEffect(() => {
     const editor = new EditorView({
       parent: host.current!,
@@ -102,6 +123,13 @@ export default function Code({
         EditorState.tabSize.of(4),
         keymap.of([
           {
+            key: "Mod-Shift-Enter",
+            run: () => {
+              live.current.compile();
+              return true;
+            },
+          },
+          {
             key: "Mod-Enter",
             run: () => {
               live.current.execute();
@@ -138,5 +166,15 @@ export default function Code({
         changes: { from: 0, to: v.state.doc.length, insert: source },
       });
   }, [source]);
+  useEffect(() => {
+    const v = view.current;
+    if (!jump || !v || jump.line < 1 || jump.line > v.state.doc.lines) return;
+    const line = v.state.doc.line(jump.line);
+    v.dispatch({
+      selection: { anchor: line.from, head: line.to },
+      effects: EditorView.scrollIntoView(line.from, { y: "center" }),
+    });
+    v.focus();
+  }, [jump]);
   return <div ref={host} className="codePane" />;
 }

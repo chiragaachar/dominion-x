@@ -87,7 +87,7 @@ The new request adds private scripting, manual rules and testing. See [public Tr
 
 | Area | Implemented now | Still different |
 | --- | --- | --- |
-| Editor | Monochrome CodeMirror, examples, line diagnostics, completion, syntax help, undo and shortcuts | Bounded expression interpreter. No PineTS, imports, libraries, arbitrary loops or external symbol requests. |
+| Editor | Monochrome CodeMirror, examples, line diagnostics, completion, syntax help, undo and shortcuts | Independent bounded compiler. No PineTS, imports, libraries, arbitrary loops or external symbol requests. |
 | Custom studies | One private program per slot, multiple plots, optional pane, closed bars, legend, crosshair data and linked copies | No tick execution, multi-timeframe script requests, strategy markers or graphical script objects. |
 | Rules | All/any groups, technical operands, long or short direction, editable generated code and stored visual rules | No inverse compiler for freeform source or live automation. |
 | Strategy tests | Next-open fills, spread, slippage, commissions, exits, dates, equity, drawdown and fills | Single position, no tick path, exchange rules, order book, pyramiding, margin or historical conversion. Results describe strategy simulations only. |
@@ -107,3 +107,8 @@ The two screenshots and sampled frames from the 110.6 second reference informed 
 | Text and symbols | Text, note, price note, pin, table, callout, comment, price label, signpost, flag and five vector marks |
 
 The registry contains 88 drawing entries plus the cursor, select and eraser modes. The temporary ruler is separate. Object controls vary by type. Editing each drawing on every scale, full per-level options, independent drawing sets by pane, external content embeds and volume profiles remain outside this release.
+
+
+## Private compiler · 26 December 2026
+
+The standalone Compile action, source navigation, persistent variables, conditional reassignments, bounded loops and functions follow a subset of the public [declaration](https://www.tradingview.com/pine-script-docs/language/variable-declarations/) and [function](https://www.tradingview.com/pine-script-docs/language/user-defined-functions/) workflows. [Script coverage](SCRIPTING.md) describes exact limits. There is no claim of language conformance. Arbitrary TradingView scripts and external data requests remain unsupported.
