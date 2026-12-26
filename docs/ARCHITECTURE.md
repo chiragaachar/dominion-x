@@ -42,3 +42,9 @@ The terminal lazy-loads the analysis panel and CodeMirror on first use. Chart sl
 The rule builder emits readable source. A saved generated program retains its visual plan if unedited. Restore checks regeneration against source. The simulation engine takes aligned vectors and OHLC data and returns a per-run report. The separate paper ledger accepts only manual confirmed actions. There is no strategy-to-order adapter.
 
 The version 2 workspace accepts four additive fields. Programs and per-slot links form one conflict group. Paper balances and dock height use the existing revision protocol. Older profiles initialize the new fields without a migration. No shared template contains the library or paper accounts. See [script reference](SCRIPTING.md).
+
+## Drawing workspace · 26 December 2026
+
+The shared registry in frontend/src/toolkit.ts assigns tool groups, anchor counts and pattern labels. Stored names remain stable. ToolIcons.ts supplies original paths and Lucide icons. Chart.tsx collects time and price anchors and routes pointer events to drawing.ts and geometry.ts. Hit testing uses the same paths as rendering. Position grips are derived from the three stored coordinates. The fourth grip controls the shared end time. Calculations receive the chart's raw bars through the visible replay boundary. A user-drawn projection stays on the overlay and never enters the price series, alerts or order book.
+
+Colour.tsx places its swatches in the closest active dialog or terminal. RGB hex values stay separate from the bounded opacity fields. Workspace defaults fill missing fields on older charts. Position styles remain inside the existing validated drawing detail structure. No new packages, backend routes, provider settings, database tables or migrations are required.

@@ -1,3 +1,5 @@
+import { extraDrawing } from "./geometry";
+import { anchorCount, strokes, notes } from "./toolkit";
 import {
   Shape,
   Point,
@@ -63,6 +65,78 @@ export function positionMetrics(d: Shape) {
     rewardChange: (reward / entry.p) * 100,
   };
 }
+// Entry, stop and target are price anchors. Only the end grip changes duration.
+export function positionGrip(points: Point[], handle: number, q: Point) {
+  const [a, b, c] = points;
+  if (handle === 3 && q.t > a.t) return [a, { ...b, t: q.t }, { ...c, t: q.t }];
+  if (q.p <= 0) return points;
+  if (handle === 0 && q.t < b.t && (q.p - b.p) * (q.p - c.p) < 0)
+    return [q, b, c];
+  if (handle === 1 && (q.p - a.p) * (b.p - a.p) > 0)
+    return [a, { ...b, p: q.p }, c];
+  if (handle === 2 && (q.p - a.p) * (c.p - a.p) > 0)
+    return [a, b, { ...c, p: q.p }];
+  return points;
+}
+export function positionKnobs([a, b, c]: XY[]) {
+  return [a, { x: a.x, y: b.y }, { x: a.x, y: c.y }, { x: b.x, y: a.y }];
+}
+export function positionHit([a, b, c]: XY[], p: XY) {
+  const insideX = (p.x - a.x) * (p.x - b.x) <= 0;
+  const insideY = (p.y - b.y) * (p.y - c.y) <= 0;
+  if (positionKnobs([a, b, c]).some((k) => dist(k, p) <= 10)) return true;
+  return (
+    (insideX &&
+      (insideY || Math.min(Math.abs(p.y - b.y), Math.abs(p.y - c.y)) <= 6)) ||
+    (insideY && Math.abs(p.x - b.x) <= 6)
+  );
+}
+export function positionHandle(ps: XY[], p: XY) {
+  const [a, b, c] = ps;
+  const direct = positionKnobs(ps).findIndex((k) => dist(k, p) <= 10);
+  if (direct >= 0) return direct;
+  if (Math.abs(p.y - b.y) <= 6) return 1;
+  if (Math.abs(p.y - c.y) <= 6) return 2;
+  if (Math.abs(p.x - b.x) <= 6) return 3;
+  return Math.abs(p.y - a.y) <= 5 ? 0 : -1;
+}
+// Read only the loaded, untransformed candles inside the measurement.
+// OHLC cannot establish a fill sequence on an entry or double-touch bar.
+export function positionOutcome(d: Shape, bars: Bar[]) {
+  const [a, b, c] = d.points,
+    dir = d.tool === "Long position" ? 1 : -1;
+  if (!bars.length || bars[0].time > a.t || b.t < a.t) return null;
+  let lo = 0,
+    hi = bars.length;
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (bars[m].time < a.t) lo = m + 1;
+    else hi = m;
+  }
+  let last: number | undefined;
+  for (let i = lo; i < bars.length && bars[i].time <= b.t; i++) {
+    const bar = bars[i],
+      first = last === undefined;
+    if (first && (bar.high < a.p || bar.low > a.p)) continue;
+    const stop = dir === 1 ? bar.low <= b.p : bar.high >= b.p;
+    const target = dir === 1 ? bar.high >= c.p : bar.low <= c.p;
+    if ((stop && target) || (first && bar.open !== a.p && (stop || target)))
+      return { state: "Ambiguous", change: null };
+    if (stop || target)
+      return {
+        state: stop ? "Stop" : "Target",
+        change: ((stop ? b.p : c.p) - a.p) * dir,
+      };
+    last = bar.close;
+  }
+  return last === undefined
+    ? null
+    : { state: "Open", change: (last - a.p) * dir };
+}
+export function positionInk(color: string) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? "#111111" : "#ffffff";
+}
 export function resizePosition(
   points: Point[],
   handle: number,
@@ -118,12 +192,19 @@ export function drawing(
   selected = false,
   pick?: XY,
   priceDigits = 5,
+  bars: Bar[] = [],
+  hovered = false,
 ) {
   const ps = d.points.map(xy),
     [a, b = a, c = b] = ps,
     t = d.tool,
     opt = d.detail ?? {},
-    knobs = t === "Rectangle" ? handles(a, b) : ps;
+    knobs =
+      t === "Rectangle"
+        ? handles(a, b)
+        : t.endsWith("position") && ps.length === 3
+          ? positionKnobs(ps)
+          : ps;
   if (!a || ps.some((p) => !Number.isFinite(p.x + p.y))) return false;
   let hit = false;
   ctx.save();
@@ -187,329 +268,408 @@ export function drawing(
     ctx.stroke();
     if (pick && Math.abs(dist(a, pick) - r) < 7) hit = true;
   }
-  if (t === "Ray" || t === "Extended line")
-    extend(b.x, b.y, t === "Extended line");
-  else if (t === "Cross line") {
-    line(a.x, 0, a.x, h);
-    line(0, a.y, w, a.y);
-  } else if (t === "Circle") circle(dist(a, b));
-  else if (t === "Triangle") {
-    line(a.x, a.y, b.x, b.y);
-    line(b.x, b.y, c.x, c.y);
-    line(c.x, c.y, a.x, a.y);
-  } else if (t === "Flat channel") {
-    const delta = c.y - a.y;
-    line(a.x, a.y, b.x, b.y);
-    line(a.x, a.y + delta, b.x, a.y + delta);
-  } else if (t === "Cyclic lines" || t === "Time cycles") {
-    const step = Math.abs(b.x - a.x);
-    if (step >= 2) {
-      for (
-        let x = a.x + Math.floor(-a.x / step) * step, count = 0;
-        x <= w && count < 3000;
-        x += step, count++
-      ) {
-        if (t === "Cyclic lines") line(x, 0, x, h);
-        else {
-          ctx.beginPath();
-          ctx.arc(x + step / 2, a.y, step / 2, Math.PI, 2 * Math.PI);
-          ctx.stroke();
-          if (
-            pick &&
-            pick.y <= a.y &&
-            Math.abs(
-              Math.hypot(x + step / 2 - pick.x, a.y - pick.y) - step / 2,
-            ) < 7
-          )
-            hit = true;
+  if (!extraDrawing(ctx, d, ps, xy, w, h, bars, priceDigits, line, box)) {
+    if (t === "Ray" || t === "Extended line")
+      extend(b.x, b.y, t === "Extended line");
+    else if (t === "Cross line") {
+      line(a.x, 0, a.x, h);
+      line(0, a.y, w, a.y);
+    } else if (t === "Circle") circle(dist(a, b));
+    else if (t === "Triangle") {
+      line(a.x, a.y, b.x, b.y);
+      line(b.x, b.y, c.x, c.y);
+      line(c.x, c.y, a.x, a.y);
+    } else if (t === "Flat channel") {
+      const delta = c.y - a.y;
+      line(a.x, a.y, b.x, b.y);
+      line(a.x, a.y + delta, b.x, a.y + delta);
+    } else if (t === "Cyclic lines" || t === "Time cycles") {
+      const step = Math.abs(b.x - a.x);
+      if (step >= 2) {
+        for (
+          let x = a.x + Math.floor(-a.x / step) * step, count = 0;
+          x <= w && count < 3000;
+          x += step, count++
+        ) {
+          if (t === "Cyclic lines") line(x, 0, x, h);
+          else {
+            ctx.beginPath();
+            ctx.arc(x + step / 2, a.y, step / 2, Math.PI, 2 * Math.PI);
+            ctx.stroke();
+            if (
+              pick &&
+              pick.y <= a.y &&
+              Math.abs(
+                Math.hypot(x + step / 2 - pick.x, a.y - pick.y) - step / 2,
+              ) < 7
+            )
+              hit = true;
+          }
         }
+      } else line(a.x, a.y, b.x, b.y);
+    } else if (t === "Gann box") {
+      for (const k of [0, 0.125, 0.25, 1 / 3, 0.5, 2 / 3, 0.75, 0.875, 1]) {
+        const x = a.x + (b.x - a.x) * k,
+          y = a.y + (b.y - a.y) * k;
+        line(x, a.y, x, b.y);
+        line(a.x, y, b.x, y);
       }
-    } else line(a.x, a.y, b.x, b.y);
-  } else if (t === "Gann box") {
-    for (const k of [0, 0.125, 0.25, 1 / 3, 0.5, 2 / 3, 0.75, 0.875, 1]) {
-      const x = a.x + (b.x - a.x) * k,
-        y = a.y + (b.y - a.y) * k;
-      line(x, a.y, x, b.y);
-      line(a.x, y, b.x, y);
-    }
-    line(a.x, a.y, b.x, b.y);
-    line(a.x, b.y, b.x, a.y);
-  } else if (t === "Gann fan") {
-    for (const k of [1 / 8, 1 / 4, 1 / 3, 1 / 2, 1, 2, 3, 4, 8]) {
-      const y = a.y + (b.y - a.y) * k;
-      extend(b.x, y);
-      ctx.fillText(k < 1 ? "1×" + Math.round(1 / k) : k + "×1", b.x + 3, y - 3);
-    }
-  } else if (
-    t === "Info line" ||
-    t === "Date and price range" ||
-    t === "Trend angle"
-  ) {
-    const [first, last = first] = d.points;
-    const change = last.p - first.p;
-    const label =
-      t === "Trend angle"
-        ? ((Math.atan2(a.y - b.y, b.x - a.x) * 180) / Math.PI).toFixed(1) + "°"
-        : (change > 0 ? "+" : "") +
-          Number(change.toPrecision(6)) +
-          (first.p ? " (" + ((change / first.p) * 100).toFixed(2) + "%)" : "") +
-          " · " +
-          Math.abs(Math.round(last.t - first.t)) +
-          "s";
-    if (t === "Date and price range") {
-      box(a.x, a.y, b.x, b.y, d.color);
-      ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
-    }
-    line(a.x, a.y, b.x, b.y, label);
-  } else if (t === "Horizontal line" || t === "Horizontal ray")
-    line(t === "Horizontal ray" ? a.x : 0, a.y, w, a.y);
-  else if (t === "Vertical line") line(a.x, 0, a.x, h);
-  else if (t === "Rectangle") {
-    box(a.x, a.y, b.x, b.y, opt.fillColor ?? d.color, opt.fill);
-    ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
-    if (opt.midline !== false) {
-      ctx.setLineDash([5, 5]);
-      line(a.x, (a.y + b.y) / 2, b.x, (a.y + b.y) / 2);
-    }
-  } else if (t === "Ellipse") {
-    const x = (a.x + b.x) / 2,
-      y = (a.y + b.y) / 2,
-      rx = Math.abs(a.x - x),
-      ry = Math.abs(a.y - y);
-    ctx.beginPath();
-    ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    if (
-      pick &&
-      Math.hypot((pick.x - x) / (rx || 1), (pick.y - y) / (ry || 1)) <= 1.1
-    )
-      hit = true;
-  } else if (t.startsWith("Fib")) {
-    const levels =
-      t === "Fib time zones" && d.levels.includes("0.236")
-        ? [0, 1, 2, 3, 5, 8, 13, 21, 34, 55]
-        : d.levels.split(",").slice(0, 35).map(Number).filter(Number.isFinite);
-    if (opt.trend !== false) line(a.x, a.y, b.x, b.y);
-    let lastY: number | undefined;
-    const horizontal = t === "Fib retracement" || t === "Fib extension";
-    const ordered = levels
-      .map((k, i) => ({ k, i }))
-      .filter(({ i }) => !opt.disabled?.includes(i));
-    if (horizontal) ordered.sort((l, r) => l.k - r.k);
-    for (const { k, i } of ordered) {
-      ctx.fillStyle = ctx.strokeStyle = opt.levelColors?.[i] ?? d.color;
-      if (t === "Fib fan") {
-        extend(b.x, a.y + (b.y - a.y) * k);
-        ctx.fillText(String(k), b.x + 4, a.y + (b.y - a.y) * k - 3);
-      } else if (t === "Fib circles") {
-        const r = dist(a, b) * Math.abs(k);
-        circle(r);
-        ctx.fillText(String(k), a.x + r + 2, a.y - 3);
-      } else if (t === "Fib channel") {
-        const dx = (c.x - a.x) * k,
-          dy = (c.y - a.y) * k;
-        line(a.x + dx, a.y + dy, b.x + dx, b.y + dy, String(k));
-      } else if (t === "Fib time zones") {
-        const x = a.x + (b.x - a.x) * k;
-        line(x, 0, x, h);
-        ctx.fillText(String(k), x + 4, 32);
-      } else {
-        const [u, v, z] = d.points,
-          price =
-            t === "Fib extension"
-              ? z.p + (v.p - u.p) * k * (opt.reverse ? -1 : 1)
-              : fibPrice(u.p, v.p, k, opt.reverse);
-        const y = xy({ ...u, p: price }).y;
-        if (!Number.isFinite(y)) continue;
-        const left = ["Left", "Both"].includes(opt.extension ?? "")
-          ? 0
-          : Math.min(a.x, b.x, c.x);
-        const right = ["Right", "Both"].includes(opt.extension ?? "")
-          ? w
-          : Math.max(a.x, b.x, c.x);
-        if (lastY !== undefined && opt.fill) {
-          ctx.save();
-          ctx.globalAlpha *= opt.fill / 100;
-          ctx.fillRect(left, lastY, right - left, y - lastY);
-          ctx.restore();
-        }
-        lastY = y;
-        line(left, y, right, y);
-        const level = opt.percent
-          ? Number((k * 100).toFixed(6)) + "%"
-          : String(k);
-        const text = [
-          opt.labels !== false ? level : "",
-          opt.prices ? "(" + Number(price.toPrecision(8)) + ")" : "",
-        ]
-          .filter(Boolean)
-          .join(" ");
-        ctx.textAlign =
-          opt.align === "Right"
-            ? "right"
-            : opt.align === "Center"
-              ? "center"
-              : "left";
+      line(a.x, a.y, b.x, b.y);
+      line(a.x, b.y, b.x, a.y);
+    } else if (t === "Gann fan") {
+      for (const k of [1 / 8, 1 / 4, 1 / 3, 1 / 2, 1, 2, 3, 4, 8]) {
+        const y = a.y + (b.y - a.y) * k;
+        extend(b.x, y);
         ctx.fillText(
-          text,
-          opt.align === "Right"
-            ? right - 4
-            : opt.align === "Center"
-              ? (left + right) / 2
-              : left + 4,
-          y - 4,
+          k < 1 ? "1×" + Math.round(1 / k) : k + "×1",
+          b.x + 3,
+          y - 3,
         );
       }
-    }
-  } else if (t.endsWith("position")) {
-    const left = Math.min(a.x, b.x, c.x),
-      right = Math.max(a.x, b.x, c.x),
-      stop = b.y,
-      target = c.y,
-      cfg = positionStyle(d),
-      m = positionMetrics(d);
-    box(left, a.y, right, stop, cfg.stopColor, cfg.stopFill);
-    box(left, a.y, right, target, cfg.targetColor, cfg.targetFill);
-    ctx.strokeStyle = cfg.stopColor;
-    line(left, stop, right, stop);
-    ctx.strokeStyle = cfg.targetColor;
-    line(left, target, right, target);
-    ctx.strokeStyle = d.color;
-    line(left, a.y, right, a.y);
-    if (m && (cfg.showMetrics || cfg.showPrices)) {
-      const fmt = (n: number) => positionNumber(n, priceDigits);
-      const amount = (n: number) => positionNumber(n, 2);
-      const center = Math.max(0, Math.min(w, (left + right) / 2));
-      // Distinct compact labels sit at the plan boundaries, avoiding the chart's native axes.
-      const tag = (rows: string[], y: number, color: string, edge: number) => {
-        if (!rows.length) return;
-        const height = rows.length * (d.size + 4) + 10;
-        const width = Math.min(
-          w,
-          Math.max(...rows.map((row) => ctx.measureText(row).width)) + 16,
-        );
-        const x = Math.max(0, Math.min(w - width, center - width / 2));
-        const top = Math.max(
-          0,
-          Math.min(
-            h - height,
-            edge < 0 ? y - height - 4 : edge > 0 ? y + 4 : y - height / 2,
-          ),
-        );
-        ctx.save();
-        ctx.fillStyle = "#111111";
-        ctx.globalAlpha = d.opacity / 100;
-        ctx.fillRect(x, top, width, height);
-        ctx.strokeStyle = color;
-        ctx.setLineDash([]);
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x + 0.5, top + 0.5, width - 1, height - 1);
-        ctx.fillStyle = cfg.textColor;
-        ctx.textAlign = "center";
-        rows.forEach((row, i) =>
+    } else if (
+      t === "Info line" ||
+      t === "Date and price range" ||
+      t === "Trend angle"
+    ) {
+      const [first, last = first] = d.points;
+      const change = last.p - first.p;
+      const label =
+        t === "Trend angle"
+          ? ((Math.atan2(a.y - b.y, b.x - a.x) * 180) / Math.PI).toFixed(1) +
+            "°"
+          : (change > 0 ? "+" : "") +
+            Number(change.toPrecision(6)) +
+            (first.p
+              ? " (" + ((change / first.p) * 100).toFixed(2) + "%)"
+              : "") +
+            " · " +
+            Math.abs(Math.round(last.t - first.t)) +
+            "s";
+      if (t === "Date and price range") {
+        box(a.x, a.y, b.x, b.y, d.color);
+        ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+      }
+      line(a.x, a.y, b.x, b.y, label);
+    } else if (t === "Horizontal line" || t === "Horizontal ray")
+      line(t === "Horizontal ray" ? a.x : 0, a.y, w, a.y);
+    else if (t === "Vertical line") line(a.x, 0, a.x, h);
+    else if (t === "Rectangle") {
+      box(a.x, a.y, b.x, b.y, opt.fillColor ?? d.color, opt.fill);
+      ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+      if (opt.midline !== false) {
+        ctx.setLineDash([5, 5]);
+        line(a.x, (a.y + b.y) / 2, b.x, (a.y + b.y) / 2);
+      }
+    } else if (t === "Ellipse") {
+      const x = (a.x + b.x) / 2,
+        y = (a.y + b.y) / 2,
+        rx = Math.abs(a.x - x),
+        ry = Math.abs(a.y - y);
+      ctx.beginPath();
+      ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      if (
+        pick &&
+        Math.hypot((pick.x - x) / (rx || 1), (pick.y - y) / (ry || 1)) <= 1.1
+      )
+        hit = true;
+    } else if (t.startsWith("Fib")) {
+      const levels =
+        t === "Fib time zones" && d.levels.includes("0.236")
+          ? [0, 1, 2, 3, 5, 8, 13, 21, 34, 55]
+          : d.levels
+              .split(",")
+              .slice(0, 35)
+              .map(Number)
+              .filter(Number.isFinite);
+      if (opt.trend !== false) line(a.x, a.y, b.x, b.y);
+      let lastY: number | undefined;
+      const horizontal = t === "Fib retracement" || t === "Fib extension";
+      const ordered = levels
+        .map((k, i) => ({ k, i }))
+        .filter(({ i }) => !opt.disabled?.includes(i));
+      if (horizontal) ordered.sort((l, r) => l.k - r.k);
+      for (const { k, i } of ordered) {
+        ctx.fillStyle = ctx.strokeStyle = opt.levelColors?.[i] ?? d.color;
+        if (t === "Fib fan") {
+          extend(b.x, a.y + (b.y - a.y) * k);
+          ctx.fillText(String(k), b.x + 4, a.y + (b.y - a.y) * k - 3);
+        } else if (t === "Fib circles") {
+          const r = dist(a, b) * Math.abs(k);
+          circle(r);
+          ctx.fillText(String(k), a.x + r + 2, a.y - 3);
+        } else if (t === "Fib channel") {
+          const dx = (c.x - a.x) * k,
+            dy = (c.y - a.y) * k;
+          line(a.x + dx, a.y + dy, b.x + dx, b.y + dy, String(k));
+        } else if (t === "Fib time zones") {
+          const x = a.x + (b.x - a.x) * k;
+          line(x, 0, x, h);
+          ctx.fillText(String(k), x + 4, 32);
+        } else {
+          const [u, v, z] = d.points,
+            price =
+              t === "Fib extension"
+                ? z.p + (v.p - u.p) * k * (opt.reverse ? -1 : 1)
+                : fibPrice(u.p, v.p, k, opt.reverse);
+          const y = xy({ ...u, p: price }).y;
+          if (!Number.isFinite(y)) continue;
+          const left = ["Left", "Both"].includes(opt.extension ?? "")
+            ? 0
+            : Math.min(a.x, b.x, c.x);
+          const right = ["Right", "Both"].includes(opt.extension ?? "")
+            ? w
+            : Math.max(a.x, b.x, c.x);
+          if (lastY !== undefined && opt.fill) {
+            ctx.save();
+            ctx.globalAlpha *= opt.fill / 100;
+            ctx.fillRect(left, lastY, right - left, y - lastY);
+            ctx.restore();
+          }
+          lastY = y;
+          line(left, y, right, y);
+          const level = opt.percent
+            ? Number((k * 100).toFixed(6)) + "%"
+            : String(k);
+          const text = [
+            opt.labels !== false ? level : "",
+            opt.prices ? "(" + Number(price.toPrecision(8)) + ")" : "",
+          ]
+            .filter(Boolean)
+            .join(" ");
+          ctx.textAlign =
+            opt.align === "Right"
+              ? "right"
+              : opt.align === "Center"
+                ? "center"
+                : "left";
           ctx.fillText(
-            row,
-            x + width / 2,
-            top + d.size + 5 + i * (d.size + 4),
-            Math.max(1, width - 12),
-          ),
-        );
+            text,
+            opt.align === "Right"
+              ? right - 4
+              : opt.align === "Center"
+                ? (left + right) / 2
+                : left + 4,
+            y - 4,
+          );
+        }
+      }
+    } else if (t.endsWith("position")) {
+      const left = Math.min(a.x, b.x, c.x),
+        right = Math.max(a.x, b.x, c.x),
+        stop = b.y,
+        target = c.y,
+        cfg = positionStyle(d),
+        m = positionMetrics(d);
+      if (pick) {
         ctx.restore();
-      };
-      const targetRows = [],
-        stopRows = [],
-        entryRows = [];
-      if (cfg.showPrices) {
-        targetRows.push("Target  " + fmt(d.points[2].p));
-        stopRows.push("Stop  " + fmt(d.points[1].p));
-        entryRows.push(
-          (t === "Long position" ? "LONG" : "SHORT") +
-            " · Entry  " +
-            fmt(d.points[0].p),
+        return positionHit(ps, pick);
+      }
+      box(left, a.y, right, stop, cfg.stopColor, cfg.stopFill);
+      box(left, a.y, right, target, cfg.targetColor, cfg.targetFill);
+      ctx.strokeStyle = d.color;
+      ctx.lineWidth = Math.max(1, d.width / 2);
+      line(left, a.y, right, a.y);
+      if (
+        m &&
+        (selected || hovered || cfg.alwaysShow) &&
+        cfg.showMetrics &&
+        right > 0 &&
+        left < w
+      ) {
+        const fmt = (n: number) => positionNumber(n, priceDigits);
+        const amount = (n: number) => positionNumber(n, 2);
+        const result = positionOutcome(d, bars);
+        const center = (Math.max(0, left) + Math.min(w, right)) / 2;
+        const size = Math.min(28, Math.max(10, d.size - 2));
+        ctx.font = "600 " + size + 'px "Inter Variable", sans-serif';
+        const tag = (
+          rows: string[],
+          y: number,
+          color: string,
+          edge: number,
+        ) => {
+          const height = rows.length * (size + 3) + 5;
+          const width = Math.min(
+            w,
+            Math.ceil(Math.max(...rows.map((r) => ctx.measureText(r).width))) +
+              12,
+          );
+          const x = Math.round(
+            Math.max(0, Math.min(w - width, center - width / 2)),
+          );
+          const top = Math.round(edge < 0 ? y - height - 9 : y + 9);
+          if (top + height < 0 || top > h) return;
+          ctx.save();
+          ctx.globalAlpha = 1;
+          ctx.setLineDash([]);
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.roundRect(x, top, width, height, 3);
+          ctx.fill();
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = "#ffffff80";
+          if (rows.length > 1) ctx.stroke();
+          ctx.fillStyle =
+            cfg.textColor === "#ffffff" ? positionInk(color) : cfg.textColor;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          rows.forEach((r, i) =>
+            ctx.fillText(
+              r,
+              x + width / 2,
+              top + 3 + (size + 3) * (i + 0.5),
+              Math.max(1, width - 8),
+            ),
+          );
+          ctx.restore();
+        };
+        const profit = result?.change;
+        const status =
+          profit == null
+            ? result
+              ? "Intrabar order unknown"
+              : "Entry pending / no data"
+            : (result?.state === "Open" ? "Open" : "Closed") +
+              " P&L/unit " +
+              (profit > 0 ? "+" : "") +
+              fmt(profit);
+        const targetSide = Math.sign(target - a.y);
+        const side =
+          Math.abs(target - a.y) > Math.abs(stop - a.y)
+            ? targetSide
+            : -targetSide;
+        const zone = (
+          name: string,
+          delta: number,
+          pct: number,
+          balance: number,
+        ) =>
+          name +
+          " " +
+          fmt(delta) +
+          " (" +
+          pct.toFixed(3) +
+          "%) · Amount " +
+          amount(balance);
+        const room = (size + 3) * 2 + 14;
+        if (Math.abs(target - a.y) > room || side !== targetSide)
+          tag(
+            [
+              zone(
+                "Target",
+                m.reward,
+                m.rewardChange,
+                cfg.accountSize + m.targetAmount,
+              ),
+            ],
+            target,
+            cfg.targetColor,
+            targetSide,
+          );
+        if (Math.abs(stop - a.y) > room || side === targetSide)
+          tag(
+            [
+              zone(
+                "Stop",
+                m.risk,
+                m.riskChange,
+                cfg.accountSize - m.riskAmount,
+              ),
+            ],
+            stop,
+            cfg.stopColor,
+            -targetSide,
+          );
+        tag(
+          [
+            status + " · Qty " + positionNumber(m.quantity, 2),
+            "Risk/reward ratio " + m.ratio.toFixed(2),
+          ],
+          a.y,
+          profit == null
+            ? "#343434"
+            : profit < 0
+              ? cfg.stopColor
+              : cfg.targetColor,
+          side,
         );
       }
-      if (cfg.showMetrics) {
-        targetRows.push(
-          "+" +
-            fmt(m.reward) +
-            " (" +
-            m.rewardChange.toFixed(2) +
-            "%) · +" +
-            amount(m.targetAmount),
-        );
-        stopRows.push(
-          "−" +
-            fmt(m.risk) +
-            " (" +
-            m.riskChange.toFixed(2) +
-            "%) · −" +
-            amount(m.riskAmount),
-        );
-        entryRows.push(
-          "R/R " + m.ratio.toFixed(2) + " · Qty " + positionNumber(m.quantity),
-        );
+    } else if (t === "Text") {
+      ctx.fillText(d.label, a.x, a.y);
+      if (
+        pick &&
+        pick.x >= a.x - 4 &&
+        pick.x < a.x + ctx.measureText(d.label).width + 4 &&
+        Math.abs(pick.y - a.y) < d.size + 5
+      )
+        hit = true;
+    } else if (strokes.includes(t)) {
+      if (t === "Highlighter") {
+        ctx.lineWidth = Math.max(10, d.width * 8);
+        ctx.globalAlpha *= 0.28;
       }
-      // At dense zoom levels render only the entry summary instead of overlapping labels.
-      const rowsHeight = (rows: string[]) => rows.length * (d.size + 4) + 10;
-      tag(entryRows, a.y, d.color, 0);
-      if (Math.abs(target - a.y) > rowsHeight(entryRows) / 2 + 8)
-        tag(targetRows, target, cfg.targetColor, Math.sign(target - a.y));
-      if (Math.abs(stop - a.y) > rowsHeight(entryRows) / 2 + 8)
-        tag(stopRows, stop, cfg.stopColor, Math.sign(stop - a.y));
-    }
-  } else if (t === "Text") {
-    ctx.fillText(d.label, a.x, a.y);
-    if (
-      pick &&
-      pick.x >= a.x - 4 &&
-      pick.x < a.x + ctx.measureText(d.label).width + 4 &&
-      Math.abs(pick.y - a.y) < d.size + 5
-    )
-      hit = true;
-  } else if (t === "Brush" || t === "Freehand") {
-    if (t === "Brush") {
-      ctx.lineWidth = d.width * 4;
-      ctx.globalAlpha *= 0.5;
-    }
-    for (let i = 1; i < ps.length; i++)
-      line(ps[i - 1].x, ps[i - 1].y, ps[i].x, ps[i].y);
-  } else {
-    const label =
-      t === "Price range"
-        ? (d.points[1].p - d.points[0].p).toPrecision(6) +
-          " · " +
-          ((d.points[1].p / d.points[0].p - 1) * 100).toFixed(2) +
-          "%"
-        : t === "Date range"
-          ? Math.abs(d.points[1].t - d.points[0].t) + " s"
-          : "";
-    line(
-      a.x,
-      a.y,
-      t === "Date range" ? b.x : t === "Price range" ? a.x : b.x,
-      t === "Date range" ? a.y : b.y,
-      label,
-    );
-    if (t === "Parallel channel")
-      line(c.x, c.y, c.x + b.x - a.x, c.y + b.y - a.y);
-    if (t === "Arrow") {
-      const angle = Math.atan2(b.y - a.y, b.x - a.x);
-      for (const v of [angle - 0.5, angle + 0.5])
-        line(b.x, b.y, b.x - Math.cos(v) * 13, b.y - Math.sin(v) * 13);
+      if (t === "Brush") {
+        ctx.lineWidth = d.width * 4;
+        ctx.globalAlpha *= 0.5;
+      }
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineJoin = "round";
+      for (let i = 1; i < ps.length; i++) {
+        if (
+          pick &&
+          segment(pick, ps[i - 1], ps[i]) < Math.max(7, ctx.lineWidth / 2)
+        )
+          hit = true;
+        ctx.lineTo(ps[i].x, ps[i].y);
+      }
+      ctx.stroke();
+    } else {
+      const label =
+        t === "Price range"
+          ? (d.points[1].p - d.points[0].p).toPrecision(6) +
+            " · " +
+            ((d.points[1].p / d.points[0].p - 1) * 100).toFixed(2) +
+            "%"
+          : t === "Date range"
+            ? Math.abs(d.points[1].t - d.points[0].t) + " s"
+            : "";
+      line(
+        a.x,
+        a.y,
+        t === "Date range" ? b.x : t === "Price range" ? a.x : b.x,
+        t === "Date range" ? a.y : b.y,
+        label,
+      );
+      if (t === "Parallel channel")
+        line(c.x, c.y, c.x + b.x - a.x, c.y + b.y - a.y);
+      if (t === "Arrow") {
+        const angle = Math.atan2(b.y - a.y, b.x - a.x);
+        for (const v of [angle - 0.5, angle + 0.5])
+          line(b.x, b.y, b.x - Math.cos(v) * 13, b.y - Math.sin(v) * 13);
+      }
     }
   }
   ctx.fillStyle = ctx.strokeStyle = d.color;
   ctx.textAlign = "left";
-  if (d.label && t !== "Text") ctx.fillText(d.label, a.x + 5, a.y + 17);
-  if (selected) {
+  if (d.label && !notes.includes(t)) ctx.fillText(d.label, a.x + 5, a.y + 17);
+  if (selected || (hovered && t.endsWith("position"))) {
     ctx.globalAlpha = 1;
     ctx.setLineDash([]);
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = "#111111";
-    for (const [idx, p] of knobs.entries()) {
+    for (const [idx, p] of (strokes.includes(t)
+      ? [a, ps.at(-1)!]
+      : knobs
+    ).entries()) {
       ctx.fillStyle = "#ffffff";
       ctx.beginPath();
-      if (t === "Rectangle" && idx >= 4) ctx.rect(p.x - 4, p.y - 4, 8, 8);
+      if (
+        (t === "Rectangle" && idx >= 4) ||
+        (t.endsWith("position") && idx > 0)
+      )
+        ctx.rect(p.x - 4, p.y - 4, 8, 8);
       else ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
@@ -522,34 +682,14 @@ export function newDrawing(tool: string, p: Point, style: Style): Shape {
   return {
     ...style,
     tool,
-    points: [
-      "Text",
-      "Horizontal line",
-      "Horizontal ray",
-      "Vertical line",
-      "Cross line",
-      "Brush",
-      "Freehand",
-    ].includes(tool)
-      ? [p]
-      : [
-            "Parallel channel",
-            "Triangle",
-            "Fib channel",
-            "Flat channel",
-            "Fib extension",
-            "Long position",
-            "Short position",
-          ].includes(tool)
-        ? [p, p, p]
-        : [p, p],
+    points: Array.from({ length: anchorCount(tool) }, () => ({ ...p })),
     locked: false,
     id: crypto.randomUUID(),
   };
 }
 export function stretch(s: Shape, p: Point, offset: Point): Shape {
   const a = s.points[0];
-  if (["Freehand", "Brush"].includes(s.tool))
+  if (strokes.includes(s.tool))
     return { ...s, points: [...s.points.slice(0, 1999), p] };
   if (s.points.length === 1) return { ...s, points: [p] };
   if (s.tool.endsWith("position")) {

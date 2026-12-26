@@ -1,3 +1,4 @@
+import { drawingNames } from "./toolkit";
 import type { Program } from "./lab/model";
 import type { Paper } from "./lab/simulation";
 import {
@@ -220,42 +221,7 @@ export type Study = {
   pane?: string;
   visibleFrame?: string;
 };
-export const tools = [
-  "Trend line",
-  "Horizontal line",
-  "Horizontal ray",
-  "Vertical line",
-  "Parallel channel",
-  "Rectangle",
-  "Ellipse",
-  "Fib retracement",
-  "Fib extension",
-  "Fib time zones",
-  "Long position",
-  "Short position",
-  "Price range",
-  "Date range",
-  "Brush",
-  "Freehand",
-  "Arrow",
-  "Text",
-  "Ray",
-  "Extended line",
-  "Cross line",
-  "Info line",
-  "Trend angle",
-  "Circle",
-  "Triangle",
-  "Date and price range",
-  "Fib fan",
-  "Fib circles",
-  "Gann box",
-  "Gann fan",
-  "Fib channel",
-  "Flat channel",
-  "Cyclic lines",
-  "Time cycles",
-];
+export const tools = drawingNames;
 export type PositionStyle = {
   targetColor: string;
   stopColor: string;
@@ -264,6 +230,7 @@ export type PositionStyle = {
   stopFill: number;
   accountSize: number;
   riskPercent: number;
+  alwaysShow: boolean;
   showMetrics: boolean;
   showPrices: boolean;
 };
@@ -275,6 +242,7 @@ export const positionDefaults: PositionStyle = {
   stopFill: 38,
   accountSize: 10000,
   riskPercent: 1,
+  alwaysShow: false,
   showMetrics: true,
   showPrices: true,
 };
@@ -288,7 +256,7 @@ export function validPositionStyle(
     Object.entries(value).every(([key, v]) => {
       if (["targetColor", "stopColor", "textColor"].includes(key))
         return typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
-      if (["showMetrics", "showPrices"].includes(key))
+      if (["showMetrics", "showPrices", "alwaysShow"].includes(key))
         return typeof v === "boolean";
       if (typeof v !== "number" || !Number.isFinite(v)) return false;
       if (["targetFill", "stopFill"].includes(key))

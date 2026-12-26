@@ -1,5 +1,6 @@
 import { test, expect, Page } from "@playwright/test";
 import { symbols } from "../src/domain";
+import { toolGroups, anchorCount, strokes, freePaths } from "../src/toolkit";
 const profile = {
   id: "00000000-0000-4000-8000-000000000003",
   role: "member",
@@ -15,6 +16,7 @@ async function fixture(
   page: Page,
   status = "approved",
   mode:
+    | "drawing"
     | "closed"
     | "delayed"
     | "unavailable"
@@ -247,6 +249,7 @@ async function fixture(
             open,
             high: Math.max(open, close) + 0.3,
             low: Math.min(open, close) - 0.3,
+            ...(mode === "drawing" ? { volume: 100 + i } : {}),
             close,
           };
         });
@@ -1611,4 +1614,257 @@ test("long and short position settings, colours, quantity and cloud persistence"
   await expect(page.locator(".ohlc")).toBeVisible();
   await expect.poll(() => drawings().length).toBe(2);
   expect(t.errors).toEqual([]);
+});
+
+test("position grips, cursor re-selection, drawing swatches and candle opacity", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1918, height: 944 });
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  const plans = () =>
+    (
+      t.body()?.draw as
+        Record<string, import("../src/domain").Shape[]> | undefined
+    )?.XAUUSD ?? [];
+  await page.getByTitle("Chart settings", { exact: true }).click();
+  await page.getByRole("button", { name: "Canvas", exact: true }).click();
+  await page.getByText("Studio grey").click();
+  await page
+    .getByRole("navigation", { name: "Chart settings categories" })
+    .getByRole("button", { name: "Symbol", exact: true })
+    .first()
+    .click();
+  await page.getByLabel("Bullish body", { exact: true }).click();
+  const palette = page.getByRole("dialog", { name: "Colour palette" });
+  await expect(palette).toBeInViewport();
+  await expect(palette.locator(".dxSwatches button")).toHaveCount(80);
+  await palette.getByTitle("#f34e97").click();
+  await palette.getByLabel("Colour opacity").press("ArrowLeft");
+  if (process.env.DX_DRAW_SHOTS)
+    await page.screenshot({ path: "/tmp/palette.png" });
+  await page.keyboard.press("Escape");
+  await expect(palette).toHaveCount(0);
+  await page.getByRole("button", { name: "OK", exact: true }).click();
+  await expect.poll(() => t.body()?.upAlpha).toBe(99);
+  expect(t.body()?.up).toBe("#f34e97");
+  await page.getByLabel("Measurement tools").click();
+  if (process.env.DX_DRAW_SHOTS)
+    await page.screenshot({ path: "/tmp/forecast.png" });
+  await page.locator(".toolMenu").getByText("Long position").click();
+  const box = (await page.locator(".ink").boundingBox())!;
+  const x = box.x + box.width * 0.42,
+    y = box.y + box.height * 0.54;
+  await page.mouse.click(x, y);
+  await expect(page.locator(".planTags span:visible")).toHaveCount(3);
+  await expect.poll(() => plans().length).toBe(1);
+  const orig = plans()[0].points;
+  expect(orig[0].p - orig[1].p).toBeCloseTo(orig[2].p - orig[0].p);
+  const shift = async (X: number, Y: number, dx: number, dy: number) => {
+    await page.mouse.move(X, Y);
+    await page.mouse.down();
+    await page.mouse.move(X + dx, Y + dy, { steps: 8 });
+    await page.mouse.up();
+  };
+  await shift(x + 90, y - Math.min(180, box.height * 0.21), 25, -65);
+  await expect.poll(() => plans()[0].points[2].p).toBeGreaterThan(orig[2].p);
+  expect(plans()[0].points[1]).toEqual(orig[1]);
+  expect(plans()[0].points[2].t).toBe(orig[2].t);
+  const target = plans()[0].points[2].p;
+  await shift(x + 175, y, 135, 20);
+  await expect.poll(() => plans()[0].points[1].t).toBeGreaterThan(orig[1].t);
+  expect(plans()[0].points.map((p) => p.p)).toEqual([
+    orig[0].p,
+    orig[1].p,
+    target,
+  ]);
+  await page.getByLabel("Position stop colour", { exact: true }).click();
+  await palette.getByTitle("#e50077").click();
+  await palette.getByLabel("Colour opacity").press("ArrowRight");
+  await palette.getByText("Done").click();
+  await expect.poll(() => plans()[0].detail?.position?.stopFill).toBe(39);
+  expect(plans()[0].detail?.position?.stopColor).toBe("#e50077");
+  if (process.env.DX_DRAW_SHOTS)
+    await page.screenshot({ path: "/tmp/long.png" });
+  await page.getByTitle("Deselect drawing").click();
+  await expect(page.locator(".planTags")).toBeHidden();
+  await page.mouse.move(x + 70, y + 35);
+  await expect(page.locator(".planTags")).toBeVisible();
+  await shift(x + 70, y + 35, 50, -20);
+  await expect.poll(() => plans()[0].points[0].t).toBeGreaterThan(orig[0].t);
+  expect(plans()[0].points[1].p - plans()[0].points[0].p).toBeCloseTo(
+    orig[1].p - orig[0].p,
+  );
+  await page.getByTitle("Deselect drawing").click();
+  await page.getByTitle("Favorite tool · Short position").click();
+  await page.mouse.click(x + 420, y);
+  await expect.poll(() => plans().length).toBe(2);
+  const short = plans()[1].points;
+  expect(short[1].p).toBeGreaterThan(short[0].p);
+  expect(short[2].p).toBeLessThan(short[0].p);
+  if (process.env.DX_DRAW_SHOTS)
+    await page.screenshot({ path: "/tmp/short.png" });
+  expect(t.errors).toEqual([]);
+});
+test("pattern clicks, path finish, eraser undo and narrow colour palette", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const t = await fixture(page);
+  const drawings = () =>
+    (
+      t.body()?.draw as
+        Record<string, import("../src/domain").Shape[]> | undefined
+    )?.XAUUSD ?? [];
+  await expect(page.locator(".ohlc")).toBeVisible();
+  const select = async (group: string, tool: string) => {
+    await page.getByLabel(group + " tools", { exact: true }).click();
+    await page.locator(".toolMenu").getByText(tool, { exact: true }).click();
+  };
+  await select("Pattern", "XABCD pattern");
+  const box = (await page.locator(".ink").boundingBox())!;
+  const point = (i: number) =>
+    page.mouse.click(
+      box.x + 95 + i * 80,
+      box.y + 165 + (i % 2 ? 100 : 0) + i * 12,
+    );
+  for (let i = 0; i < 5; i++) await point(i);
+  await expect.poll(() => drawings()[0]?.points.length).toBe(5);
+  expect(new Set(drawings()[0].points.map((p) => p.t)).size).toBe(5);
+  await select("Shapes", "Path");
+  for (let i = 3; i < 6; i++) await point(i);
+  await page.getByText("Finish", { exact: true }).click();
+  await expect.poll(() => drawings()[1]?.points.length).toBe(3);
+  await select("Pointer", "Eraser");
+  await point(5);
+  await expect.poll(() => drawings().length).toBe(1);
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => drawings().length).toBe(2);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByTitle("Drawing tools", { exact: true }).click();
+  await select("Measurement", "Short position");
+  const ink = page.locator(".ink");
+  await ink.click({ position: { x: 85, y: 260 } });
+  await page.getByLabel("Position target colour", { exact: true }).click();
+  const pal = page.locator(".dxPalette");
+  await expect(pal).toBeInViewport({ ratio: 1 });
+  await pal.getByLabel("Hex colour").fill("#ad6588");
+  await pal.getByTitle("Add custom colour").click();
+  await expect(
+    pal.locator(".dxSwatches").last().getByTitle("#ad6588"),
+  ).toBeVisible();
+  if (process.env.DX_DRAW_SHOTS)
+    await page.screenshot({ path: "/tmp/phoneDraw.png" });
+  await pal.getByText("Done").click();
+  await expect
+    .poll(() => drawings()[2]?.detail?.position?.targetColor)
+    .toBe("#ad6588");
+  expect(t.errors).toEqual([]);
+});
+
+test("all drawing menu entries can be placed and removed in the browser", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  await page.setViewportSize({ width: 1440, height: 960 });
+  const t = await fixture(page, "approved", "drawing");
+  await expect(page.locator(".ohlc")).toBeVisible();
+  page.on("dialog", (d) => d.accept("North|South;East|West"));
+  const ink = page.locator(".ink");
+  const bounds = (await ink.boundingBox())!;
+  const point = (i: number) => ({
+    x: bounds.x + 90 + i * 68,
+    y: bounds.y + 220 + i * 13 + 90 * (i % 2),
+  });
+  for (const group of toolGroups.slice(1)) {
+    for (const tool of Object.values(group.sections).flat()) {
+      await test.step(tool, async () => {
+        await page.getByLabel(group.name + " tools", { exact: true }).click();
+        await page
+          .locator(".toolMenu")
+          .getByText(tool, { exact: true })
+          .click();
+        const start = point(0);
+        if (strokes.includes(tool)) {
+          await page.mouse.move(start.x, start.y);
+          await page.mouse.down();
+          await page.mouse.move(start.x + 130, start.y + 70, { steps: 4 });
+          await page.mouse.up();
+        } else {
+          const count = tool.endsWith("position")
+            ? 1
+            : freePaths.includes(tool)
+              ? 3
+              : anchorCount(tool);
+          for (let i = 0; i < count; i++) {
+            const p = point(i);
+            await page.mouse.click(p.x, p.y);
+          }
+          if (freePaths.includes(tool)) await page.keyboard.press("Enter");
+        }
+        await expect(page.getByTitle("Drawing settings"), tool).toBeVisible({
+          timeout: 2000,
+        });
+        await page.getByTitle("Delete drawing", { exact: true }).click();
+        await expect(page.locator(".drawingBar")).toHaveCount(0);
+        expect(t.errors, tool).toEqual([]);
+      });
+    }
+  }
+});
+test("position presets persist with separate prices across devices", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  const storage = { rev: 0 };
+  const t = await fixture(page, "approved", "closed", storage);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Favorite tool · Long position").click();
+  await page.locator(".ink").click({ position: { x: 170, y: 280 } });
+  await page.getByTitle("Drawing settings").click();
+  await page.getByText("Graphite / pink").click();
+  await page
+    .getByLabel("Use these colours and risk settings for new positions")
+    .check();
+  await page.getByLabel("Always show statistics").check();
+  await page.getByRole("button", { name: "OK", exact: true }).click();
+  await expect
+    .poll(
+      () =>
+        (t.body()?.style as import("../src/domain").Style)?.detail?.position
+          ?.stopColor,
+    )
+    .toBe("#e50077");
+  const tab = await page
+    .context()
+    .browser()!
+    .newPage({ viewport: { width: 1366, height: 900 } });
+  const other = await fixture(tab, "approved", "closed", storage);
+  await expect(tab.locator(".ohlc")).toBeVisible();
+  await tab.getByTitle("Favorite tool · Short position").click();
+  await tab.locator(".ink").click({ position: { x: 330, y: 240 } });
+  await expect(
+    tab.getByLabel("Position stop colour", { exact: true }),
+  ).toHaveValue("#e50077");
+  await expect(tab.locator(".planTags time:visible")).toHaveCount(2);
+  await expect
+    .poll(
+      () =>
+        (
+          (
+            other.body()?.draw as Record<
+              string,
+              import("../src/domain").Shape[]
+            >
+          )?.XAUUSD ?? []
+        ).length,
+    )
+    .toBe(2);
+  const shapes = (
+    other.body()!.draw as Record<string, import("../src/domain").Shape[]>
+  ).XAUUSD;
+  expect(shapes[0].points).not.toEqual(shapes[1].points);
+  expect(shapes[1].detail?.position?.alwaysShow).toBe(true);
+  await tab.close();
+  expect([...t.errors, ...other.errors]).toEqual([]);
 });

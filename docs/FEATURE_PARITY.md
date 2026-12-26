@@ -92,3 +92,18 @@ The new request adds private scripting, manual rules and testing. See [public Tr
 | Rules | All/any groups, technical operands, long or short direction, editable generated code and stored visual rules | No inverse compiler for freeform source or live automation. |
 | Strategy tests | Next-open fills, spread, slippage, commissions, exits, dates, equity, drawdown and fills | Single position, no tick path, exchange rules, order book, pyramiding, margin or historical conversion. Results describe strategy simulations only. |
 | Paper and replay | Per-instrument market orders, confirmations, partial close and reset. Separate replay state. | No pending orders or externally routed orders. Replay is single-chart. |
+
+### Drawing workspace · 26 December 2026
+
+The two screenshots and sampled frames from the 110.6 second reference informed the group order, tool affordances, selected and unselected position display, and palette. Both directions use the same editor and mirrored price logic. New vector paths and licensed Lucide icons retain the Dominion X shell. This is a functional comparison. Exact glyphs, fills, scale algorithms and proprietary calculations can differ.
+
+| Group | Current scope |
+| --- | --- |
+| Lines | Nine line tools, four channels including regression and disjoint, and four pitchfork variants |
+| Fibonacci and Gann | Retracement, extension, channel, time zones, fan, trend-based time, circles, spiral, arcs, wedge, Pitchfan, box, fixed and resizable squares, Gann fan |
+| Patterns | Six manual pattern paths with labels, five Elliott tools, cyclic lines, time cycles and sine line |
+| Forecasting, measures and volume | Two position directions, position forecast, projected source bars, manually drawn ghost scenario, sector, three range measurements and tick-weighted anchored VWAP |
+| Shapes | Brush, freehand, highlighter, four arrows, rectangle, rotated rectangle, path, circle, ellipse, polyline, triangle, arc, curve and double curve |
+| Text and symbols | Text, note, price note, pin, table, callout, comment, price label, signpost, flag and five vector marks |
+
+The registry contains 88 drawing entries plus the cursor, select and eraser modes. The temporary ruler is separate. Object controls vary by type. Editing each drawing on every scale, full per-level options, independent drawing sets by pane, external content embeds and volume profiles remain outside this release.
