@@ -1868,3 +1868,60 @@ test("position presets persist with separate prices across devices", async ({
   await tab.close();
   expect([...t.errors, ...other.errors]).toEqual([]);
 });
+
+test("Pine compiler checks a draft without saving, navigates errors and attaches a working function", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Script and strategy tools").click();
+  const panel = page.locator(".lab"),
+    editor = panel.locator(".cm-content"),
+    status = panel.locator(".labNotice");
+  await panel.getByLabel("Open script").selectOption("compiler");
+  await expect(editor).toContainText("var int streak");
+  await panel.getByRole("button", { name: "Compile", exact: true }).click();
+  await expect(status).toContainText(
+    "Compiled · v6 subset · Momentum streak · 2 plots",
+  );
+  await expect(page.locator(".customPlot")).toHaveCount(0);
+  expect(t.body()?.programs ?? []).toEqual([]);
+  expect(t.body()?.links ?? {}).toEqual({});
+  if (process.env.DX_SHOTS)
+    await page.screenshot({ path: "/tmp/dx-compile.png" });
+  await editor.click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.insertText(
+    '//@version=5\nindicator("Draft")\nplot(missing)\nplot(close)',
+  );
+  await expect(status).toHaveCount(0);
+  await page.keyboard.press("Control+Shift+Enter");
+  await expect(status).toContainText("Line 3 · Unknown series missing");
+  await status.getByTitle("Go to line 3").click();
+  await expect
+    .poll(() => page.evaluate(() => getSelection()?.toString()))
+    .toBe("plot(missing)");
+  await page.keyboard.insertText("plot(ta.ema(close, 3))");
+  await page.keyboard.press("Control+Shift+Enter");
+  await expect(status).toContainText("Compiled · v5 subset · Draft · 2 plots");
+  expect(t.body()?.programs ?? []).toEqual([]);
+  page.once("dialog", (d) => d.accept());
+  await panel.getByLabel("Open script").selectOption("compiler");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await panel.getByTitle("Maximize analysis panel").click();
+  const button = panel.getByRole("button", { name: "Compile", exact: true });
+  await expect(button).toBeInViewport();
+  await button.click();
+  await expect(status).toContainText("Compiled · v6 subset");
+  if (process.env.DX_SHOTS)
+    await page.screenshot({ path: "/tmp/dx-compile-phone.png" });
+  await panel.getByText("Add to chart", { exact: true }).click();
+  await expect(status).toContainText("Added to chart · Momentum streak");
+  await expect
+    .poll(() => JSON.stringify(t.body()?.programs))
+    .toContain("var int streak");
+  await panel.getByTitle("Collapse analysis panel").click();
+  await expect(page.locator(".customPlot")).toContainText("Momentum streak");
+  expect(t.errors).toEqual([]);
+});

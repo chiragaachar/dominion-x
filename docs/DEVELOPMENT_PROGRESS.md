@@ -71,3 +71,9 @@ XAUUSD247 is supported as a distinct twelfth instrument in the frontend, the Exn
 Compared the two desktop screenshots and sampled the position sequence, drawing menus and palette from the supplied recording. Expanded the drawing registry from 34 to 88 entries and added cursor erasing, guided multi-point anchors, independent position grips, time and price tags, hover statistics, two appearance presets and reusable colours and risk settings. Kept dark monochrome defaults, the existing market feed and the twelve-symbol universe.
 
 Follow up with physical touch testing, independent numerical checks for the geometric variants, finer per-level editing and per-pane drawing scope. Keep traded volume profiles unavailable unless an authorized source supplies the required data. Use the commit's Actions and Vercel records to verify promotion.
+
+## Private Pine-compatible compiler · 26 December 2026
+
+Replaced direct vector expression evaluation with a source reader, compile step and forward-only numeric runtime shared by the editor, chart and simulator. Added a compile-only action, selected-line diagnostics, a Momentum streak example, user functions, persistent variables, conditional and compound updates, bounded for loops and additional built-ins. Retained private source storage and the current worker, chart, replay, account and feed boundaries.
+
+Next, extend diagnostics for wrapped expressions and unused functions, add per-input controls and compare conditional series against independent numerical fixtures. Review the documented limitations before importing scripts. The deployment uses the existing frontend pipeline. Check the matching commit in GitHub Actions and Vercel for the outcome.

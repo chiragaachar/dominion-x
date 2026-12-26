@@ -1,8 +1,19 @@
 // Parsing never executes source. Only the expression nodes and calls enumerated below
 // can produce a vector of numeric values. There is no property lookup on JS objects.
-import { parseExpressionAt, type Expression, type CallExpression } from "acorn";
-import { ema, sma, wma, rsi } from "../indicators";
+import type { Expression, CallExpression } from "acorn";
+import { Machine, maxBars, type Slot } from "./runtime";
+import {
+  atLine,
+  expression,
+  declaration,
+  statements,
+  functionHeader,
+  type Statement,
+  type Parameter,
+  type Mode,
+} from "./pine";
 import type { Bar } from "../domain";
+export { maxBars };
 export type Vector = number[];
 export type Signal = { id: string; side: 1 | -1 | 0; when: Vector };
 export type Compiled = {
@@ -11,8 +22,14 @@ export type Compiled = {
   overlay: boolean;
   plots: { name: string; values: Vector; color?: string; width: number }[];
   signals: Signal[];
+  info: {
+    version?: number;
+    instructions: number;
+    orders: number;
+    warnings: string[];
+  };
 };
-export const maxBars = 5000;
+
 const colors = new Map(
   Object.entries({
     white: "#ffffff",
@@ -54,7 +71,9 @@ function literal(node?: Expression) {
     return node.value;
   return fail("Expected a quoted name up to 80 characters");
 }
-function num(node?: Expression) {
+function num(node?: Expression): number {
+  if (node?.type === "UnaryExpression" && ["+", "-"].includes(node.operator))
+    return (node.operator === "-" ? -1 : 1) * num(node.argument);
   if (
     node?.type === "Literal" &&
     typeof node.value === "number" &&
@@ -82,21 +101,11 @@ function args(call: CallExpression, keys: string[]) {
   }
   return (k: string) => vals.get(k);
 }
-function expression(raw: string) {
-  const normalized = raw.replace(
-    /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\b(?:and|or|not)\b/g,
-    (k) => (k === "and" ? "&&" : k === "or" ? "||" : k === "not" ? "!" : k),
-  );
-  const root = parseExpressionAt(normalized, 0, {
-    ecmaVersion: 2022,
-    preserveParens: true,
-  });
-  if (normalized.slice(root.end).trim())
-    fail("Unexpected text after expression");
-  return root;
-}
 function binary(op: string, a: number, b: number) {
-  if (!Number.isFinite(a) || !Number.isFinite(b)) return NaN;
+  if (op === "&&") return +(!!a && !!b);
+  if (op === "||") return +(!!a || !!b);
+  if (!Number.isFinite(a) || !Number.isFinite(b))
+    return ["==", "!=", "<", ">", "<=", ">="].includes(op) ? 0 : NaN;
   switch (op) {
     case "+":
       return a + b;
@@ -120,432 +129,827 @@ function binary(op: string, a: number, b: number) {
       return +(a === b);
     case "!=":
       return +(a !== b);
-    case "&&":
-      return +(!!a && !!b);
-    case "||":
-      return +(!!a || !!b);
     default:
       return fail("Unsupported operator " + op);
   }
 }
-export function compile(source: string, bars: Bar[]): Compiled {
+type Binding = { slot: Slot; mode?: Mode; readonly?: boolean };
+type Scope = Map<string, Binding>;
+type Definition = {
+  params: Parameter[];
+  body: Statement[];
+  globals: Scope;
+  used: boolean;
+  line: number;
+};
+const unary = new Map<string, (v: number) => number>([
+  ["math.abs", Math.abs],
+  ["math.sqrt", Math.sqrt],
+  ["math.round", Math.round],
+  ["math.floor", Math.floor],
+  ["math.ceil", Math.ceil],
+  ["math.log", Math.log],
+  ["math.log10", Math.log10],
+  ["math.exp", Math.exp],
+  ["math.sign", Math.sign],
+  ["int", Math.trunc],
+  ["float", (v) => v],
+  ["bool", (v) => +!!v],
+  ["na", (v) => +!Number.isFinite(v)],
+]);
+function plotColor(e: Expression): string {
   if (
-    typeof source !== "string" ||
-    source.length > 12000 ||
-    source.split("\n").length > 180 ||
-    bars.length > maxBars
-  )
-    fail("Limit of 12,000 characters, 180 lines and 5,000 candles");
-  const vars = new Map<string, Vector>(),
-    seq = bars.map((_, i) => i),
-    constant = (v: number) => seq.map(() => v);
-  for (const field of ["open", "high", "low", "close", "volume"] as const)
-    vars.set(
-      field,
-      bars.map((b) => b[field] ?? NaN),
+    e.type === "CallExpression" &&
+    !e.optional &&
+    e.callee.type !== "Super" &&
+    name(e.callee) === "color.new"
+  ) {
+    const arg = args(e, ["color", "transp"]),
+      base = arg("color"),
+      alpha = num(arg("transp"));
+    if (!base || alpha < 0 || alpha > 100) fail("Use color.new(colour, 0–100)");
+    return (
+      plotColor(base).slice(0, 7) +
+      Math.round(((100 - alpha) * 255) / 100)
+        .toString(16)
+        .padStart(2, "0")
     );
-  vars.set(
+  }
+  if (
+    e.type === "Literal" &&
+    typeof e.value === "string" &&
+    /^#[a-fA-F0-9]{6}([a-fA-F0-9]{2})?$/.test(e.value)
+  )
+    return e.value;
+  const key = name(e);
+  if (!key.startsWith("color.") || !colors.has(key.slice(6)))
+    fail("Unsupported colour");
+  return colors.get(key.slice(6))!;
+}
+
+// Lower statements into a fixed program before reading any chart data.
+// A saved strategy, chart study and compile-only check all share this pass.
+export function compilePine(source: string) {
+  const { rows, version } = statements(source);
+  const machine = new Machine(),
+    globals: Scope = new Map(),
+    functions = new Map<string, Definition>(),
+    active = new Set<string>();
+  const plots: { name: string; slot: Slot; width: number; color?: string }[] =
+      [],
+    orders: { id: string; side: 1 | -1 | 0; slot: Slot }[] = [];
+  let title = "",
+    kind: Compiled["kind"] = "indicator",
+    overlay = false;
+  const warnings: string[] = [];
+  if (version !== undefined && version !== 5 && version !== 6)
+    warnings.push(
+      "Version " + version + " uses the v5/v6 subset. No automatic conversion.",
+    );
+  const builtin = (key: string, slot: Slot) => {
+    globals.set(key, { slot, readonly: true });
+    return slot;
+  };
+  for (const field of ["open", "high", "low", "close", "volume"] as const)
+    builtin(
+      field,
+      machine.emit((_, i, b) => b[field] ?? NaN),
+    );
+  builtin(
     "hl2",
-    bars.map((b) => (b.high + b.low) / 2),
+    machine.emit((_, i, b) => (b.high + b.low) / 2),
   );
-  vars.set(
+  builtin(
     "hlc3",
-    bars.map((b) => (b.high + b.low + b.close) / 3),
+    machine.emit((_, i, b) => (b.high + b.low + b.close) / 3),
   );
-  vars.set(
+  builtin(
+    "hlcc4",
+    machine.emit((_, i, b) => (b.high + b.low + 2 * b.close) / 4),
+  );
+  builtin(
     "ohlc4",
-    bars.map((b) => (b.open + b.high + b.low + b.close) / 4),
+    machine.emit((_, i, b) => (b.open + b.high + b.low + b.close) / 4),
   );
-  vars.set(
+  builtin(
     "time",
-    bars.map((b) => b.time * 1000),
+    machine.emit((_, i, b) => b.time * 1000, "int"),
   );
-  vars.set("na", constant(NaN));
-  const inputs = new Map<string, number>();
-  const scalar = (e?: Expression) =>
-    e?.type === "Identifier" && inputs.has(e.name)
-      ? inputs.get(e.name)!
-      : num(e);
-  let nodes = 0,
-    work = 0;
-  function lengthOf(e?: Expression) {
-    const n = scalar(e);
+  builtin(
+    "bar_index",
+    machine.emit((_, i) => i, "int"),
+  );
+  builtin(
+    "barstate.isfirst",
+    machine.emit((_, i) => +(i === 0), "bool"),
+  );
+  builtin("barstate.isconfirmed", machine.constant(1, "bool"));
+  const close = globals.get("close")!.slot;
+  const tr = builtin(
+    "ta.tr",
+    machine.emit((get, _, b) =>
+      Math.max(
+        b.high - b.low,
+        Math.abs(b.high - get(close, 1)),
+        Math.abs(b.low - get(close, 1)),
+      ),
+    ),
+  );
+  const atrBase = machine.emit((get, i, b) => (i ? get(tr) : b.high - b.low));
+  builtin("na", machine.constant(NaN, "float"));
+  function locate<T>(row: Statement, read: () => T): T {
+    const before = machine.line;
+    machine.line = row.line;
+    try {
+      return atLine(row.line, read);
+    } finally {
+      machine.line = before;
+    }
+  }
+  function modeOf(s: Slot) {
+    return machine.modes.get(s)!;
+  }
+  function checkMode(mode: Mode | undefined, s: Slot) {
+    if (
+      mode &&
+      (mode === "bool"
+        ? modeOf(s) !== "bool"
+        : modeOf(s) === "bool" ||
+          (mode === "int" &&
+            modeOf(s) !== "int" &&
+            !Number.isNaN(machine.constants.get(s))))
+    )
+      fail("Expected " + mode + ", received " + modeOf(s));
+  }
+  function scalar(s: Slot) {
+    const v = machine.constants.get(s);
+    if (v === undefined || !Number.isFinite(v) || modeOf(s) === "bool")
+      return fail("Expected a finite constant or input");
+    return v;
+  }
+  function period(s: Slot) {
+    const n = scalar(s);
     if (!Number.isInteger(n) || n < 1 || n > 500) fail("Length must be 1–500");
     return n;
   }
-  function budget(n: number) {
-    work += seq.length * n;
-    if (work > 12000000)
-      fail(
-        "Rolling-window budget exceeded. Reduce the number or length of averages.",
+  function operation(op: string, a: Slot, b: Slot) {
+    binary(op, 0, 1);
+    const mode = ["==", "!=", "<", ">", "<=", ">=", "||", "&&"].includes(op)
+      ? "bool"
+      : op !== "/" && modeOf(a) === "int" && modeOf(b) === "int"
+        ? "int"
+        : "float";
+    if (machine.constants.has(a) && machine.constants.has(b))
+      return machine.constant(
+        binary(op, machine.constants.get(a)!, machine.constants.get(b)!),
+        mode,
       );
+    return machine.emit((get) => binary(op, get(a), get(b)), mode);
   }
-  function exponential(a: Vector, n: number) {
-    let last = NaN;
-    return a.map((v) => {
-      if (Number.isFinite(v))
-        last = Number.isFinite(last) ? last + (2 / (n + 1)) * (v - last) : v;
-      return last;
-    });
+  function select(test: Slot, yes: Slot, no: Slot) {
+    const mode = modeOf(yes) === modeOf(no) ? modeOf(yes) : "float";
+    return machine.emit((get) => (get(test) ? get(yes) : get(no)), mode);
   }
-  function rolling(f: string, a: Vector, n: number) {
-    budget(n);
-    return seq.map((i) => {
-      if (i < n - 1) return NaN;
-      const w = a.slice(i + 1 - n, i + 1);
-      if (f === "ta.highest") return Math.max(...w);
-      if (f === "ta.lowest") return Math.min(...w);
-      const avg = w.reduce((s, x) => s + x, 0) / n;
-      return Math.sqrt(w.reduce((s, x) => s + (x - avg) ** 2, 0) / n);
-    });
-  }
-  function triple(call: CallExpression) {
-    if (call.optional || call.callee.type === "Super")
-      return fail("Unsupported call");
-    const fn = name(call.callee);
-    if (fn === "ta.macd") {
-      const get = args(call, ["source", "fastlen", "slowlen", "siglen"]);
-      const a = vector(get("source")),
-        fast = exponential(a, lengthOf(get("fastlen"))),
-        slow = exponential(a, lengthOf(get("slowlen")));
-      const line = fast.map((x, i) => x - slow[i]),
-        signal = exponential(line, lengthOf(get("siglen")));
-      return [line, signal, line.map((x, i) => x - signal[i])];
-    }
-    if (fn === "ta.bb") {
-      const get = args(call, ["series", "length", "mult"]),
-        a = vector(get("series")),
-        n = lengthOf(get("length")),
-        mult = scalar(get("mult"));
-      budget(n);
-      const mid = sma(a, n),
-        dev = rolling("ta.stdev", a, n);
-      return [
-        mid,
-        mid.map((x, i) => x + mult * dev[i]),
-        mid.map((x, i) => x - mult * dev[i]),
-      ];
-    }
-    return fail("Unsupported tuple function " + fn);
-  }
-  function vector(e?: Expression): Vector {
-    if (!e || ++nodes > 420)
-      return fail("Missing expression or instruction limit exceeded");
+  let expansions = 0;
+  function value(e: Expression | undefined, scope: Scope): Slot {
+    if (++expansions > 2048) fail("Expression expansion limit exceeded");
+    if (!e) return fail("Missing expression or argument");
+    const read = (v?: Expression) => value(v, scope);
     switch (e.type) {
       case "ParenthesizedExpression":
-        return vector(e.expression);
+        return read(e.expression);
       case "Literal":
-        return constant(typeof e.value === "boolean" ? +e.value : num(e));
-      case "Identifier": {
-        if (
-          e.name === "volume" &&
-          bars.length &&
-          !bars.some((b) => Number.isFinite(b.volume))
-        )
-          return fail("Tick volume unavailable");
-        return vars.get(e.name) ?? fail("Unknown series " + e.name);
-      }
+        return typeof e.value === "boolean"
+          ? machine.constant(+e.value, "bool")
+          : machine.constant(num(e));
+      case "Identifier":
+        if (e.name === "volume") machine.needsVolume();
+        return scope.get(e.name)?.slot ?? fail("Unknown series " + e.name);
       case "MemberExpression": {
+        if (!e.computed) {
+          const key = name(e);
+          if (
+            ["ta.tr", "barstate.isfirst", "barstate.isconfirmed"].includes(key)
+          )
+            return globals.get(key)!.slot;
+          return fail(
+            "Only supported names or backward history offsets are allowed",
+          );
+        }
         if (
-          !e.computed ||
           e.optional ||
           e.object.type === "Super" ||
           e.property.type === "PrivateIdentifier"
         )
-          return fail("Only backward history offsets are supported");
-        const offset = scalar(e.property);
+          return fail("Unsupported history");
+        const offset = scalar(read(e.property));
         if (!Number.isInteger(offset) || offset < 0 || offset > maxBars)
-          return fail("Invalid history offset");
-        const x = vector(e.object);
-        return seq.map((i) => x[i - offset] ?? NaN);
+          fail("Invalid history offset");
+        const x = read(e.object);
+        if (!offset) return x;
+        // History of a mutable variable refers to its final committed value.
+        const binding =
+          e.object.type === "Identifier" ? scope.get(e.object.name) : undefined;
+        return machine.emit(
+          (get) => get(binding?.slot ?? x, offset),
+          modeOf(x),
+        );
       }
       case "UnaryExpression": {
         if (!["+", "-", "!"].includes(e.operator))
           return fail("Unsupported unary operation");
-        return vector(e.argument).map((v) =>
-          e.operator === "-" ? -v : e.operator === "!" ? +!v : v,
-        );
+        const a = read(e.argument),
+          mode = e.operator === "!" ? "bool" : modeOf(a);
+        const apply = (v: number) =>
+          e.operator === "-" ? -v : e.operator === "!" ? +!v : v;
+        return machine.constants.has(a)
+          ? machine.constant(apply(machine.constants.get(a)!), mode)
+          : machine.emit((get) => apply(get(a)), mode);
       }
       case "BinaryExpression":
-      case "LogicalExpression": {
+      case "LogicalExpression":
         if (e.left.type === "PrivateIdentifier")
           return fail("Unsupported expression");
-        const a = vector(e.left),
-          b = vector(e.right);
-        binary(e.operator, 0, 1);
-        return seq.map((i) => binary(e.operator, a[i], b[i]));
-      }
-      case "ConditionalExpression": {
-        const a = vector(e.test),
-          b = vector(e.consequent),
-          c = vector(e.alternate);
-        return seq.map((i) => (a[i] ? b[i] : c[i]));
-      }
-      case "CallExpression": {
-        if (e.optional || e.callee.type === "Super")
-          return fail("Unsupported call");
-        const f = name(e.callee);
-        if (
-          [
-            "ta.cross",
-            "ta.crossover",
-            "ta.crossunder",
-            "math.min",
-            "math.max",
-            "nz",
-          ].includes(f)
-        ) {
-          const arg = args(e, ["a", "b"]),
-            a = vector(arg("a")),
-            b = f === "nz" && !arg("b") ? constant(0) : vector(arg("b"));
-          return seq.map((i) => {
-            if (f === "nz") return Number.isFinite(a[i]) ? a[i] : b[i];
-            if (f === "math.min") return Math.min(a[i], b[i]);
-            if (f === "math.max") return Math.max(a[i], b[i]);
-            const up = a[i] > b[i] && a[i - 1] <= b[i - 1],
-              down = a[i] < b[i] && a[i - 1] >= b[i - 1];
-            return +(f === "ta.cross"
-              ? up || down
-              : f === "ta.crossover"
-                ? up
-                : down);
-          });
-        }
-        if (f === "ta.stoch") {
-          const get = args(e, ["source", "peak", "valley", "period"]),
-            n = lengthOf(get("period")),
-            a = vector(get("source"));
-          const hi = rolling("ta.highest", vector(get("peak")), n),
-            lo = rolling("ta.lowest", vector(get("valley")), n);
-          return a.map((x, i) =>
-            hi[i] === lo[i] ? NaN : (100 * (x - lo[i])) / (hi[i] - lo[i]),
-          );
-        }
-        if (
-          (f === "ta.highest" || f === "ta.lowest") &&
-          e.arguments.length === 1
-        ) {
-          return rolling(
-            f,
-            vars.get(f === "ta.highest" ? "high" : "low")!,
-            lengthOf(args(e, ["length"])("length")),
-          );
-        }
-        if (f === "math.abs" || f === "na")
-          return vector(args(e, ["x"])("x")).map((v) =>
-            f === "na" ? +!Number.isFinite(v) : Math.abs(v),
-          );
-        if (
-          ![
-            "ta.atr",
-            "ta.rsi",
-            "ta.ema",
-            "ta.wma",
-            "ta.rma",
-            "ta.sma",
-            "ta.change",
-            "ta.roc",
-            "ta.highest",
-            "ta.lowest",
-            "ta.stdev",
-          ].includes(f)
-        )
-          return fail("Unsupported function " + f);
-        const get = args(e, f === "ta.atr" ? ["length"] : ["source", "length"]);
-        const n =
-          f === "ta.change" && !get("length") ? 1 : scalar(get("length"));
-        if (!Number.isInteger(n) || n < 1 || n > 500)
-          return fail("Length must be 1–500");
-        const a =
-          f === "ta.atr"
-            ? bars.map((b, i) =>
-                Math.max(
-                  b.high - b.low,
-                  Math.abs(b.high - (bars[i - 1]?.close ?? b.close)),
-                  Math.abs(b.low - (bars[i - 1]?.close ?? b.close)),
-                ),
-              )
-            : vector(get("source"));
-        if (f === "ta.rsi") return rsi(a, n);
-        if (f === "ta.ema") return exponential(a, n);
-        if (f === "ta.rma" || f === "ta.atr") return ema(a, n, 1 / n);
-        if (f === "ta.change") return a.map((v, i) => v - a[i - n]);
-        if (f === "ta.roc")
-          return a.map((v, i) => (a[i - n] ? (v / a[i - n] - 1) * 100 : NaN));
-        if (["ta.highest", "ta.lowest", "ta.stdev"].includes(f))
-          return rolling(f, a, n);
-        budget(n);
-        if (f === "ta.sma") return sma(a, n);
-        if (f === "ta.wma") return wma(a, n);
-        return fail("Unsupported function " + f);
-      }
+        return operation(e.operator, read(e.left), read(e.right));
+      case "ConditionalExpression":
+        return select(read(e.test), read(e.consequent), read(e.alternate));
+      case "CallExpression":
+        return call(e, scope);
       default:
         return fail("Unsupported syntax " + e.type);
     }
   }
-  const out: Compiled = {
-    title: "",
-    kind: "indicator",
-    overlay: false,
-    plots: [],
-    signals: [],
-  };
-  let when: Vector | undefined,
-    block = false;
-  for (const [idx, raw] of source.split(/\r?\n/).entries()) {
-    const line = raw
-      .replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\/.*$/g, (token) =>
-        token.startsWith("//") ? "" : token,
+  function call(e: CallExpression, scope: Scope): Slot {
+    if (e.optional || e.callee.type === "Super")
+      return fail("Unsupported call");
+    const f = name(e.callee),
+      read = (v?: Expression) => value(v, scope);
+    const def = functions.get(f);
+    if (def) {
+      if (active.has(f) || active.size >= 12)
+        fail("Recursive or excessively nested function " + f);
+      const arg = args(
+          e,
+          def.params.map((p) => p.name),
+        ),
+        local = new Map(def.globals);
+      for (const p of def.params) {
+        const slot = read(arg(p.name));
+        checkMode(p.mode, slot);
+        local.set(p.name, { slot, readonly: true, mode: p.mode });
+      }
+      active.add(f);
+      def.used = true;
+      try {
+        for (const row of def.body.slice(0, -1))
+          locate(row, () => {
+            const d = declaration(row.text);
+            if (!d || d.op !== "=")
+              fail("Expected a local declaration before the return expression");
+            assign(d, local);
+          });
+        const last = def.body.at(-1)!;
+        return locate(last, () => value(expression(last.text), local));
+      } finally {
+        active.delete(f);
+      }
+    }
+    if (
+      [
+        "input",
+        "input.int",
+        "input.float",
+        "input.bool",
+        "input.source",
+      ].includes(f)
+    ) {
+      const get = args(e, [
+        "defval",
+        "title",
+        ...(["input.bool", "input.source"].includes(f)
+          ? []
+          : ["minval", "maxval", "step"]),
+      ]);
+      if (get("title")) literal(get("title"));
+      const x = read(get("defval"));
+      if (f === "input.source") return x;
+      if (f === "input.bool" || (f === "input" && modeOf(x) === "bool")) {
+        if (modeOf(x) !== "bool" || !machine.constants.has(x))
+          fail("Expected a boolean default");
+        return x;
+      }
+      const n = scalar(x);
+      if (
+        (f === "input.int" && !Number.isInteger(n)) ||
+        (get("minval") && n < num(get("minval"))) ||
+        (get("maxval") && n > num(get("maxval"))) ||
+        (get("step") && num(get("step")) <= 0)
       )
-      .trim();
-    if (!line) continue;
-    try {
-      if (!/^\s/.test(raw)) {
-        if (when && !block) fail("Indent an order below if");
-        when = undefined;
-        block = false;
-      } else if (!when) fail("Only indented strategy orders can follow if");
-      if (line.startsWith("if ")) {
-        if (out.kind !== "strategy" || when)
-          fail("Only top-level strategy conditions are supported");
-        when = vector(expression(line.slice(3)));
-        continue;
-      }
-      const ast = expression(line);
-      if (
-        ast.type === "AssignmentExpression" &&
-        ast.operator === "=" &&
-        ast.left.type === "ArrayPattern" &&
-        !when
-      ) {
-        if (
-          !out.title ||
-          ast.left.elements.length !== 3 ||
-          ast.right.type !== "CallExpression"
-        )
-          fail("Expected three outputs from ta.bb or ta.macd");
-        const series = triple(ast.right);
-        ast.left.elements.forEach((dest, i) => {
-          if (dest?.type !== "Identifier")
-            return fail("Expected series name or _");
-          if (dest.name === "_") return;
-          if (vars.has(dest.name)) fail("Series already declared");
-          vars.set(dest.name, series[i]);
-        });
-        continue;
-      }
-      if (
-        ast.type === "AssignmentExpression" &&
-        ast.operator === "=" &&
-        ast.left.type === "Identifier" &&
-        !when
-      ) {
-        if (!out.title) fail("Declare indicator or strategy first");
-        const key = ast.left.name;
-        if (vars.has(key)) fail("Series already declared");
-        if (
-          ast.right.type === "CallExpression" &&
-          ast.right.callee.type !== "Super" &&
-          ["input.int", "input.float", "input"].includes(name(ast.right.callee))
-        ) {
-          const get = args(ast.right, ["defval", "title", "minval", "maxval"]);
-          const v = num(get("defval"));
-          if (get("title")) literal(get("title"));
-          if (
-            (name(ast.right.callee) === "input.int" && !Number.isInteger(v)) ||
-            (get("minval") && v < num(get("minval"))) ||
-            (get("maxval") && v > num(get("maxval")))
-          )
-            fail("Invalid input default");
-          inputs.set(key, v);
-          vars.set(key, constant(v));
-        } else {
-          vars.set(key, vector(ast.right));
-          if (
-            ast.right.type === "Literal" &&
-            typeof ast.right.value === "number"
-          )
-            inputs.set(key, ast.right.value);
-        }
-        continue;
-      }
-      if (
-        ast.type !== "CallExpression" ||
-        ast.optional ||
-        ast.callee.type === "Super"
-      )
-        return fail("Expected an assignment or a supported call");
-      const fn = name(ast.callee);
-      if (!out.title) {
-        if (fn !== "indicator" && fn !== "strategy")
-          return fail("Start with indicator(...) or strategy(...)");
-        const get = args(ast, ["title", "overlay"]);
-        out.kind = fn;
-        out.title = literal(get("title")).trim();
-        if (!out.title) fail("Enter a title");
-        const overlay = get("overlay");
-        if (
-          overlay &&
-          (overlay.type !== "Literal" || typeof overlay.value !== "boolean")
-        )
-          fail("overlay must be true or false");
-        out.overlay = overlay?.type === "Literal" && overlay.value === true;
-      } else if ((fn === "plot" || fn === "hline") && !when) {
-        if (out.plots.length >= 8) fail("Limit of eight plots");
-        const get = args(ast, ["series", "title", "color", "linewidth"]),
-          clr = get("color"),
-          width = get("linewidth") ? num(get("linewidth")) : 2;
-        if (!Number.isInteger(width) || width < 1 || width > 4)
-          fail("Line width must be 1–4");
-        let color: string | undefined;
-        if (clr) {
-          const c = name(clr);
-          if (!c.startsWith("color.") || !colors.has(c.slice(6)))
-            fail("Unsupported colour");
-          color = colors.get(c.slice(6));
-        }
-        const values = vector(get("series"));
-        out.plots.push({
-          name: get("title")
-            ? literal(get("title"))
-            : "Plot " + (out.plots.length + 1),
-          values: values.map((v) =>
-            Number.isFinite(v) && Math.abs(v) <= 1e15 ? v : NaN,
-          ),
-          width,
-          color,
-        });
-      } else if (
-        out.kind === "strategy" &&
-        (fn === "strategy.entry" || fn === "strategy.close")
-      ) {
-        const entry = fn === "strategy.entry",
-          get = args(ast, entry ? ["id", "direction", "when"] : ["id", "when"]);
-        const direction = entry ? name(get("direction")) : "";
-        if (entry && !["strategy.long", "strategy.short"].includes(direction))
-          fail("Use strategy.long or strategy.short");
-        if (when && get("when")) fail("Use if or when, not both");
-        if (out.signals.length >= 20) fail("Limit of twenty order statements");
-        out.signals.push({
-          id: literal(get("id")),
-          side: entry ? (direction === "strategy.long" ? 1 : -1) : 0,
-          when: when ?? (get("when") ? vector(get("when")) : constant(1)),
-        });
-        block = true;
-      } else fail("Unsupported statement " + fn);
-    } catch (error) {
-      fail(
-        "Line " +
-          (idx + 1) +
-          " · " +
-          (error instanceof Error ? error.message : "Invalid syntax"),
+        fail("Invalid input default");
+      return f === "input.float" ? machine.constant(n, "float") : x;
+    }
+    const unaryFn = unary.get(f);
+    if (unaryFn) {
+      const x = read(args(e, ["x"])("x"));
+      const mode = ["na", "bool"].includes(f)
+        ? "bool"
+        : ["math.round", "math.ceil", "math.floor", "int"].includes(f)
+          ? "int"
+          : "float";
+      return machine.constants.has(x)
+        ? machine.constant(unaryFn(machine.constants.get(x)!), mode)
+        : machine.emit((get) => unaryFn(get(x)), mode);
+    }
+    if (["math.min", "math.max", "math.avg"].includes(f)) {
+      if (e.arguments.length < 2 || e.arguments.length > 16)
+        fail("Expected 2–16 values");
+      const keys = e.arguments.map((_, i) => String.fromCharCode(97 + i)),
+        arg = args(e, keys);
+      const xs = keys.map((k) => read(arg(k)));
+      const reduce = (a: number, b: number) =>
+        f === "math.min"
+          ? Math.min(a, b)
+          : f === "math.max"
+            ? Math.max(a, b)
+            : a + b;
+      const mode =
+        f !== "math.avg" && xs.every((x) => modeOf(x) === "int")
+          ? "int"
+          : "float";
+      return machine.emit((get) => {
+        let out = get(xs[0]);
+        for (let i = 1; i < xs.length; i++) out = reduce(out, get(xs[i]));
+        return f === "math.avg" ? out / xs.length : out;
+      }, mode);
+    }
+    if (f === "math.pow") {
+      const arg = args(e, ["base", "exponent"]),
+        a = read(arg("base")),
+        b = read(arg("exponent"));
+      return machine.emit((get) => get(a) ** get(b));
+    }
+    if (f === "nz") {
+      const arg = args(e, ["source", "replacement", "a", "b"]);
+      if ((arg("source") && arg("a")) || (arg("replacement") && arg("b")))
+        fail("Repeated nz argument");
+      const a = read(arg("source") ?? arg("a")),
+        replacement = arg("replacement") ?? arg("b"),
+        b = replacement ? read(replacement) : machine.constant(0);
+      return machine.emit(
+        (get) => (Number.isFinite(get(a)) ? get(a) : get(b)),
+        modeOf(a) === "int" && modeOf(b) === "int" ? "int" : "float",
       );
     }
+    if (["ta.cross", "ta.crossover", "ta.crossunder"].includes(f)) {
+      const arg = args(e, ["source1", "source2", "a", "b"]);
+      if ((arg("source1") && arg("a")) || (arg("source2") && arg("b")))
+        fail("Repeated crossing argument");
+      const a = read(arg("source1") ?? arg("a")),
+        b = read(arg("source2") ?? arg("b"));
+      return machine.emit((get) => {
+        const up = get(a) > get(b) && get(a, 1) <= get(b, 1),
+          down = get(a) < get(b) && get(a, 1) >= get(b, 1);
+        return +(f === "ta.cross"
+          ? up || down
+          : f === "ta.crossover"
+            ? up
+            : down);
+      }, "bool");
+    }
+    if (f === "ta.tr") {
+      const arg = args(e, ["handle_na"])("handle_na");
+      if (arg?.type !== "Literal" || typeof arg.value !== "boolean")
+        return fail("Expected true or false");
+      return arg.value ? atrBase : tr;
+    }
+    if (f === "ta.barssince") {
+      const a = read(args(e, ["condition"])("condition"));
+      const slot: Slot = machine.emit(
+        (get): number => (get(a) ? 0 : get(slot, 1) + 1),
+        "int",
+      );
+      return slot;
+    }
+    if (f === "ta.cum") {
+      const a = read(args(e, ["source"])("source"));
+      const slot: Slot = machine.emit(
+        (get, i): number => (i ? get(slot, 1) : 0) + (get(a) || 0),
+      );
+      return slot;
+    }
+    if (f === "ta.valuewhen") {
+      const arg = args(e, ["condition", "source", "occurrence"]),
+        test = read(arg("condition")),
+        src = read(arg("source")),
+        occ = scalar(read(arg("occurrence")));
+      if (!Number.isInteger(occ) || occ < 0 || occ > 50)
+        fail("Occurrence must be 0–50");
+      let prior: Slot = src;
+      for (let n = 0; n <= occ; n++) {
+        const prev = prior,
+          offset = n === 0 ? 0 : 1;
+        const slot: Slot = machine.emit(
+          (get): number => (get(test) ? get(prev, offset) : get(slot, 1)),
+          modeOf(src),
+        );
+        prior = slot;
+      }
+      return prior;
+    }
+    if (f === "ta.stoch") {
+      const arg = args(e, ["source", "peak", "valley", "period"]),
+        n = period(read(arg("period"))),
+        a = read(arg("source"));
+      const hi = machine.window("ta.highest", read(arg("peak")), n),
+        lo = machine.window("ta.lowest", read(arg("valley")), n);
+      return machine.emit(
+        (get) => (100 * (get(a) - get(lo))) / (get(hi) - get(lo)),
+      );
+    }
+    if ((f === "ta.highest" || f === "ta.lowest") && e.arguments.length === 1)
+      return machine.window(
+        f,
+        globals.get(f === "ta.highest" ? "high" : "low")!.slot,
+        period(read(args(e, ["length"])("length"))),
+      );
+    if (
+      ![
+        "ta.ema",
+        "ta.rma",
+        "ta.atr",
+        "ta.sma",
+        "ta.wma",
+        "ta.change",
+        "ta.roc",
+        "ta.highest",
+        "ta.lowest",
+        "ta.rsi",
+        "ta.stdev",
+        "ta.variance",
+        "math.sum",
+      ].includes(f)
+    )
+      return fail("Unsupported function " + f);
+    const arg = args(e, f === "ta.atr" ? ["length"] : ["source", "length"]);
+    const n =
+      f === "ta.change" && !arg("length") ? 1 : period(read(arg("length")));
+    const a = f === "ta.atr" ? atrBase : read(arg("source"));
+    if (f === "ta.ema" || f === "ta.rma" || f === "ta.atr")
+      return machine.smooth(a, n, f !== "ta.ema");
+    if (f === "ta.change") return machine.emit((get) => get(a) - get(a, n));
+    if (f === "ta.roc")
+      return machine.emit((get) => (get(a) / get(a, n) - 1) * 100);
+    if (f === "ta.rsi") {
+      const up = machine.smooth(
+        machine.emit((get) => Math.max(0, get(a) - get(a, 1))),
+        n,
+        true,
+      );
+      const down = machine.smooth(
+        machine.emit((get) => Math.max(0, get(a, 1) - get(a))),
+        n,
+        true,
+      );
+      return machine.emit((get) =>
+        get(up) + get(down) === 0
+          ? 50
+          : (100 * get(up)) / (get(up) + get(down)),
+      );
+    }
+    return machine.window(f, a, n);
   }
-  if (when && !block) fail("Missing indented order");
-  if (out.kind === "indicator" && !out.plots.length)
-    fail("Include at least one plot");
-  if (out.kind === "strategy" && !out.signals.some((s) => s.side))
-    fail("Add a strategy.entry order");
-  return out;
+  function assign(
+    d: NonNullable<ReturnType<typeof declaration>>,
+    scope: Scope,
+    guard?: Slot,
+  ) {
+    const { key, op, mode, persistent } = d;
+    const prior = scope.get(key);
+    if (op === "=") {
+      if (guard !== undefined)
+        fail("Use := to update a declared variable inside a block");
+      if (prior || functions.has(key)) fail("Series already declared: " + key);
+      const init = value(d.value, scope);
+      checkMode(mode, init);
+      const binding: Binding = { slot: init, mode };
+      if (persistent)
+        binding.slot = machine.emit(
+          (get, i) => (i ? get(binding.slot, 1) : get(init)),
+          mode ?? modeOf(init),
+        );
+      scope.set(key, binding);
+      return;
+    }
+    if (!prior || prior.readonly) return fail("Cannot reassign " + key);
+    const before = prior.slot,
+      rhs = value(d.value, scope);
+    let next = op === ":=" ? rhs : operation(op[0], before, rhs);
+    checkMode(prior.mode, next);
+    if (guard !== undefined) next = select(guard, next, before);
+    prior.slot = next;
+  }
+  function tuple(ast: CallExpression) {
+    if (ast.optional || ast.callee.type === "Super")
+      return fail("Unsupported call");
+    const fn = name(ast.callee),
+      read = (e?: Expression) => value(e, globals);
+    if (fn === "ta.macd") {
+      const arg = args(ast, ["source", "fastlen", "slowlen", "siglen"]),
+        a = read(arg("source"));
+      const fast = machine.smooth(a, period(read(arg("fastlen")))),
+        slow = machine.smooth(a, period(read(arg("slowlen"))));
+      const line = operation("-", fast, slow),
+        signal = machine.smooth(line, period(read(arg("siglen"))));
+      return [line, signal, operation("-", line, signal)];
+    }
+    if (fn === "ta.bb") {
+      const arg = args(ast, ["series", "length", "mult"]),
+        a = read(arg("series")),
+        n = period(read(arg("length"))),
+        k = scalar(read(arg("mult")));
+      const mid = machine.window("ta.sma", a, n),
+        dev = machine.window("ta.stdev", a, n);
+      return [
+        mid,
+        machine.emit((get) => get(mid) + k * get(dev)),
+        machine.emit((get) => get(mid) - k * get(dev)),
+      ];
+    }
+    return fail("Unsupported tuple function " + fn);
+  }
+  function statement(row: Statement, guard?: Slot) {
+    const d = declaration(row.text);
+    if (d) {
+      if (!title) fail("Declare indicator or strategy first");
+      return assign(d, globals, guard);
+    }
+    const ast = expression(row.text);
+    if (
+      ast.type === "AssignmentExpression" &&
+      ast.operator === "=" &&
+      ast.left.type === "ArrayPattern" &&
+      guard === undefined
+    ) {
+      if (
+        !title ||
+        ast.left.elements.length !== 3 ||
+        ast.right.type !== "CallExpression"
+      )
+        return fail("Expected three outputs from ta.bb or ta.macd");
+      const series = tuple(ast.right);
+      ast.left.elements.forEach((dest, i) => {
+        if (dest?.type !== "Identifier")
+          return fail("Expected series name or _");
+        if (dest.name === "_") return;
+        if (globals.has(dest.name) || functions.has(dest.name))
+          fail("Series already declared");
+        globals.set(dest.name, { slot: series[i] });
+      });
+      return;
+    }
+    if (
+      ast.type !== "CallExpression" ||
+      ast.optional ||
+      ast.callee.type === "Super"
+    )
+      return fail("Expected an assignment or a supported call");
+    const fn = name(ast.callee);
+    if (!title) {
+      if (fn !== "indicator" && fn !== "strategy")
+        return fail("Start with indicator(...) or strategy(...)");
+      const short =
+        ast.arguments[1]?.type === "Literal" &&
+        typeof ast.arguments[1].value === "string";
+      const get = args(
+        ast,
+        short
+          ? ["title", "shorttitle", "overlay"]
+          : ["title", "overlay", "shorttitle"],
+      );
+      kind = fn;
+      title = literal(get("title")).trim();
+      if (!title) fail("Enter a title");
+      if (get("shorttitle")) literal(get("shorttitle"));
+      const flag = get("overlay");
+      if (flag && (flag.type !== "Literal" || typeof flag.value !== "boolean"))
+        fail("overlay must be true or false");
+      overlay = flag?.type === "Literal" && flag.value === true;
+    } else if ((fn === "plot" || fn === "hline") && guard === undefined) {
+      if (plots.length >= 8) fail("Limit of eight plots");
+      const get = args(ast, [
+        "series",
+        "title",
+        "color",
+        "linewidth",
+        ...(fn === "hline" ? ["price"] : []),
+      ]);
+      const clr = get("color"),
+        width = get("linewidth") ? scalar(value(get("linewidth"), globals)) : 2;
+      if (!Number.isInteger(width) || width < 1 || width > 4)
+        fail("Line width must be 1–4");
+      if (get("price") && get("series")) fail("Repeated price argument");
+      plots.push({
+        name: get("title")
+          ? literal(get("title"))
+          : "Plot " + (plots.length + 1),
+        color: clr ? plotColor(clr) : undefined,
+        width,
+        slot: value(get("series") ?? get("price"), globals),
+      });
+    } else if (
+      kind === "strategy" &&
+      (fn === "strategy.entry" || fn === "strategy.close")
+    ) {
+      if (loopDepth) fail("Move strategy orders outside the loop");
+      const entry = fn === "strategy.entry",
+        get = args(ast, entry ? ["id", "direction", "when"] : ["id", "when"]);
+      const direction = entry ? name(get("direction")) : "";
+      if (entry && !["strategy.long", "strategy.short"].includes(direction))
+        fail("Use strategy.long or strategy.short");
+      if (guard !== undefined && get("when")) fail("Use if or when, not both");
+      if (orders.length >= 20) fail("Limit of twenty order statements");
+      orders.push({
+        id: literal(get("id")),
+        side: entry ? (direction === "strategy.long" ? 1 : -1) : 0,
+        slot:
+          guard ??
+          (get("when") ? value(get("when"), globals) : machine.constant(1)),
+      });
+    } else fail("Unsupported statement " + fn);
+  }
+
+  let index = 0,
+    loopDepth = 0,
+    iterations = 0;
+  function block(indent: number, outer?: Slot, depth = 0) {
+    if (depth > 12) fail("Conditional nesting limit exceeded");
+    while (index < rows.length && rows[index].indent >= indent) {
+      const row = rows[index++];
+      locate(row, () => {
+        if (row.indent !== indent) fail("Unexpected indentation");
+        // Only constant-bound ranges are expanded. The generated program
+        // has no runtime jumps and cannot execute an unbounded loop.
+        const loop = row.text.match(
+          /^for\s+([a-zA-Z_]\w*)\s*=\s*(.+?)\s+to\s+(.+?)(?:\s+by\s+(.+))?$/,
+        );
+        if (loop) {
+          if (!title) fail("Declare indicator or strategy first");
+          const [, key, from, to, by] = loop;
+          if (globals.has(key) || functions.has(key))
+            fail("Use a new loop variable");
+          const start = scalar(value(expression(from), globals)),
+            end = scalar(value(expression(to), globals)),
+            step = by ? scalar(value(expression(by), globals)) : 1;
+          if (![start, end, step].every(Number.isSafeInteger) || step <= 0)
+            fail("Use integer bounds and a positive integer step");
+          const count = Math.floor(Math.abs(end - start) / step) + 1;
+          if ((iterations += count) > 128)
+            fail("Limit of 128 expanded loop iterations");
+          if (!(rows[index]?.indent > indent))
+            fail("Indent a reassignment below for");
+          const first = index,
+            guard = outer ?? machine.constant(1, "bool");
+          loopDepth++;
+          for (let n = 0; n < count; n++) {
+            index = first;
+            globals.set(key, {
+              slot: machine.constant(
+                start + n * step * (start <= end ? 1 : -1),
+              ),
+              readonly: true,
+            });
+            block(rows[first].indent, guard, depth + 1);
+          }
+          globals.delete(key);
+          loopDepth--;
+          return;
+        }
+        const header = functionHeader(row.text);
+        if (header) {
+          if (!title || depth)
+            fail("Define functions after the declaration at global scope");
+          if (
+            functions.has(header.name) ||
+            globals.has(header.name) ||
+            unary.has(header.name) ||
+            ["nz", "input", "plot", "hline", "indicator", "strategy"].includes(
+              header.name,
+            )
+          )
+            fail("Name already declared");
+          const body: Statement[] = [];
+          if (header.body) body.push({ ...row, text: header.body });
+          else
+            while (index < rows.length && rows[index].indent > indent) {
+              const next = rows[index++];
+              if (body.length && body[0].indent !== next.indent)
+                fail("Use one indentation level inside functions");
+              body.push(next);
+            }
+          if (!body.length)
+            fail("Indent a return expression below the function");
+          body.forEach((line, i) =>
+            locate(line, () => {
+              if (i === body.length - 1) expression(line.text);
+              else if (declaration(line.text)?.op !== "=")
+                fail("Expected a local declaration");
+            }),
+          );
+          functions.set(header.name, {
+            params: header.params,
+            body,
+            globals: new Map(globals),
+            used: false,
+            line: row.line,
+          });
+          return;
+        }
+        if (!/^if\s+/.test(row.text)) return statement(row, outer);
+        if (!title) fail("Declare indicator or strategy first");
+        let branch: Statement | undefined = row,
+          remaining = outer;
+        while (branch) {
+          const current: Statement = branch;
+          const test: Slot | undefined =
+            current.text === "else"
+              ? undefined
+              : locate(current, () =>
+                  value(
+                    expression(current.text.replace(/^(?:else\s+)?if\s+/, "")),
+                    globals,
+                  ),
+                );
+          const guard: Slot | undefined =
+            test === undefined
+              ? remaining
+              : remaining === undefined
+                ? test
+                : operation("&&", remaining, test);
+          if (!(rows[index]?.indent > indent))
+            return fail(
+              "Indent a reassignment or strategy order below the condition",
+            );
+          block(rows[index].indent, guard, depth + 1);
+          const next = rows[index];
+          if (
+            test === undefined ||
+            !next ||
+            next.indent !== indent ||
+            !/^else(?:\s+if\s+.+)?$/.test(next.text)
+          )
+            break;
+          const inverse = machine.emit((get) => +!get(test), "bool");
+          remaining =
+            remaining === undefined
+              ? inverse
+              : operation("&&", remaining, inverse);
+          branch = rows[index++];
+        }
+      });
+    }
+  }
+  block(0);
+  const info = {
+    version,
+    instructions: machine.size,
+    orders: orders.length,
+    warnings,
+  };
+  for (const [key, def] of functions)
+    if (!def.used)
+      warnings.push(
+        "Unused function " +
+          key +
+          " on line " +
+          def.line +
+          " was parsed but not type-checked.",
+      );
+  if (!orders.length && !plots.length)
+    fail(
+      "Line " + rows[0].line + " · Include at least one plot or strategy.entry",
+    );
+  if (!orders.some((o) => o.side) && (kind as Compiled["kind"]) === "strategy")
+    fail("Line " + rows[0].line + " · Add a strategy.entry order");
+  const resultKind: Compiled["kind"] = kind;
+  return {
+    info,
+    run(bars: Bar[]): Compiled {
+      const vector = machine.run(bars);
+      return {
+        title,
+        kind: resultKind,
+        overlay,
+        info,
+        plots: plots.map(({ slot, ...p }) => ({
+          ...p,
+          values: vector(slot).map((v) => (Math.abs(v) <= 1e15 ? v : NaN)),
+        })),
+        signals: orders.map(({ slot, ...o }) => ({ ...o, when: vector(slot) })),
+      };
+    },
+  };
+}
+
+export function compile(source: string, bars: Bar[]): Compiled {
+  return compilePine(source).run(bars);
 }

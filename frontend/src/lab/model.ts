@@ -38,6 +38,22 @@ distance = 2 * ta.stdev(close, length)
 plot(basis, "Basis", linewidth=2)
 plot(basis + distance, "Upper", linewidth=1)
 plot(basis - distance, "Lower", linewidth=1)`;
+export const sampleCompiler = `//@version=6
+indicator("Momentum streak", overlay=false)
+momentum(float src, int n) =>
+    basis = ta.ema(src, n)
+    src - basis
+length = input.int(14, "Length", minval=1, maxval=500)
+delta = momentum(input.source(close, "Source"), length)
+var int streak = 0
+if delta > 0
+    streak := math.max(0, streak) + 1
+else if delta < 0
+    streak := math.min(0, streak) - 1
+else
+    streak := 0
+plot(streak, "Streak", linewidth=2)
+hline(0, "Zero", color=color.new(color.gray, 30))`;
 export const sampleStrategy = `//@version=6
 strategy("EMA crossover", overlay=true)
 fast = ta.ema(close, 9)

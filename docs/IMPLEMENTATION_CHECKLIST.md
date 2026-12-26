@@ -77,3 +77,11 @@ Each row covers the named subset of the numbered brief. Verification applies to 
 | Per-symbol simulated market fills, cash and partial closes, isolated replay account | Implemented but not fully verified | Fixture tests. A fresh two-sided authorized quote is required for real-time mode. |
 | Pending orders, historical cost model, instrument contracts, FX conversion and margin | Not started | No inferred contract metadata. |
 | Personal performance reports, journals, dedicated ICT/SMC tools, strategy automation and broker orders | Explicitly excluded | No personal analytics or broker order path. |
+
+## Pine-compatible compiler · 26 December 2026
+
+| Capability | Status | Evidence or gap |
+| --- | --- | --- |
+| Compile without saving, line navigation and chart attachment | Implemented and verified | Isolated desktop and mobile Chromium viewports. |
+| Functions, var, prior-bar state, if branches, bounded for and new built-ins | Implemented but not fully verified | Numerical and rejection fixtures in frontend/tests/compiler.test.ts. No full language conformance suite. |
+| Full v5/v6 compatibility | In progress | See SCRIPTING.md for implemented grammar and exclusions. |

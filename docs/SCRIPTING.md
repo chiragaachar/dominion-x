@@ -2,6 +2,22 @@
 
 Choose the code icon in the side or bottom rail, or open **Pine editor** from the desktop footer. Drag the divider or maximize the panel. **Syntax** lists available calls. The editor uses a compatible subset of Pine syntax implemented independently in Dominion X. It cannot run arbitrary public-library scripts.
 
+## Compile a draft
+
+Open **Pine editor**, select **Momentum streak** under Examples and click **Compile** or press Ctrl/Cmd+Shift+Enter. Compilation reads only the draft. It leaves saved programs, chart links and the last test unchanged. Click an error to select its line in the editor. For a wrapped statement, the compiler usually reports its opening line. The confirmation lists the title, plot count and strategy rules where applicable. Runtime checks such as tick volume availability still require chart data.
+
+**Add to chart** compiles and runs the draft against completed bars and saves the script if successful. **Test script** sends strategy signals to the historical simulator. Each action compiles the current text so an earlier check can never execute a stale draft.
+
+```text
+//@version=6
+indicator("Running high", overlay=true)
+maxSeen(float prev, float next) =>
+    na(prev) ? next : math.max(prev, next)
+var float peak = na
+peak := maxSeen(peak, high)
+plot(peak, "High", color=color.new(color.gray, 25))
+```
+
 ## Plot an indicator
 
 Choose the envelope example, then **Add to chart** or Ctrl/Cmd+Enter. The button saves the source and attaches it to the active chart slot. **Save** or Ctrl/Cmd+S updates a private script. **Save copy** preserves the original. Change the quoted declaration to rename a script. Wait for the workspace to sync before signing out. Draft text can be lost on reload.
@@ -21,11 +37,14 @@ Select a chart to attach its own study. Each chart slot holds one private progra
 
 ## Supported syntax
 
-- One statement per line. A version comment is informational. Start with indicator or strategy, a quoted title and optional boolean overlay. Use single assignments, numeric and boolean constants, input, input.int or input.float defaults, arithmetic, comparisons, and/or/not, ternaries and nonnegative historical offsets such as close[1].
-- Data includes open, high, low, close, time in milliseconds, hl2, hlc3, ohlc4 and tick volume when provided. Calculations use original bid candles even on synthetic views. Only completed bars are included.
-- Supported functions include ta.sma, ta.ema, ta.wma, ta.rma, ta.atr, ta.rsi, ta.roc, ta.change, ta.highest, ta.lowest, ta.stdev, ta.stoch, ta.cross, ta.crossover, ta.crossunder, math.abs, math.min, math.max, na and nz. Use three-output assignments for ta.bb and ta.macd. An underscore discards an output. EMA starts with the first finite sample. RMA uses a simple average seed. Standard deviation uses the population definition. Missing samples, warm-up and coercions can differ from other runtimes.
-- plot and hline produce lines with optional title, supported color constants and width from 1 to 4. Use overlay=true for the price pane. Use overlay=false for a separate pane.
-- Numeric lengths range from 1 to 500. This subset excludes imports, loops, reassignment, user functions, external requests, multi-timeframe security calls, chart object creation, arbitrary property access and most broker-emulator options. Unsupported syntax returns a line error where possible.
+- The same independent grammar handles unversioned code and the supported subset of v5 and v6. Other version annotations produce a warning. There is no automatic porting. Declare indicator or strategy with a quoted title, optional short title and boolean overlay. Write one statement per logical line. Calls and tuples can span lines within parentheses or brackets. Inline comments and quoted strings are supported.
+- Use float, int and bool declarations, var for persistence across completed bars, := for reassignment, compound updates, arithmetic, comparisons, and/or/not, ternaries and constant backward offsets. Nested if / else if / else blocks can reassign variables or issue simulated orders. Top-level for loops with constant integer bounds and optional positive by steps can update existing variables. Descending ranges are supported. Keep orders and plots outside loops.
+- Define functions with => and up to 16 positional or named parameters. Use one expression or indented local declarations followed by a result. Each call has separate calculation state. Use input, input.int, input.float, input.source or input.bool defaults. Unused functions receive syntax checks and a warning. Type checks on arguments and results are limited to the implemented numeric and boolean subset.
+- Source data includes open, high, low, close, time in milliseconds, bar_index, barstate.isfirst, barstate.isconfirmed, hl2, hlc3, hlcc4, ohlc4 and tick volume when available. Calculations use original completed bid candles even on synthetic views. State starts at the first loaded bar in the capped window. Loading earlier history or moving the window can change a persistent value.
+- Available ta calls include sma, ema, wma, rma, atr, tr, rsi, roc, change, highest, lowest, stdev, variance, stoch, cum, barssince, valuewhen, cross, crossover and crossunder. Use three-output assignments for ta.bb and ta.macd. An underscore discards an output. Math calls include math.min, max, abs, sum, avg, pow, sqrt, round, floor, ceil, log, log10, exp and sign. Also available are na, nz and numeric and boolean casts.
+- plot and hline produce lines with optional titles, supported color constants, color.new transparency, six- or eight-digit hex colours and widths from 1 to 4. Use overlay=true for the price pane and overlay=false for a separate pane.
+- Lengths range from 1 to 500. ta.valuewhen supports occurrences 0–50. See [compiler limits](SECURITY.md). State calculations in conditional expressions evaluate on every bar. Guarded assignments and orders only take effect when their conditions match. EMA starts with the first finite sample. RMA uses a simple average seed. Standard deviation uses the population definition. Missing samples, warm-up, type coercions and conditional history may differ from other runtimes.
+- Unsupported features include imports, arrays, recursion, while loops, dynamic iteration bounds, multi-timeframe request.security, tick-by-tick varip, chart objects and most broker-emulator options. This is a private, independent implementation with no TradingView runtime or PineTS dependency.
 
 ## Build and test a strategy
 

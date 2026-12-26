@@ -1,6 +1,7 @@
 import { useEffectEvent, useEffect, useRef, useState } from "react";
 import {
   Play,
+  FileCheck2,
   Save,
   Plus,
   Trash2,
@@ -16,6 +17,7 @@ import {
 import { type Pref, type Quote } from "../domain";
 import {
   sampleIndicator,
+  sampleCompiler,
   sampleStrategy,
   type Feed,
   type Program,
@@ -80,6 +82,7 @@ export default function Workbench({
     [id, select] = useState(chosen?.id ?? ""),
     [busy, working] = useState(false),
     [message, say] = useState(""),
+    [jump, navigate] = useState<{ line: number }>(),
     [settings, configure] = useState(assumptions),
     [result, show] = useState<{ snapshot: string; r: Result }>(),
     [help, read] = useState(false),
@@ -92,10 +95,13 @@ export default function Workbench({
   library.current = p;
   latest.current = identity;
   const file = p.programs.find((x) => x.id === id);
+  const errorLine = Number(/^Line (\d+) · /.exec(message)?.[1]);
   const dirty =
     baseSource !== undefined
       ? source !== baseSource
-      : source !== sampleIndicator && source !== sampleStrategy;
+      : source !== sampleIndicator &&
+        source !== sampleStrategy &&
+        source !== sampleCompiler;
   useEffect(() => () => stop.current(), []);
   function cancel() {
     stop.current();
@@ -128,12 +134,19 @@ export default function Workbench({
     if (openProgram) reveal(openProgram.id);
   }, [openProgram]);
   function execute(
-    action: "save" | "attach" | "test",
+    action: "compile" | "save" | "attach" | "test",
     text = source,
     programId = id,
   ) {
-    cancel();
-    if (action !== "test" && programId && baseSource !== file?.source) {
+    if (action === "compile") {
+      stop.current();
+      say("");
+    } else cancel();
+    if (
+      (action === "save" || action === "attach") &&
+      programId &&
+      baseSource !== file?.source
+    ) {
       say(
         "This script changed on another device. Open the synced version before saving.",
       );
@@ -150,12 +163,29 @@ export default function Workbench({
     working(true);
     stop.current = run(
       {
-        bars,
+        bars: action === "compile" ? [] : bars,
         source: text,
         settings: action === "test" ? settings : undefined,
       },
       (r) => {
         working(false);
+        if (action === "compile") {
+          const { version, orders, warnings } = r.info;
+          const details = [
+            "Compiled" +
+              (version === 5 || version === 6
+                ? " · v" + version + " subset"
+                : " · Pine subset"),
+            r.title,
+            r.plots.length + (r.plots.length === 1 ? " plot" : " plots"),
+            ...(r.kind === "strategy"
+              ? [orders + (orders === 1 ? " order rule" : " order rules")]
+              : []),
+            ...warnings,
+          ];
+          say(details.join(" · "));
+          return;
+        }
         if (identity !== latest.current && action !== "save") {
           say("Chart history changed. Pause replay and run again.");
           return;
@@ -330,7 +360,17 @@ export default function Workbench({
       </div>
       {message && (
         <div className="labNotice" role="status">
-          {message}
+          {errorLine && tab === "Pine editor" ? (
+            <button
+              className="labError"
+              title={"Go to line " + errorLine}
+              onClick={() => navigate({ line: errorLine })}
+            >
+              {message}
+            </button>
+          ) : (
+            message
+          )}
         </div>
       )}
       <div className="labContent" hidden={tab !== "Pine editor"}>
@@ -341,16 +381,22 @@ export default function Workbench({
               id ||
               (source === sampleIndicator
                 ? "indicator"
-                : source === sampleStrategy
-                  ? "strategy"
-                  : "draft")
+                : source === sampleCompiler
+                  ? "compiler"
+                  : source === sampleStrategy
+                    ? "strategy"
+                    : "draft")
             }
             onChange={(e) => {
               const v = e.target.value,
                 x = p.programs.find((x) => x.id === v);
               load(
                 x?.source ??
-                  (v === "strategy" ? sampleStrategy : sampleIndicator),
+                  (v === "strategy"
+                    ? sampleStrategy
+                    : v === "compiler"
+                      ? sampleCompiler
+                      : sampleIndicator),
                 x?.id,
               );
             }}
@@ -358,6 +404,7 @@ export default function Workbench({
             <optgroup label="Examples">
               <option value="indicator">Moving average envelope</option>
               <option value="strategy">EMA crossover</option>
+              <option value="compiler">Momentum streak</option>
             </optgroup>
             <option disabled value="draft">
               Unsaved script
@@ -370,6 +417,13 @@ export default function Workbench({
               ))}
             </optgroup>
           </select>
+          <button
+            title="Compile without saving or adding to the chart (Ctrl/⌘ + Shift + Enter)"
+            disabled={busy}
+            onClick={() => execute("compile")}
+          >
+            <FileCheck2 /> Compile
+          </button>
           {file?.source !== baseSource && (
             <button
               onClick={() => load(file?.source ?? sampleIndicator, file?.id)}
@@ -442,6 +496,8 @@ export default function Workbench({
           <Code
             source={source}
             edit={edit}
+            jump={jump}
+            compile={() => execute("compile")}
             execute={() => execute("attach")}
             save={() => execute("save")}
           />
@@ -449,9 +505,11 @@ export default function Workbench({
             <div className="syntax">
               <b>Supported Pine syntax</b>
               <p>
-                One statement per line. Declare indicator or strategy, then
-                series assignments and up to eight plots. Use Ctrl+Space for
-                suggestions. Input values come from the script defaults.
+                Compile checks the v5/v6 subset without saving or using chart
+                data. Click a line error to select it. Use Ctrl+Space for
+                suggestions. Start with indicator or strategy. Wrap long calls
+                in parentheses. Up to eight plots. Input values come from the
+                script defaults.
               </p>
               <code>
                 fast = ta.ema(close, 9)
@@ -459,16 +517,32 @@ export default function Workbench({
                 plot(fast, &quot;EMA&quot;)
               </code>
               <p>
-                OHLC, time, tick volume when available, hl2, hlc3, ohlc4, [1]
-                history, arithmetic, comparisons, and, or, not, ternaries, na
-                and nz.
+                Use float, int, bool, var, :=, compound assignment and indented
+                if / else if / else. Functions accept typed parameters and may
+                have local declarations followed by a result. Try Momentum
+                streak in Examples.
+              </p>
+              <code>
+                smooth(float x, int n) =&gt; ta.ema(x, n)
+                <br />
+                plot(smooth(close, 14))
+              </code>
+              <p>
+                OHLC, bar_index, barstate.isfirst, time, tick volume when
+                available, hl2, hlc3, ohlc4, [1] history, arithmetic,
+                comparisons, and, or, not, ternaries, na and nz.
               </p>
               <p>
                 ta.sma, ema, rma, wma, rsi, atr, stdev, highest, lowest, change,
-                roc, stoch, cross, crossover, crossunder. Assign three outputs
-                for ta.macd or ta.bb, for example [m, s, h] = ta.macd(close, 12,
-                26, 9). Use an indented strategy.entry or strategy.close below
-                if. No loops, external requests or live orders.
+                roc, stoch, cross, crossover, crossunder, tr, variance, cum,
+                barssince, valuewhen. Assign three outputs for ta.macd or ta.bb,
+                for example [m, s, h] = ta.macd(close, 12, 26, 9). Use an
+                indented strategy.entry or strategy.close below if.
+              </p>
+              <p>
+                Use for loops with constant bounds to update existing variables
+                (128 iterations total). No while loops, arrays, imports,
+                external requests or live orders.
               </p>
               <a
                 href="/component-licenses.txt"
@@ -490,8 +564,8 @@ export default function Workbench({
                 : file
                   ? "Private script"
                   : "Example"}{" "}
-          · Pine-compatible subset · Ctrl+Enter to add · Ctrl+S to save ·{" "}
-          {source.length} / 12,000
+          · Pine-compatible subset · Ctrl+Shift+Enter to compile · Ctrl+Enter to
+          add · Ctrl+S to save · {source.length} / 12,000
         </div>
       </div>
       <div hidden={tab !== "Strategy Builder"} className="labContent">
