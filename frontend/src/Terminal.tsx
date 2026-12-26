@@ -1,3 +1,6 @@
+import { toolIcon } from "./ToolIcons";
+import { toolGroups } from "./toolkit";
+import { Colour } from "./Colour";
 import { lazy, Suspense } from "react";
 import type { Tab } from "./lab/Workbench";
 import { initialPaper } from "./lab/simulation";
@@ -17,28 +20,14 @@ import { applyLook, upgrade, layoutPatch, recentList } from "./workspace";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
   Star,
-  Crosshair,
+  PaintBucket,
+  Type,
+  PencilLine,
+  ChartNoAxesCombined,
+  AlarmClockPlus,
+  PanelsTopLeft,
   Settings as Gear,
   Ruler,
-  Move,
-  TrendingUp,
-  Minus,
-  MoveRight,
-  SeparatorVertical,
-  ChartNoAxesCombined,
-  Square,
-  Circle,
-  AlignJustify,
-  ChartSpline,
-  Columns3,
-  ArrowUpRight,
-  ArrowDownRight,
-  MoveVertical,
-  MoveHorizontal,
-  Brush,
-  Pencil,
-  ArrowRight,
-  Type,
   Magnet,
   Lock,
   Unlock,
@@ -59,7 +48,6 @@ import {
   Clock3,
   Users,
   UserRound,
-  PanelRight,
   ChevronDown,
   Search,
   X,
@@ -72,27 +60,12 @@ import {
   ChartCandlestick,
   Grid2x2,
   LibraryBig,
-  Activity,
   Save,
   StepBack,
   Table2,
   Keyboard,
   Filter,
   Repeat2,
-  Triangle,
-  MoveUpRight,
-  MoveDiagonal,
-  Cross,
-  Info,
-  Proportions,
-  Box,
-  ScanLine,
-  Radius,
-  Grid3X3,
-  Fan,
-  ChartNoAxesGantt,
-  AlignHorizontalSpaceAround,
-  Waves,
 } from "lucide-react";
 import { api, db, get, User } from "./cloud";
 import { reconcile, sameValue } from "./reconcile";
@@ -137,56 +110,9 @@ import {
   closeAt,
   period,
 } from "./domain";
-const icons = [
-  Crosshair,
-  Move,
-  TrendingUp,
-  Minus,
-  MoveRight,
-  SeparatorVertical,
-  ChartNoAxesCombined,
-  Square,
-  Circle,
-  AlignJustify,
-  ChartSpline,
-  Columns3,
-  ArrowUpRight,
-  ArrowDownRight,
-  MoveVertical,
-  MoveHorizontal,
-  Brush,
-  Pencil,
-  ArrowRight,
-  Type,
-  MoveUpRight,
-  MoveDiagonal,
-  Cross,
-  Info,
-  Proportions,
-  Circle,
-  Triangle,
-  Box,
-  Fan,
-  Radius,
-  Grid3X3,
-  Fan,
-  ChartNoAxesGantt,
-  ScanLine,
-  AlignHorizontalSpaceAround,
-  Waves,
-];
-const allTools = ["Cursor", "Select", ...tools];
+const allTools = ["Cursor", "Select", "Eraser", ...tools];
+const toolSets = toolGroups.map((g) => Object.values(g.sections).flat());
 type Remote = { revision: number; body: Pref };
-const toolSets = [
-  [0, 1],
-  [2, 20, 21, 3, 4, 5, 22, 23, 24, 6, 33],
-  [9, 10, 11, 28, 29, 32],
-  [16, 17, 18, 7, 8, 25, 26],
-  [19],
-  [12, 13, 14, 15, 27],
-  [30, 31],
-  [34, 35],
-];
 function useCloud(user: User, hold: boolean) {
   const paused = useRef(hold);
   paused.current = hold;
@@ -567,7 +493,7 @@ export default function Terminal({
     });
     if (patch.symbol || patch.frame) selectTool("Cursor");
   }
-  function save(next: Shape[], push = true) {
+  function save(next: Shape[], push = true, style?: Style) {
     if (push) {
       past.current[symbol] = [
         ...(past.current[symbol] || []).slice(-39),
@@ -575,7 +501,10 @@ export default function Terminal({
       ];
       future.current[symbol] = [];
     }
-    update({ draw: { ...p.draw, [symbol]: next } });
+    update({
+      draw: { ...p.draw, [symbol]: next },
+      ...(style ? { style } : {}),
+    });
   }
   function undo(redo = false) {
     const a = redo ? future : past,
@@ -986,18 +915,6 @@ export default function Terminal({
   const detail = dailyChange(symbol);
   const customList = p.lists.find((x) => x.id === p.activeList);
   const quotesView = p.watchFields === "Quotes";
-  const headings: Record<number, string> = {
-    2: "Lines",
-    6: "Channels",
-    9: "Fibonacci",
-    16: "Brushes",
-    18: "Arrows",
-    7: "Shapes",
-    12: "Projection",
-    14: "Measurement",
-    30: "Gann",
-    34: "Cycles",
-  };
   const lists = (
     <>
       <div className="panelTitle">
@@ -1531,12 +1448,12 @@ export default function Terminal({
           </select>
         </label>
         <button title="Indicators" onClick={() => showStudies()}>
-          <Activity />
+          <ChartNoAxesCombined />
           <span>Indicators</span>
         </button>
         {user.can_alert && (
           <button className="topAlert" onClick={() => toggle("Alerts")}>
-            <Bell />
+            <AlarmClockPlus />
             Alert
           </button>
         )}
@@ -1657,31 +1574,14 @@ export default function Terminal({
           className={"tools" + (mobileTools ? " shown" : "")}
         >
           {toolSets.map((ids, k) => {
-            const j =
-              ids.find((id) => allTools[id] === tool) ?? (k === 3 ? 7 : ids[0]);
+            const j = ids.includes(tool) ? tool : ids[0];
             return (
               <div className="toolset" key={k}>
-                {entry(
-                  allTools[j],
-                  icons[j],
-                  () => selectTool(allTools[j]),
-                  tool === allTools[j],
-                )}
+                {entry(j, toolIcon(j), () => selectTool(j), tool === j)}
                 {ids.length > 1 && (
                   <button
                     className="expandTools"
-                    aria-label={
-                      [
-                        "Pointer",
-                        "Line",
-                        "Fibonacci",
-                        "Shapes",
-                        "Text",
-                        "Measurement",
-                        "Gann",
-                        "Cycle",
-                      ][k] + " tools"
-                    }
+                    aria-label={toolGroups[k].name + " tools"}
                     aria-expanded={fly === k}
                     onClick={() => setFly(fly === k ? -1 : k)}
                   >
@@ -1692,12 +1592,6 @@ export default function Terminal({
             );
           })}
           <hr />
-          {entry(
-            "Stay in drawing mode",
-            Repeat2,
-            () => update({ keepDrawing: !p.keepDrawing }),
-            p.keepDrawing,
-          )}
           {entry(
             "Measure",
             Ruler,
@@ -1720,6 +1614,12 @@ export default function Terminal({
               <ChevronDown />
             </button>
           </div>
+          {entry(
+            "Stay in drawing mode",
+            Repeat2,
+            () => update({ keepDrawing: !p.keepDrawing }),
+            p.keepDrawing,
+          )}
           {entry(
             "Lock all",
             locked ? Unlock : Lock,
@@ -1763,7 +1663,16 @@ export default function Terminal({
           <div
             className="toolMenu"
             style={{
-              top: "min(" + (fly * 44 + 4) + "px, max(0px, 100% - 275px))",
+              top:
+                "min(" +
+                (fly * 35 + 4) +
+                "px, max(0px, 100% - " +
+                (fly === 8
+                  ? 136
+                  : toolSets[fly].length * 38 +
+                    Object.keys(toolGroups[fly].sections).length * 32 +
+                    18) +
+                "px))",
             }}
           >
             {fly === 8
@@ -1781,33 +1690,36 @@ export default function Terminal({
                   </button>
                 ))
               : toolSets[fly].map((j) => {
-                  const Icon = icons[j];
+                  const Icon = toolIcon(j);
+                  const heading = Object.entries(toolGroups[fly].sections).find(
+                    ([, items]) => items[0] === j,
+                  )?.[0];
                   return (
                     <div key={j}>
-                      {headings[j] && <h4>{headings[j]}</h4>}
+                      {heading && <h4>{heading}</h4>}
                       <div className="toolOption">
                         <button
-                          className={allTools[j] === tool ? "on" : ""}
-                          onClick={() => selectTool(allTools[j])}
+                          className={j === tool ? "on" : ""}
+                          onClick={() => selectTool(j)}
                         >
                           <Icon />
-                          <span>{allTools[j]}</span>
+                          <span>{j}</span>
                           <kbd>
                             {
                               (
                                 {
-                                  2: "Alt T",
-                                  7: "Alt ⇧ R",
-                                  9: "Alt F",
-                                } as Record<number, string>
+                                  "Trend line": "Alt T",
+                                  Rectangle: "Alt ⇧ R",
+                                  "Fib retracement": "Alt F",
+                                } as Record<string, string>
                               )[j]
                             }
                           </kbd>
                         </button>
-                        {j >= 2 && (
+                        {fly > 0 && (
                           <StarButton
                             items={p.favoriteTools}
-                            value={allTools[j]}
+                            value={j}
                             change={(favoriteTools) =>
                               update({ favoriteTools })
                             }
@@ -1830,7 +1742,7 @@ export default function Terminal({
               .map((v) =>
                 entry(
                   "Favorite tool · " + v,
-                  v === "Measure" ? Ruler : icons[allTools.indexOf(v)],
+                  v === "Measure" ? Ruler : toolIcon(v),
                   () => selectTool(v),
                   tool === v,
                 ),
@@ -1853,68 +1765,119 @@ export default function Terminal({
                 browse("drawing");
                 open("Templates");
               })}
-              <label title="Drawing colour">
-                <input
+              <label
+                className="inkPicker"
+                title="Drawing colour"
+                style={{ "--sample": active.color } as React.CSSProperties}
+              >
+                <PencilLine />
+                <Colour
                   type="color"
                   aria-label="Drawing colour"
                   disabled={locked || active.locked}
+                  alpha={active.opacity}
+                  setAlpha={(opacity) => amend({ opacity })}
                   value={active.color}
                   onChange={(e) => amend({ color: e.target.value })}
                 />
               </label>
               {active.tool.endsWith("position") &&
-                (["targetColor", "stopColor"] as const).map((key) => (
-                  <label
-                    key={key}
-                    title={
-                      key === "targetColor"
-                        ? "Position target colour"
-                        : "Position stop colour"
-                    }
-                  >
-                    <input
-                      type="color"
-                      aria-label={
-                        key === "targetColor"
-                          ? "Position target colour"
-                          : "Position stop colour"
+                (["textColor", "targetColor", "stopColor"] as const).map(
+                  (key) => (
+                    <label
+                      key={key}
+                      className="inkPicker"
+                      style={
+                        {
+                          "--sample": positionStyle(active)[key],
+                        } as React.CSSProperties
                       }
-                      disabled={locked || active.locked}
-                      value={positionStyle(active)[key]}
-                      onChange={(e) =>
-                        amend({
-                          detail: {
-                            ...active.detail,
-                            position: {
-                              ...positionStyle(active),
-                              [key]: e.target.value,
+                      title={
+                        key === "textColor"
+                          ? "Position text colour"
+                          : key === "targetColor"
+                            ? "Position target colour"
+                            : "Position stop colour"
+                      }
+                    >
+                      {key === "textColor" ? (
+                        <Type />
+                      ) : (
+                        <PaintBucket
+                          className={key === "stopColor" ? "stopBucket" : ""}
+                        />
+                      )}
+                      <Colour
+                        type="color"
+                        aria-label={
+                          key === "textColor"
+                            ? "Position text colour"
+                            : key === "targetColor"
+                              ? "Position target colour"
+                              : "Position stop colour"
+                        }
+                        disabled={locked || active.locked}
+                        alpha={
+                          key === "targetColor"
+                            ? positionStyle(active).targetFill
+                            : positionStyle(active).stopFill
+                        }
+                        setAlpha={
+                          key === "textColor"
+                            ? undefined
+                            : (v) =>
+                                amend({
+                                  detail: {
+                                    ...active.detail,
+                                    position: {
+                                      ...positionStyle(active),
+                                      [key === "targetColor"
+                                        ? "targetFill"
+                                        : "stopFill"]: v,
+                                    },
+                                  },
+                                })
+                        }
+                        value={positionStyle(active)[key]}
+                        onChange={(e) =>
+                          amend({
+                            detail: {
+                              ...active.detail,
+                              position: {
+                                ...positionStyle(active),
+                                [key]: e.target.value,
+                              },
                             },
-                          },
-                        })
-                      }
-                    />
-                  </label>
-                ))}
-              <select
-                aria-label="Drawing thickness"
-                disabled={locked || active.locked}
-                value={active.width}
-                onChange={(e) => amend({ width: +e.target.value })}
-              >
-                {Array.from({ length: 12 }, (_, k) => (
-                  <option key={k} value={k + 1}>
-                    {k + 1}px
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="Drawing line style"
-                disabled={locked || active.locked}
-                value={active.dash}
-                onChange={(e) => amend({ dash: e.target.value })}
-              >
-                <Options items={["Solid", "Dashed", "Dotted"]} />
-              </select>
+                          })
+                        }
+                      />
+                    </label>
+                  ),
+                )}
+              {!active.tool.endsWith("position") && (
+                <>
+                  <select
+                    aria-label="Drawing thickness"
+                    disabled={locked || active.locked}
+                    value={active.width}
+                    onChange={(e) => amend({ width: +e.target.value })}
+                  >
+                    {Array.from({ length: 12 }, (_, k) => (
+                      <option key={k} value={k + 1}>
+                        {k + 1}px
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Drawing line style"
+                    disabled={locked || active.locked}
+                    value={active.dash}
+                    onChange={(e) => amend({ dash: e.target.value })}
+                  >
+                    <Options items={["Solid", "Dashed", "Dotted"]} />
+                  </select>
+                </>
+              )}
               <button
                 title="Drawing settings"
                 disabled={locked || active.locked}
@@ -1936,6 +1899,7 @@ export default function Terminal({
               >
                 <Trash2 />
               </button>
+              {entry("Duplicate drawing", Copy, () => duplicate(active))}
               {entry("Deselect drawing", X, () => selectTool("Cursor"))}
             </Floating>
           )}
@@ -2131,7 +2095,7 @@ export default function Terminal({
           </button>
           {entry(
             "Watchlist",
-            PanelRight,
+            PanelsTopLeft,
             () => {
               open("");
               sidebar(!watch);
@@ -2207,7 +2171,21 @@ export default function Terminal({
             key={active.id}
             item={active}
             maxTime={replay ? replay.bars[replay.end - 1].time : Infinity}
-            save={amend}
+            save={(item, asDefault) =>
+              save(
+                shapes.map((s) => (s === active ? item : s)),
+                true,
+                asDefault
+                  ? {
+                      ...p.style,
+                      detail: {
+                        ...p.style.detail,
+                        position: positionStyle(item),
+                      },
+                    }
+                  : undefined,
+              )
+            }
             close={() => open("")}
             templates={p.templates}
             manage={() => {

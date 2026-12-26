@@ -1,3 +1,4 @@
+import { Colour } from "./Colour";
 import { useEffect, useState, useRef, type ReactNode } from "react";
 import { GripVertical, ChevronDown, Check, Plus, X } from "lucide-react";
 import {
@@ -139,12 +140,13 @@ export function DrawingEditor({
   manage,
 }: {
   item: Shape;
-  save: (d: Shape) => void;
+  save: (d: Shape, asDefault: boolean) => void;
   close: () => void;
   maxTime: number;
   templates: Template[];
   manage: () => void;
 }) {
+  const [asDefault, setDefault] = useState(false);
   const [d, set] = useState(item),
     [tab, go] = useState("Style"),
     [menu, show] = useState(false),
@@ -199,7 +201,7 @@ export function DrawingEditor({
       if ((a.p - b.p) * dir <= 0 || (c.p - a.p) * dir <= 0 || !metrics)
         return warn("Check the stop and target against entry.");
     }
-    save(d);
+    save(d, asDefault);
     close();
     return true;
   }
@@ -223,7 +225,9 @@ export function DrawingEditor({
   const tabs = [
     "Style",
     ...(position ? ["Inputs"] : []),
-    ...(["Freehand", "Brush"].includes(d.tool) ? [] : ["Coordinates"]),
+    ...(["Freehand", "Brush", "Highlighter"].includes(d.tool)
+      ? []
+      : ["Coordinates"]),
     "Visibility",
   ];
   return (
@@ -293,7 +297,7 @@ export function DrawingEditor({
                           })
                         }
                       />
-                      <input
+                      <Colour
                         aria-label={"Level colour " + (i + 1)}
                         type="color"
                         value={colors[i]}
@@ -362,8 +366,10 @@ export function DrawingEditor({
                 {toggle("midline", "Middle line", true)}
                 <label>
                   Background colour
-                  <input
+                  <Colour
                     type="color"
+                    alpha={opt.fill ?? 17}
+                    setAlpha={(fill) => change({ fill })}
                     value={opt.fillColor ?? d.color}
                     onChange={(e) => change({ fillColor: e.target.value })}
                   />
@@ -385,6 +391,38 @@ export function DrawingEditor({
             )}
             {position && (
               <>
+                <div className="zoneStyles">
+                  <button
+                    onClick={() =>
+                      positionChange({
+                        targetColor: "#4a4a4a",
+                        stopColor: "#e50077",
+                        textColor: "#ffffff",
+                        targetFill: 23,
+                        stopFill: 27,
+                      })
+                    }
+                  >
+                    <i style={{ background: "#4a4a4a" }} />
+                    <i style={{ background: "#e50077" }} />
+                    Graphite / pink
+                  </button>
+                  <button
+                    onClick={() =>
+                      positionChange({
+                        targetColor: "#d4d4d4",
+                        stopColor: "#737373",
+                        textColor: "#ffffff",
+                        targetFill: 30,
+                        stopFill: 38,
+                      })
+                    }
+                  >
+                    <i style={{ background: "#d4d4d4" }} />
+                    <i style={{ background: "#737373" }} />
+                    Monochrome
+                  </button>
+                </div>
                 <div className="formGrid">
                   {(
                     [
@@ -395,8 +433,22 @@ export function DrawingEditor({
                   ).map(([label, key]) => (
                     <label key={key}>
                       {label}
-                      <input
+                      <Colour
                         type="color"
+                        aria-label={label}
+                        alpha={
+                          key === "targetColor" ? cfg.targetFill : cfg.stopFill
+                        }
+                        setAlpha={
+                          key === "textColor"
+                            ? undefined
+                            : (v) =>
+                                positionChange({
+                                  [key === "targetColor"
+                                    ? "targetFill"
+                                    : "stopFill"]: v,
+                                })
+                        }
                         value={cfg[key]}
                         onChange={(e) =>
                           positionChange({ [key]: e.target.value })
@@ -428,6 +480,16 @@ export function DrawingEditor({
                 <label>
                   <input
                     type="checkbox"
+                    checked={cfg.alwaysShow}
+                    onChange={(e) =>
+                      positionChange({ alwaysShow: e.target.checked })
+                    }
+                  />{" "}
+                  Always show statistics
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
                     checked={cfg.showMetrics}
                     onChange={(e) =>
                       positionChange({ showMetrics: e.target.checked })
@@ -444,6 +506,14 @@ export function DrawingEditor({
                     }
                   />{" "}
                   Show entry, stop and target prices
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={asDefault}
+                    onChange={(e) => setDefault(e.target.checked)}
+                  />
+                  Use these colours and risk settings for new positions
                 </label>
               </>
             )}
@@ -510,7 +580,9 @@ export function DrawingEditor({
             <p className="positionNote">
               Illustrative measurement in the instrument’s quote currency.
               Quantity is in base units, not broker lots. Spread, fees, leverage
-              and currency conversion are excluded. No order is placed.
+              and currency conversion are excluded. P&L per unit uses loaded
+              candles from the first entry touch through the end handle. A bar
+              with uncertain hit order is marked ambiguous. No order is placed.
             </p>
           </>
         ) : tab === "Coordinates" ? (

@@ -27,7 +27,10 @@ export function AnchorEditor({
 }) {
   const [error, warn] = useState("");
   const position = s.tool.endsWith("position");
-  if (s.points.length > 3 || ["Brush", "Freehand"].includes(s.tool))
+  if (
+    s.points.length > 3 ||
+    ["Brush", "Freehand", "Highlighter"].includes(s.tool)
+  )
     return null;
   return (
     <details className="anchorEdit">

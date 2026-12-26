@@ -1,3 +1,4 @@
+import { freePaths, notes, strokes } from "./toolkit";
 import { useProgram } from "./lab/useProgram";
 import type { Feed } from "./lab/model";
 import { AlertLine, BarTable, type Book } from "./ChartLayers";
@@ -67,7 +68,12 @@ import { fillBand, Band } from "./cloudBand";
 import {
   handles,
   resizeBox,
-  resizePosition,
+  positionGrip,
+  positionHit,
+  positionHandle,
+  positionMetrics,
+  positionStyle,
+  positionInk,
   drawing,
   dist,
   newDrawing,
@@ -199,6 +205,8 @@ export default function Chart(props: Props) {
   }, [active, tool]);
   const plus = useRef<HTMLButtonElement>(null),
     cursor = useRef<XY | null>(null),
+    overPosition = useRef(""),
+    priceTags = useRef<HTMLDivElement>(null),
     pinned = useRef<Point | null>(null),
     levels = useRef<HTMLDivElement>(null),
     timerLabel = useRef<HTMLElement>(null);
@@ -224,6 +232,7 @@ export default function Chart(props: Props) {
     shown = useRef(view);
   raw.current = bars;
   shown.current = view;
+  const [step, markStep] = useState(0);
   const draft = useRef<Shape | null>(null),
     drag = useRef<{
       s: Shape;
@@ -232,6 +241,7 @@ export default function Chart(props: Props) {
       create: boolean;
       start: XY;
       awaiting?: boolean;
+      anchor: number;
     } | null>(null);
   const repaint = useRef(() => {}),
     older = useRef(() => {}),
@@ -265,6 +275,36 @@ export default function Chart(props: Props) {
       : p.pricePrecision;
   const precisionRef = useRef(precision);
   precisionRef.current = precision;
+  const candleInk = useMemo(() => {
+    const ink = (c: string, n: number) =>
+      n >= 100
+        ? c
+        : c +
+          Math.round((255 * n) / 100)
+            .toString(16)
+            .padStart(2, "0");
+    return {
+      up: ink(p.up, p.upAlpha),
+      down: ink(p.down, p.downAlpha),
+      border: ink(p.border, p.borderAlpha),
+      downBorder: ink(p.downBorder, p.downBorderAlpha),
+      wick: ink(p.wick, p.wickAlpha),
+      downWick: ink(p.downWick, p.downWickAlpha),
+    };
+  }, [
+    p.up,
+    p.upAlpha,
+    p.down,
+    p.downAlpha,
+    p.border,
+    p.borderAlpha,
+    p.downBorder,
+    p.downBorderAlpha,
+    p.wick,
+    p.wickAlpha,
+    p.downWick,
+    p.downWickAlpha,
+  ]);
   const bands = useRef<Band[]>([]);
   const isLive = state === "Live";
   const lastUpdate = useRef<Quote | undefined>(undefined),
@@ -491,7 +531,17 @@ export default function Chart(props: Props) {
             !d.hidden &&
             (!d.frame || d.frame === v.cell.frame) &&
             (!v.replay || d.points.every((pt) => pt.t <= end.time)) &&
-            drawing(ctx, d, xy, width, height, false, at, precisionRef.current),
+            drawing(
+              ctx,
+              d,
+              xy,
+              width,
+              height,
+              false,
+              at,
+              precisionRef.current,
+              raw.current,
+            ),
         );
       repaint.current();
       return hit;
@@ -711,7 +761,63 @@ export default function Chart(props: Props) {
           }
         ctx.setLineDash([]);
       }
+      const tags = priceTags.current;
+      if (tags) tags.hidden = true;
       if (!v.hidden && raw.current.length) {
+        const current =
+          draft.current ??
+          v.p.draw[v.cell.symbol]?.find(
+            (item) => item.id === (v.selected || overPosition.current),
+          );
+        if (
+          tags &&
+          v.active &&
+          v.p.scaleVisible &&
+          current?.tool.endsWith("position") &&
+          !current.hidden &&
+          (!current.frame || current.frame === v.cell.frame) &&
+          (!v.replay ||
+            current.points.every((pt) => pt.t <= raw.current.at(-1)!.time)) &&
+          positionStyle(current).showPrices &&
+          positionMetrics(current)
+        ) {
+          tags.hidden = false;
+          const cfg = positionStyle(current);
+          const colors = [current.color, cfg.stopColor, cfg.targetColor];
+          const dates = tags.querySelectorAll("time");
+          const start = xy(current.points[0]).x,
+            end = xy(current.points[1]).x;
+          const narrow = w < 560,
+            overlap = Math.abs(end - start) < (narrow ? 70 : 123);
+          dates.forEach((tag, i) => {
+            const x = i === 0 ? start : end;
+            tag.hidden = !v.p.showTime || x < 0 || x > w;
+            if (tag.hidden) return;
+            const offset = narrow ? 30 : 60;
+            const shift = overlap ? (i ? offset : -offset) : 0;
+            tag.style.left =
+              left + Math.min(w - offset, Math.max(offset, x + shift)) + "px";
+            tag.textContent = stamp(
+              current.points[i].t,
+              v.p.zone,
+              !narrow,
+            ).slice(0, -3);
+          });
+          const pos = current.points
+            .map((pt, i) => ({ pt, i, y: xy(pt).y }))
+            .sort((a, b) => a.y - b.y);
+          let prev = -20;
+          for (const { pt, i, y } of pos) {
+            const tag = tags.children[i] as HTMLElement;
+            tag.hidden = !Number.isFinite(y) || y < 0 || y > h;
+            if (tag.hidden) continue;
+            prev = Math.max(y, prev + 17);
+            tag.style.top = prev + "px";
+            tag.style.backgroundColor = colors[i];
+            tag.style.color = positionInk(colors[i]);
+            tag.textContent = pt.p.toFixed(precisionRef.current);
+          }
+        }
         for (const d of v.p.draw[v.cell.symbol] || [])
           if (
             !d.hidden &&
@@ -729,6 +835,8 @@ export default function Chart(props: Props) {
               v.active && d.id === v.selected,
               undefined,
               precisionRef.current,
+              raw.current,
+              v.active && overPosition.current === d.id && !v.selected,
             );
         const measure =
           draft.current?.tool === "Measure" ? draft.current : ruler.current;
@@ -742,6 +850,7 @@ export default function Chart(props: Props) {
             true,
             undefined,
             precisionRef.current,
+            raw.current,
           );
         if (measure) {
           const [a, b] = measure.points,
@@ -1043,12 +1152,12 @@ export default function Chart(props: Props) {
         ? p.lineColor
         : !p.bodies || type === "Hollow candles"
           ? "transparent"
-          : p.up,
+          : candleInk.up,
       downColor: type.endsWith("bars")
         ? p.axisColor
         : !p.bodies
           ? "transparent"
-          : p.down,
+          : candleInk.down,
       color: p.lineColor,
       lineColor: p.lineColor,
       lineWidth: p.lineWidth as 1 | 2 | 3 | 4,
@@ -1063,10 +1172,10 @@ export default function Chart(props: Props) {
       bottomFillColor2: p.axisColor + "40",
       borderVisible: p.borders,
       wickVisible: p.wicks,
-      borderUpColor: p.customBorder ? p.border : p.up,
-      borderDownColor: p.customBorder ? p.downBorder : p.down,
-      wickUpColor: p.customWick ? p.wick : p.up,
-      wickDownColor: p.customWick ? p.downWick : p.down,
+      borderUpColor: p.customBorder ? candleInk.border : candleInk.up,
+      borderDownColor: p.customBorder ? candleInk.downBorder : candleInk.down,
+      wickUpColor: p.customWick ? candleInk.wick : candleInk.up,
+      wickDownColor: p.customWick ? candleInk.downWick : candleInk.down,
       priceFormat: {
         type: "custom",
         minMove: 10 ** -Math.min(3, precision),
@@ -1079,7 +1188,7 @@ export default function Chart(props: Props) {
       priceLineStyle: lineStyle(p.priceStyle),
     });
     repaint.current();
-  }, [p, precision, ready, frame, replay, isLive, type]);
+  }, [p, precision, ready, frame, replay, isLive, type, candleInk]);
   useEffect(() => {
     const s = main.current!,
       active = !replay && isLive && p.showQuotes;
@@ -1124,12 +1233,12 @@ export default function Chart(props: Props) {
   const previousStyle = useRef("");
   const perBarStyle = JSON.stringify([
     p.previousColor,
-    p.up,
-    p.down,
-    p.border,
-    p.downBorder,
-    p.wick,
-    p.downWick,
+    candleInk.up,
+    candleInk.down,
+    candleInk.border,
+    candleInk.downBorder,
+    candleInk.wick,
+    candleInk.downWick,
     p.bodies,
     p.customWick,
     p.customBorder,
@@ -1169,14 +1278,20 @@ export default function Chart(props: Props) {
                       color:
                         !p.bodies || type === "Hollow candles"
                           ? "transparent"
-                          : p.up,
-                      borderColor: p.customBorder ? p.border : p.up,
-                      wickColor: p.customWick ? p.wick : p.up,
+                          : candleInk.up,
+                      borderColor: p.customBorder
+                        ? candleInk.border
+                        : candleInk.up,
+                      wickColor: p.customWick ? candleInk.wick : candleInk.up,
                     }
                   : {
-                      color: p.bodies ? p.down : "transparent",
-                      borderColor: p.customBorder ? p.downBorder : p.down,
-                      wickColor: p.customWick ? p.downWick : p.down,
+                      color: p.bodies ? candleInk.down : "transparent",
+                      borderColor: p.customBorder
+                        ? candleInk.downBorder
+                        : candleInk.down,
+                      wickColor: p.customWick
+                        ? candleInk.downWick
+                        : candleInk.down,
                     }
                 : {}),
             };
@@ -1236,15 +1351,15 @@ export default function Chart(props: Props) {
     p.rightSpace,
     perBarStyle,
     p.bodies,
-    p.border,
+    candleInk.border,
     p.customBorder,
     p.customWick,
-    p.down,
-    p.downBorder,
-    p.downWick,
+    candleInk.down,
+    candleInk.downBorder,
+    candleInk.downWick,
     p.previousColor,
-    p.up,
-    p.wick,
+    candleInk.up,
+    candleInk.wick,
   ]);
   useEffect(() => {
     setHover(undefined);
@@ -1422,8 +1537,21 @@ export default function Chart(props: Props) {
     isLive,
   ]);
   useEffect(() => {
+    if (
+      tool === "Select" &&
+      drag.current &&
+      !drag.current.create &&
+      !props.hidden &&
+      !props.locked &&
+      active &&
+      !props.pick
+    )
+      return;
     draft.current = null;
     drag.current = null;
+    markStep(0);
+    overPosition.current = "";
+    if (canvas.current) canvas.current.style.cursor = "";
     if (tool !== "Cursor") ruler.current = null;
     repaint.current();
   }, [tool, props.locked, props.hidden, active, props.pick]);
@@ -1436,6 +1564,71 @@ export default function Chart(props: Props) {
       ? { ...p.style, color: "#222222" }
       : p.style;
   }
+  function hoveredPlan(v: XY) {
+    return shapes.findLast(
+      (d) =>
+        d.tool.endsWith("position") &&
+        d.points.length === 3 &&
+        !d.hidden &&
+        (!d.frame || d.frame === frame) &&
+        (!replay || d.points.every((pt) => pt.t <= bars.at(-1)!.time)) &&
+        positionHit(d.points.map(xy), v),
+    );
+  }
+  function trackPosition(e: React.PointerEvent) {
+    if (
+      !active ||
+      drag.current ||
+      !bars.length ||
+      props.hidden ||
+      props.pick ||
+      measuring ||
+      !["Cursor", "Select"].includes(tool)
+    )
+      return;
+    const pt = pos(e),
+      hit = hoveredPlan(pt);
+    const next = hit?.id ?? "";
+    const n = hit ? positionHandle(hit.points.map(xy), pt) : -1;
+    canvas.current!.style.cursor =
+      hit && !hit.locked && !props.locked
+        ? n === 3
+          ? "ew-resize"
+          : n === 1 || n === 2
+            ? "ns-resize"
+            : "move"
+        : "";
+    if (overPosition.current !== next) {
+      overPosition.current = next;
+      repaint.current();
+    }
+  }
+  function advance() {
+    const action = drag.current,
+      item = draft.current;
+    if (!item || !action) return;
+    const repeat = freePaths.includes(item.tool);
+    if (repeat && item.points.length < 256)
+      item.points = [...item.points, item.points.at(-1)!];
+    if (++action.anchor >= item.points.length) return finish();
+    action.awaiting = true;
+    markStep(action.anchor);
+    repaint.current();
+  }
+  function finishPath() {
+    if (
+      !draft.current ||
+      !drag.current ||
+      !freePaths.includes(draft.current.tool)
+    )
+      return;
+    draft.current = {
+      ...draft.current,
+      points: draft.current.points.slice(0, drag.current.anchor),
+    };
+    if (draft.current.points.length < 2) draft.current = null;
+    finish();
+  }
   function down(e: React.PointerEvent) {
     props.activate();
     if (e.button !== 0) return;
@@ -1444,20 +1637,48 @@ export default function Chart(props: Props) {
       q = point(v, props.magnet);
     if (drag.current && !drag.current.awaiting) return;
     if (drag.current?.awaiting) {
+      if (
+        freePaths.includes(tool) &&
+        draft.current &&
+        drag.current.anchor >= 2 &&
+        dist(v, xy(draft.current.points[drag.current.anchor - 1])) < 5
+      ) {
+        finishPath();
+        return;
+      }
       move(e);
-      finish();
+      advance();
       return;
     }
     ruler.current = null;
+    if (tool === "Eraser") {
+      const hit = findDrawing(v);
+      if (hit && !hit.locked) props.save(shapes.filter((d) => d.id !== hit.id));
+      return;
+    }
+    if (
+      tool === "Anchored VWAP" &&
+      !bars.some((bar) => bar.time >= q.t && (bar.volume ?? 0) > 0)
+    ) {
+      props.notify("Tick volume unavailable at this anchor");
+      return;
+    }
     let s: Shape | undefined;
-    if (tool === "Select") {
-      s = findDrawing(v);
+    if (tool === "Select" || (tool === "Cursor" && !measuring)) {
+      s = tool === "Cursor" ? hoveredPlan(v) : findDrawing(v);
       props.select(s?.id || "");
       if (!s || s.locked) return;
     } else {
       s = newDrawing(measuring ? "Measure" : tool, q, styleForTool());
-      if (tool === "Text" && !s.label) {
-        s.label = prompt("Annotation")?.trim() || "";
+      if (notes.includes(tool) && !s.label) {
+        s.label =
+          prompt(
+            tool === "Table"
+              ? "Table · separate cells with | and rows with ;"
+              : tool + " text",
+          )
+            ?.trim()
+            .slice(0, 1024) || "";
         if (!s.label) return;
       }
     }
@@ -1465,12 +1686,17 @@ export default function Chart(props: Props) {
     drag.current = {
       s,
       from: q,
-      create: tool !== "Select",
+      anchor: 1,
+      create: tool !== "Select" && (tool !== "Cursor" || measuring),
       start: v,
-      handle: (s.tool === "Rectangle"
-        ? handles(xy(s.points[0]), xy(s.points[1]))
-        : s.points.map(xy)
-      ).findIndex((pt) => dist(pt, v) < 10),
+      handle: strokes.includes(s.tool)
+        ? -1
+        : s.tool.endsWith("position")
+          ? positionHandle(s.points.map(xy), v)
+          : (s.tool === "Rectangle"
+              ? handles(xy(s.points[0]), xy(s.points[1]))
+              : s.points.map(xy)
+            ).findIndex((pt) => dist(pt, v) < 10),
     };
     draft.current = s;
     repaint.current();
@@ -1480,19 +1706,29 @@ export default function Chart(props: Props) {
     if (!d || !draft.current) return;
     const v = pos(e),
       q = point(v, props.magnet);
-    if (d.create)
+    if (
+      d.create &&
+      !strokes.includes(tool) &&
+      !tool.endsWith("position") &&
+      draft.current.points.length > 1
+    ) {
+      const item = draft.current;
+      draft.current = {
+        ...item,
+        points: item.points.map((pt, i) => (i < d.anchor ? pt : q)),
+      };
+    } else if (d.create)
       draft.current = stretch(
         draft.current,
         q,
         point({ x: v.x, y: xy(d.from).y - 40 }),
       );
     else {
-      const a = d.s.points[0],
-        dir = d.s.tool === "Long position" ? 1 : -1;
+      // Body drag translates the entire plan. Edge drags never change the other prices.
       if (
         d.s.tool.endsWith("position") &&
-        d.handle > 0 &&
-        (q.p - a.p) * dir * (d.handle === 1 ? -1 : 1) <= 0
+        d.handle < 0 &&
+        d.s.points.some((pt) => pt.p + q.p - d.from.p <= 0)
       )
         return;
       draft.current = {
@@ -1500,11 +1736,16 @@ export default function Chart(props: Props) {
         points:
           d.s.tool === "Rectangle" && d.handle >= 0
             ? resizeBox(d.s.points, d.handle, q)
-            : d.s.tool.endsWith("position") && d.handle > 0
-              ? resizePosition(d.s.points, d.handle, q)
+            : d.s.tool.endsWith("position") && d.handle >= 0
+              ? positionGrip(
+                  d.s.points,
+                  d.handle,
+                  d.handle === 0
+                    ? { ...q, t: d.s.points[0].t + q.t - d.from.t }
+                    : q,
+                )
               : d.s.points.map((pt, i) =>
-                  d.handle < 0 ||
-                  (d.s.tool.endsWith("position") && d.handle === 0)
+                  d.handle < 0
                     ? { t: pt.t + q.t - d.from.t, p: pt.p + q.p - d.from.p }
                     : i === d.handle
                       ? q
@@ -1519,15 +1760,49 @@ export default function Chart(props: Props) {
     if (!session || session.awaiting) return;
     if (
       session.create &&
+      (session.s.points.length > 2 || freePaths.includes(tool)) &&
+      !tool.endsWith("position") &&
+      dist(session.start, pos(e)) >= 4
+    ) {
+      move(e);
+      advance();
+      return;
+    }
+    if (
+      session.create &&
       session.s.points.length > 1 &&
       dist(session.start, pos(e)) < 4
     ) {
+      if (session.s.tool.endsWith("position")) {
+        const { x, y } = session.start,
+          a = session.from,
+          dir = session.s.tool === "Long position" ? 1 : -1;
+        const { width, height } = chart.current!.paneSize();
+        const offset = Math.max(
+          16,
+          Math.min(180, height * 0.21, y * 0.82, (height - y) * 0.82),
+        );
+        const size = Math.min(
+          Math.abs(point({ x, y: y + offset }).p - a.p) || a.p * 0.002,
+          a.p * 0.99,
+        );
+        const end = point({ x: x + Math.min(175, width * 0.32), y }).t;
+        const t = Math.max(a.t + period(frame), end);
+        draft.current = {
+          ...session.s,
+          points: [a, { t, p: a.p - dir * size }, { t, p: a.p + dir * size }],
+        };
+        finish();
+        return;
+      }
       session.awaiting = true;
+      markStep(1);
       return;
     }
     finish();
   }
   function finish() {
+    markStep(0);
     const s = draft.current;
     draft.current = null;
     drag.current = null;
@@ -1545,7 +1820,8 @@ export default function Chart(props: Props) {
     if (s && shapes.find((d) => d.id === s.id) === s) return;
     if (
       s &&
-      (!s.tool.endsWith("position") || s.points[0].p !== s.points[1].p)
+      (!s.tool.endsWith("position") ||
+        (positionMetrics(s) && s.points[0].t !== s.points[1].t))
     ) {
       props.save(
         shapes.some((x) => x.id === s.id)
@@ -1636,7 +1912,12 @@ export default function Chart(props: Props) {
         )
       )
         return;
+      if (e.key === "Enter" && drag.current?.awaiting) {
+        finishPath();
+        return;
+      }
       if (e.key === "Escape") {
+        markStep(0);
         ruler.current = null;
         measure(false);
         drag.current = null;
@@ -1838,11 +2119,36 @@ export default function Chart(props: Props) {
       )}
       <div
         className="plot"
+        onPointerMoveCapture={trackPosition}
+        onPointerDownCapture={(e) => {
+          if (
+            tool !== "Cursor" ||
+            !active ||
+            measuring ||
+            props.pick ||
+            props.hidden ||
+            props.locked ||
+            e.button !== 0 ||
+            !bars.length ||
+            !(e.target as Element).closest(".surface")
+          )
+            return;
+          const hit = hoveredPlan(pos(e));
+          if (!hit || hit.locked) return;
+          e.stopPropagation();
+          e.preventDefault();
+          down(e);
+          // The selection state enables the ink layer on the next render.
+          canvas.current!.setPointerCapture(e.pointerId);
+        }}
         onPointerLeave={() => {
           if (plus.current) plus.current.style.visibility = "hidden";
           cursor.current = null;
+          overPosition.current = "";
+          repaint.current();
         }}
         onDoubleClick={(e) => {
+          if (drag.current || freePaths.includes(tool)) return;
           if (
             !canvas.current ||
             !bars.length ||
@@ -2111,6 +2417,42 @@ export default function Chart(props: Props) {
             ))}
           </div>
         )}
+        {step > 0 && (
+          <div className="anchorHint" role="status">
+            {tool} ·{" "}
+            {freePaths.includes(tool)
+              ? step + " points"
+              : "Point " +
+                (step + 1) +
+                " of " +
+                (draft.current?.points.length ?? 2)}
+            {freePaths.includes(tool) && step > 1 && (
+              <button onClick={finishPath}>Finish</button>
+            )}
+            <button
+              onClick={() => {
+                draft.current = null;
+                drag.current = null;
+                markStep(0);
+                repaint.current();
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+        <div
+          className={"planTags " + p.scaleSide}
+          ref={priceTags}
+          hidden
+          aria-label="Position price levels"
+        >
+          <span title="Entry" />
+          <span title="Stop" />
+          <span title="Target" />
+          <time title="Start" />
+          <time title="End" />
+        </div>
         <canvas
           ref={canvas}
           className="ink"
@@ -2128,6 +2470,7 @@ export default function Chart(props: Props) {
           onPointerMove={move}
           onPointerUp={end}
           onPointerCancel={() => {
+            markStep(0);
             drag.current = null;
             measure(false);
             draft.current = null;

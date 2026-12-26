@@ -1,3 +1,4 @@
+import { Colour } from "./Colour";
 import { studyGuide } from "./studyGuide";
 import { sources, lines } from "./appearance";
 import {
@@ -419,7 +420,7 @@ export function Indicators({
                       <>
                         <label>
                           Colour
-                          <input
+                          <Colour
                             type="color"
                             value={s.color}
                             onChange={(e) =>
@@ -562,8 +563,10 @@ export function DrawingStyle({
     <div className="formGrid">
       <label>
         Colour
-        <input
+        <Colour
           type="color"
+          alpha={s.opacity}
+          setAlpha={(opacity) => update({ opacity })}
           value={s.color}
           onChange={(e) => update({ color: e.target.value })}
         />

@@ -27,3 +27,10 @@ The tester uses fixed costs and raw completed source candles. Open prices, intra
 Position quantities are illustrative base units computed from the entered account size in the instrument quote currency and the risk percentage. The defaults are 10,000 quote-currency units and 1% risk. The plan does not infer brokerage contract sizes, lot steps, leverage, commissions, spreads, FX conversions or actual account balances. Projected target/stop amounts are not live P&L. At dense zoom levels boundary labels may be suppressed to avoid overlap; coordinates and metrics are available in the settings.
 
 XAUUSD247 has independent Exness pricing and market status, not an extension or synthetic version of XAUUSD. Availability depends on the configured account's instrument catalog and current source conditions. Maintenance can interrupt the seven-day schedule. A missing or ambiguous upstream identifier is shown as unavailable.
+
+## Drawing update · 26 December 2026
+
+- Position results illustrate price movement per base unit within the drawn interval. They use raw loaded OHLC, assume touches at the specified levels, and cannot reconstruct the tick sequence, gaps, fees or fills. The account amount uses unrounded quantity. Displayed values are rounded. Do not use a drawing as proof of execution.
+- Patterns are manually anchored. Angles, fans, rotated shapes and projections depend on chart scaling. Ghost feed renders user-defined segments as a marked scenario. Bars pattern reuses loaded source OHLC at a new origin. Neither modifies the market data.
+- Anchored VWAP uses reported tick counts and stops at missing volume. No traded-volume profile is inferred from OHLC. Image uploads, social posts and idea embeds are absent. The palette's extra saved swatches are editor-local. Applied colours persist with the workspace.
+- Chromium checks cover all menu placements and deletions plus selected interactions. They do not establish every calculation or visual state on every browser, touch device or production account.

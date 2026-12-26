@@ -766,3 +766,372 @@
   font-size: 12px;
   line-height: 1.5;
 }
+.planTags {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: hidden;
+}
+.planTags span {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+  font:
+    600 11px/17px "Inter Variable",
+    sans-serif;
+  padding: 0 5px;
+  min-width: 54px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.planTags.Left span {
+  left: 0;
+  right: auto;
+}
+.terminal .dxColour {
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.terminal .dxColour[data-open="true"] {
+  outline: 1px solid var(--text);
+  outline-offset: 1px;
+}
+.terminal .dxPalette {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 1200;
+  background: var(--raised);
+  color: var(--text);
+  padding: 12px;
+  width: min(249px, calc(100vw - 12px));
+  max-height: calc(100dvh - 12px);
+  overflow: auto;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  box-shadow: 0 6px 24px #0007;
+  font:
+    12px "Inter Variable",
+    sans-serif;
+}
+.terminal .dxSwatches {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 4px;
+}
+.terminal .dxSwatches button {
+  border: 0;
+  min-height: 0;
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  aspect-ratio: 1;
+  padding: 0;
+  border-radius: 2px;
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 0 0 1px #8883;
+}
+.terminal .dxSwatches button:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  outline: 1px solid var(--text);
+  outline-offset: 1px;
+}
+.terminal .dxSwatches button svg {
+  color: #fff;
+  filter: drop-shadow(0 1px 1px #000);
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.6;
+}
+.terminal .dxCustom,
+.terminal .dxAlpha {
+  border-top: 1px solid var(--edge);
+  padding-top: 9px;
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.terminal .dxCustom input {
+  height: 28px;
+  padding: 2px 5px;
+  min-width: 0;
+  width: 77px;
+  font: 12px monospace;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+}
+.terminal .dxCustom input[type="color"] {
+  width: 28px;
+  cursor: pointer;
+  padding: 1px;
+}
+.terminal .dxCustom button {
+  padding: 5px;
+  min-height: 28px;
+  height: 28px;
+  font-size: 12px;
+  width: auto;
+  min-width: 28px;
+  justify-content: center;
+}
+.terminal .dxCustom button:last-child {
+  margin-left: auto;
+}
+.terminal .dxCustom + .dxSwatches {
+  margin-top: 8px;
+}
+.terminal .dxAlpha {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  background: var(--raised);
+}
+.terminal .dxAlpha output {
+  font-variant-numeric: tabular-nums;
+}
+.terminal .dxAlpha input {
+  grid-column: 1/-1;
+  width: 100%;
+  height: 7px;
+  appearance: none;
+  margin: 6px 0;
+  background-color: #8886;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.terminal .dxAlpha input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid white;
+  background: #222;
+  border-radius: 50%;
+  box-shadow: 0 1px 4px #0005;
+}
+.terminal .anchorHint {
+  position: absolute;
+  bottom: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  color: var(--text);
+  font-size: 12px;
+  max-width: 94%;
+  width: max-content;
+  padding: 3px 7px 3px 11px;
+}
+.terminal .anchorHint button {
+  font-size: 12px;
+  padding: 6px 9px;
+  border: 1px solid var(--edge);
+}
+.terminal .toolMenu {
+  background: var(--raised);
+  border-radius: 6px;
+  scrollbar-width: thin;
+}
+.terminal .toolOption button:first-child {
+  gap: 11px;
+  min-height: 35px;
+}
+.terminal .toolOption svg {
+  stroke-width: 1.35;
+  flex-shrink: 0;
+}
+.terminal .toolMenu .toolOption:hover {
+  background: var(--hover);
+}
+.terminal .tools .toolset svg:not(.expandTools svg) {
+  width: 22px;
+  height: 22px;
+}
+.terminal .tools .toolset .expandTools {
+  opacity: 0.55;
+}
+@media (hover: hover) and (min-width: 701px) {
+  .terminal
+    .tools
+    .toolset:not(:hover, :focus-within)
+    .expandTools:not([aria-expanded="true"]),
+  .terminal .toolOption:not(:hover, :focus-within) button + button:not(.gold) {
+    opacity: 0;
+  }
+  .terminal .toolOption:hover .gold,
+  .terminal .tools .toolset:hover .expandTools {
+    opacity: 1;
+  }
+}
+.terminal .drawingBar label.inkPicker {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  min-width: 30px;
+  height: 31px;
+  padding-bottom: 4px;
+  margin: 0;
+  border-radius: 4px;
+}
+.terminal .drawingBar label.inkPicker:is(:hover, :focus-within) {
+  background: var(--hover);
+}
+.terminal .inkPicker::after {
+  content: "";
+  position: absolute;
+  bottom: 1px;
+  left: 5px;
+  right: 5px;
+  height: 4px;
+  background: var(--sample);
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px #8885;
+  pointer-events: none;
+}
+.terminal .inkPicker .stopBucket {
+  transform: scaleX(-1);
+}
+.terminal .drawingBar label.inkPicker input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+.terminal .zoneStyles {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.terminal .zoneStyles button {
+  display: flex;
+  gap: 4px;
+  border: 1px solid var(--edge);
+  font-size: 12px;
+  padding: 7px 10px;
+}
+.zoneStyles i {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+}
+.terminal .coin svg {
+  width: 17px;
+  height: 17px;
+  stroke: none;
+}
+.terminal .coin:has(span) {
+  background: transparent;
+  display: block;
+  position: relative;
+  min-width: 19px;
+}
+.terminal .coin:has(span) span {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 0 auto auto 0;
+  background: #444;
+  color: #fff;
+  border-radius: 50%;
+  font: 600 7px/1 Arial;
+  width: 14px;
+  height: 14px;
+}
+.terminal .coin:has(span) span + span {
+  inset: auto 0 0 auto;
+  background: #ddd;
+  color: #111;
+  box-shadow: 0 0 0 1px var(--paper);
+}
+.planTags time {
+  position: absolute;
+  bottom: 1px;
+  transform: translateX(-50%);
+  padding: 4px 6px;
+  background: var(--paper);
+  color: var(--text);
+  border-radius: 2px;
+  white-space: nowrap;
+  font:
+    11px "Inter Variable",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.terminal .rail button svg,
+.terminal header button svg,
+.terminal .tools button svg,
+.terminal .floating svg {
+  stroke-width: 1.35;
+}
+.terminal .toolMenu .toolOption button + button svg {
+  width: 15px;
+  height: 15px;
+}
+.terminal .toolMenu .toolOption button + button {
+  flex-shrink: 0;
+}
+.terminal .toolMenu .toolOption button:first-child svg {
+  min-width: 20px;
+}
+@media (min-width: 901px) {
+  .terminal .tools .toolset button:first-child {
+    width: 33px;
+  }
+  .terminal .tools .toolset .expandTools {
+    width: 10px;
+  }
+  .terminal .tools button {
+    min-height: 32px;
+  }
+  .terminal .tools .toolset {
+    margin-left: 3px;
+  }
+  .terminal .drawingBar {
+    top: 42px;
+    left: 60%;
+  }
+  .terminal .favs button.on,
+  .terminal .tools button.on,
+  .terminal .rail button.on {
+    background: var(--edge);
+    color: var(--text);
+  }
+  .terminal .toolMenu {
+    background: color-mix(in srgb, var(--raised) 88%, var(--text) 12%);
+    box-shadow: 0 4px 14px #0005;
+  }
+  .terminal .toolMenu h4 {
+    color: color-mix(in srgb, var(--text) 60%, var(--paper) 40%);
+  }
+}
+@media (min-width: 901px) {
+  .terminal .watch {
+    container-type: inline-size;
+  }
+  @container (max-width:310px) {
+    .terminal .watch .instrument b,
+    .terminal .watch .instrument > button:last-child {
+      font-size: 11px;
+    }
+    .terminal .watch .instrument b {
+      gap: 3px;
+    }
+    .terminal .watch .instrument > button:last-child,
+    .terminal .watch .watchHead {
+      grid-template-columns: minmax(87px, 1.45fr) 1fr 0.92fr 0.92fr;
+      padding-inline: 1px;
+      gap: 2px;
+    }
+    .terminal .watch .instrument > button:first-child {
+      padding-inline: 3px;
+    }
+  }
+}

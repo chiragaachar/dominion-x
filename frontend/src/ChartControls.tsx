@@ -6,15 +6,27 @@ import { StarButton } from "./Panels";
 export function Coin({ symbol: s }: { symbol: string }) {
   return (
     <i className={"coin " + s} aria-hidden="true">
-      {s === "XAUUSD" || s === "XAUUSD247"
-        ? "Au"
-        : s === "XAGUSD"
-          ? "Ag"
-          : s === "BTCUSD"
-            ? "₿"
-            : s === "ETHUSD"
-              ? "Ξ"
-              : s.slice(0, 2)}
+      {s.startsWith("XA") ? (
+        <svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          {s === "XAGUSD" ? (
+            <path d="M3 14l3-6h13l2 6H3zM3 15h18v2H3z" />
+          ) : (
+            <path d="M10 5h4l2 6H8l2-6zM5 12h4l2 6H2l3-6zm10 0h4l3 6h-9l2-6z" />
+          )}
+          {s === "XAUUSD247" && <circle cx="19" cy="5" r="2" />}
+        </svg>
+      ) : s === "ETHUSD" ? (
+        <svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M12 1 5 12l7 4 7-4zM5 14l7 9 7-9-7 4z" />
+        </svg>
+      ) : s === "BTCUSD" ? (
+        "₿"
+      ) : (
+        <>
+          <span>{s.slice(0, 2)}</span>
+          <span>{s.slice(3, 5)}</span>
+        </>
+      )}
     </i>
   );
 }
@@ -285,7 +297,7 @@ export function WatchDivider({
 }) {
   const origin = useRef({ x: 0, width });
   function adjust(next: number) {
-    resize(Math.min(540, Math.max(314, Math.round(next))));
+    resize(Math.min(540, Math.max(278, Math.round(next))));
   }
   return (
     <div
@@ -295,7 +307,7 @@ export function WatchDivider({
       title="Drag to resize the watchlist · Double-click to reset"
       aria-orientation="vertical"
       aria-valuenow={width}
-      aria-valuemin={314}
+      aria-valuemin={278}
       aria-valuemax={540}
       className="watchDivider"
       onDoubleClick={() => resize(333)}

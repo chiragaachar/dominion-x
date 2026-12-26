@@ -1,3 +1,4 @@
+import { Colour } from "./Colour";
 import { useMemo, useState } from "react";
 import {
   Settings2,
@@ -301,7 +302,7 @@ export function Preferences({
                         onChange={() => change(k, !val)}
                       />
                     ) : (
-                      <input
+                      <Colour
                         type="color"
                         aria-label={title}
                         value={String(val)}
@@ -310,11 +311,13 @@ export function Preferences({
                     )}
                   </label>
                   {pairs[k]?.map(([key, name]) => (
-                    <input
+                    <Colour
                       key={key}
                       title={name}
                       aria-label={name}
                       type="color"
+                      alpha={Number(draft[(key + "Alpha") as Key])}
+                      setAlpha={(v) => change((key + "Alpha") as Key, v)}
                       value={String(draft[key])}
                       onChange={(e) => change(key, e.target.value)}
                     />

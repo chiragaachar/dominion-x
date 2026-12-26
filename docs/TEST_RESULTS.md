@@ -106,3 +106,11 @@ Local typecheck, lint, production build and all 36 frontend unit tests passed. T
 ## XAUUSD247 catalog update · 24 December 2026
 
 Local production build, TypeScript, ESLint, 36 frontend unit tests, 52 backend tests, Ruff and the PostgreSQL permission/constraint harness passed. Regression cases cover exact and suffixed gold symbols, ambiguous/missing names, independent ticks and status, historical routing and alert ownership. Browser and production evidence must be checked in CI and Railway. All local market fixtures are synthetic and do not prove account-specific live availability.
+
+## Drawing workspace · 26 December 2026
+
+- Next production build, TypeScript, ESLint and whitespace checks passed. No dependency or database changes.
+- 40 frontend unit tests passed. New cases exercise separate controls for both directions, invalid price crossings, ambiguous candles, bounded history, regression, tick weighting, candle opacity validation and the 88 drawing entries.
+- 38 Chromium scenarios passed locally across a 36-case run and two additional drawing tests. All 88 drawing entries were selected by name, placed through UI pointer actions and removed. Other cases covered independent price and width drags, cursor re-selection, four- and five-point tools, finish, eraser undo, colour selection, persistence of a preset across two browser contexts, mobile and tablet layouts and existing workspace regressions. The all-entry pass checks placement and deletion. It does not prove numerical parity with a proprietary implementation.
+- Desktop and 390 × 844 captures were inspected. The existing synthetic wheel benchmark measured 16.7 ms median and 16.8 ms p95 frame intervals for one and four charts. It measures animation-frame callbacks under headless Chromium. Physical devices, high drawing counts, actual exchange latency and production member sessions were outside this test.
+- The browser suite uses isolated authentication, database and market fixtures. For hosted results, consult the GitHub workflow and Vercel deployment attached to the release commit.

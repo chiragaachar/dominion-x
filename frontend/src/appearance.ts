@@ -38,6 +38,12 @@ export function sourceValue(
 export function palette(light: boolean) {
   const fg = light ? "#000000" : "#ffffff";
   return {
+    upAlpha: 100,
+    downAlpha: 100,
+    borderAlpha: 100,
+    downBorderAlpha: 100,
+    wickAlpha: 100,
+    downWickAlpha: 100,
     bg: light ? "#ffffff" : "#000000",
     gridColor: light ? "#ededed" : "#171717",
     up: "#ffffff",
@@ -129,6 +135,12 @@ export const choices: Partial<Record<keyof Appearance, string[]>> = {
   crosshair: ["Free", "Magnet", "Hidden"],
 };
 export const limits: Partial<Record<keyof Appearance, [number, number]>> = {
+  upAlpha: [0, 100],
+  downAlpha: [0, 100],
+  borderAlpha: [0, 100],
+  downBorderAlpha: [0, 100],
+  wickAlpha: [0, 100],
+  downWickAlpha: [0, 100],
   indicatorOpacity: [0, 100],
   marginTop: [0, 40],
   marginBottom: [0, 40],
@@ -174,7 +186,7 @@ export function effective(settings: Appearance, systemLight: boolean) {
     next = palette(systemLight);
   // The system profile stores the dark palette plus explicit overrides.
   for (const k of Object.keys(old) as (keyof typeof old)[])
-    if (settings[k] !== old[k]) next[k] = settings[k];
+    if (settings[k] !== old[k]) Object.assign(next, { [k]: settings[k] });
   return { ...settings, ...next, theme: systemLight ? "Light" : "Dark" };
 }
 export function lineStyle(v: string) {
