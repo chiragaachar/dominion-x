@@ -591,3 +591,69 @@ plotshape(bar_index == 2 ? 0 : na, style=shape.diamond,location=location.absolut
   ])
     assert.throws(() => compilePine(src + call));
 });
+test("v6 grouped defaults, typed constants, per-bar colors, hidden references and chart placeholders", () => {
+  const plan = compilePine(
+    `//@version=6
+indicator("Signal split",overlay=true)
+const string section = "Appearance"
+const int period = 2
+const color ink = #424242
+const color wash = color.new(ink, 80)
+enabled = input.bool(true, title="Show", group=section)
+even = bar_index % period == 0
+a = plot(even ? close : na,style=plot.style_linebr,color=even ? ink : color.white)
+b = plot(hl2,title="Internal",display=display.none,editable=false)
+fill(a,b,title="Signal",color=(enabled and even ? wash : na))
+alertcondition(even, "Even", "{{exchange}} / {{ticker}}")`,
+    chart,
+  );
+  const result = plan.run(bars.slice(0, 4));
+  assert.deepEqual(result.plots[0].values, [
+    bars[0].close,
+    NaN,
+    bars[2].close,
+    NaN,
+  ]);
+  assert.equal(result.plots[0].style, "linebr");
+  assert.deepEqual(result.plots[0].colors, [
+    "#424242",
+    "#ffffff",
+    "#424242",
+    "#ffffff",
+  ]);
+  assert.ok(result.plots[1].hidden);
+  assert.deepEqual(result.visuals.fills[0].colors, [
+    "#42424233",
+    "#00000000",
+    "#42424233",
+    "#00000000",
+  ]);
+  assert.equal(result.alerts[0].message, "EXNESS / XAUUSD");
+  assert.deepEqual(result.alerts[0].when, [1, 0, 1, 0]);
+  assert.ok(result.info.warnings.some((w) => w.includes("Appearance")));
+  assert.deepEqual(plan.run(bars.slice(0, 2)).visuals.fills[0].colors, [
+    "#42424233",
+    "#00000000",
+  ]);
+  assert.deepEqual(plan.run([]).plots[0].colors, []);
+  assert.deepEqual(structuredClone(result), result);
+  for (const invalid of [
+    "const string a = close",
+    'const color a = "url(test)"',
+    "const int k = close",
+    "const int k = 1\nk := 2",
+    "const color a = #ffffff\na = 1",
+    "plot(close,display=display.status_line)",
+    "plot(close,color=true ? color.white : fetch(1))",
+    'alertcondition(true,"Test","{{unavailable}}")',
+    "plot(input.float(3,group=12))",
+  ])
+    assert.throws(
+      () =>
+        compilePine(
+          '//@version=6\nindicator("Bad")\n' + invalid + "\nplot(close)",
+          chart,
+        ),
+      /Line/,
+    );
+});

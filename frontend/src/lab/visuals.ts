@@ -21,7 +21,17 @@ type Graphic = {
   text?: string;
   position?: string;
 };
-type Fill = { a: number; b: number; color: string };
+type Fill = {
+  a: number;
+  b: number;
+  color: string;
+  colors?: string[];
+  title?: string;
+};
+type Paint = {
+  color: string;
+  resolve?: (vector: (s: Slot) => number[]) => string[];
+};
 export type Visuals = {
   marks: Graphic[];
   fills: Fill[];
@@ -36,6 +46,7 @@ type Parser = {
   literal: (e?: Expression) => string;
   name: (e?: Expression) => string;
   color: (e: Expression) => string;
+  paint: (e: Expression) => Paint;
 };
 function invalid(s: string): never {
   throw Error(s);
@@ -46,7 +57,7 @@ export class VisualPlan {
     string,
     { cols: number; rows: number; position: string }
   >();
-  private fills: Fill[] = [];
+  private fills: (Fill & Paint)[] = [];
   private marks: Graphic[] = [];
   private markerCalls = 0;
   private markers: Marker[] = [];
@@ -66,10 +77,12 @@ export class VisualPlan {
     this.cells.clear();
     this.markers = [];
   }
-  result(): Visuals {
+  result(vector: (s: Slot) => number[]): Visuals {
     return {
       marks: [...this.marks, ...this.cells.values()],
-      fills: this.fills,
+      fills: this.fills.map(({ resolve, ...fill }) =>
+        resolve ? { ...fill, colors: resolve(vector) } : fill,
+      ),
       markers: this.markers,
       markerCalls: this.markerCalls,
     };
@@ -183,7 +196,7 @@ export class VisualPlan {
     if (fn === "fill") {
       if (guard !== undefined || this.fills.length >= 4)
         invalid("Use up to four global fills");
-      const get = args(ast, ["plot1", "plot2", "color"]);
+      const get = args(ast, ["plot1", "plot2", "color", "title"]);
       const a = this.plots.get(name(get("plot1"))),
         b = this.plots.get(name(get("plot2"))),
         clr = get("color");
@@ -191,7 +204,12 @@ export class VisualPlan {
         return invalid(
           "Fill requires two named plots or two horizontal levels and a colour",
         );
-      this.fills.push({ a: a.index, b: b.index, color: color(clr) });
+      this.fills.push({
+        a: a.index,
+        b: b.index,
+        ...this.parse.paint(clr),
+        ...(get("title") ? { title: literal(get("title")) } : {}),
+      });
       return true;
     }
     const kind =

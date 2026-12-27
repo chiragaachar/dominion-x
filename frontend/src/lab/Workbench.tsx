@@ -202,14 +202,16 @@ export default function Workbench({
         if (action === "inspect") {
           const value = (v: number) =>
             Number.isFinite(v) ? String(Number(v.toPrecision(8))) : "na";
-          const readings = r.plots.map(
-            (p) =>
-              p.name +
-              " " +
-              value(p.values.at(-2) ?? NaN) +
-              " → " +
-              value(p.values.at(-1) ?? NaN),
-          );
+          const readings = r.plots
+            .filter((p) => !p.hidden)
+            .map(
+              (p) =>
+                p.name +
+                " " +
+                value(p.values.at(-2) ?? NaN) +
+                " → " +
+                value(p.values.at(-1) ?? NaN),
+            );
           say(
             [
               "Previous → last closed bar",
@@ -620,8 +622,10 @@ export default function Workbench({
               <p>
                 Use numeric arrays, matrices, maps and simple records. ta.hma,
                 ta.vwma, ta.linreg, plotshape, plotchar and step or histogram
-                plots are available. request.security reads confirmed data for
-                configured symbols on equal or higher intervals. No lookahead.
+                plots are available. Use plot.style_linebr to break a line at
+                missing values. Input groups use source defaults.
+                request.security reads confirmed data for configured symbols on
+                equal or higher intervals. No lookahead.
               </p>
               <code>
                 plot(request.security(syminfo.tickerid, &quot;D&quot;, close))

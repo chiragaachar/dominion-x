@@ -129,3 +129,7 @@ Results are in the symbol's quote currency. There is no margin enforcement in th
 Select **Paper trading**. Each instrument has a separate virtual 10,000 balance in its quote currency and a one-times entry limit. Choose units and confirm a simulated buy at ask or sell at bid. A missing or stale quote blocks market fills. Close some or all units with **Close units**. The position, cash and latest 100 closes sync to the private workspace. No fees, leverage, financing or slippage apply here. Reset affects only the indicated simulated account after confirmation.
 
 During replay a separate temporary balance uses the last revealed completed candle close and your explicit assumed spread. Rewinding or exiting clears this account. Pending orders, linked protective orders, broker lots, margin conversion, real-money routing and automated execution are unavailable.
+
+## Constant names and conditional styles
+
+Use typed const declarations for short text, colors and constant scalar values. Input groups are listed by Compile and Inspect. The script's defaults determine the inputs. Choose plot.style_linebr for a break at each missing value. Plots with display.none can supply fill boundaries without drawing a line or affecting the price scale. Select colors in plots and fills with a ternary expression. A color of na hides the segment. Alert messages can include `{{ticker}}` and `{{exchange}}` for the active Exness chart.

@@ -2089,3 +2089,49 @@ plotchar(barstate.islast, char="X", location=location.top)`);
   await expect(page.locator(".customPlot")).toHaveCount(0);
   expect(t.errors).toEqual([]);
 });
+test("Pine broken lines and conditional fills render while hidden plot references stay out of Inspect", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => {
+    const stroke = CanvasRenderingContext2D.prototype.stroke;
+    const fill = CanvasRenderingContext2D.prototype.fill;
+    CanvasRenderingContext2D.prototype.stroke = function (...args: unknown[]) {
+      if (this.strokeStyle === "#454545")
+        this.canvas.dataset.brokenLine = "visible";
+      Reflect.apply(stroke, this, args);
+    };
+    CanvasRenderingContext2D.prototype.fill = function (...args: unknown[]) {
+      if (this.fillStyle === "#5c5c5c") this.canvas.dataset.band = "visible";
+      Reflect.apply(fill, this, args);
+    };
+  });
+  const t = await fixture(page, "approved", "closed");
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Script and strategy tools").click();
+  const lab = page.locator(".lab");
+  await lab.locator(".cm-content").click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.insertText(`//@version=6
+indicator("Alternating", overlay=true)
+const string section = "Appearance"
+const color pen = #454545
+enabled = input.bool(true, "Active", group=section)
+ok = enabled and bar_index % 4 != 0
+a = plot(ok ? high : na, "Upper line", color=pen, style=plot.style_linebr)
+b = plot(low, "Hidden helper", display=display.none, editable=false)
+fill(a,b,color=ok ? #5c5c5c : na)`);
+  await lab.getByRole("button", { name: "Inspect", exact: true }).click();
+  const status = lab.locator(".labNotice");
+  await expect(status).toContainText("Upper line");
+  await expect(status).toContainText("Appearance");
+  await expect(status).not.toContainText("Hidden helper");
+  await lab.getByText("Add to chart", { exact: true }).click();
+  await expect(
+    page.locator('canvas[data-broken-line="visible"]').first(),
+  ).toBeVisible();
+  await expect(
+    page.locator('canvas[data-band="visible"]').first(),
+  ).toBeVisible();
+  expect(t.errors).toEqual([]);
+});

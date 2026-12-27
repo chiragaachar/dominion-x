@@ -95,44 +95,55 @@ export function useProgram(
         const pane = r.overlay
           ? 0
           : (lines.current[0]?.getPane().paneIndex() ?? ch.panes().length);
-        r.plots.forEach(({ name, color, width, values, style }, i) => {
-          let line = lines.current[i];
-          if (!line) {
-            const options = {
-              title: pane ? name : "",
-              color: color ?? [p.lineColor, p.axisColor, "#737373"][i % 3],
-              priceScaleId: p.scaleSide.toLowerCase(),
-              priceLineVisible: false,
-              lastValueVisible: false,
-            };
-            line =
-              style === "histogram" || style === "columns"
-                ? ch.addSeries(HistogramSeries, options, pane)
-                : ch.addSeries(
-                    LineSeries,
-                    {
-                      ...options,
-                      lineType:
-                        style === "stepline"
-                          ? LineType.WithSteps
-                          : LineType.Simple,
-                      lineWidth: width as 1 | 2 | 3 | 4,
-                      lineStyle: !color && i % 3 === 2 ? 2 : 0,
-                    },
-                    pane,
-                  );
-            lines.current.push(line);
-            if (i === 0) line.attachPrimitive(layer);
-            if (pane) ch.panes()[pane]?.setStretchFactor(0.3);
-          }
-          line.setData(
-            data.map((b, j) =>
-              Number.isFinite(values[j])
-                ? { time: b.time as UTCTimestamp, value: values[j] }
-                : { time: b.time as UTCTimestamp },
-            ),
-          );
-        });
+        r.plots.forEach(
+          ({ name, color, width, values, style, colors, hidden }, i) => {
+            let line = lines.current[i];
+            if (!line) {
+              const options = {
+                title: pane && !hidden ? name : "",
+                ...(hidden ? { autoscaleInfoProvider: () => null } : {}),
+                color: hidden
+                  ? "transparent"
+                  : (color ?? [p.lineColor, p.axisColor, "#737373"][i % 3]),
+                priceScaleId: p.scaleSide.toLowerCase(),
+                priceLineVisible: false,
+                lastValueVisible: false,
+              };
+              line =
+                style === "histogram" || style === "columns"
+                  ? ch.addSeries(HistogramSeries, options, pane)
+                  : ch.addSeries(
+                      LineSeries,
+                      {
+                        ...options,
+                        lineVisible: !hidden && style !== "linebr",
+                        crosshairMarkerVisible: !hidden,
+                        lineType:
+                          style === "stepline"
+                            ? LineType.WithSteps
+                            : LineType.Simple,
+                        lineWidth: width as 1 | 2 | 3 | 4,
+                        lineStyle: !color && i % 3 === 2 ? 2 : 0,
+                      },
+                      pane,
+                    );
+              lines.current.push(line);
+              if (i === 0) line.attachPrimitive(layer);
+              if (pane) ch.panes()[pane]?.setStretchFactor(0.3);
+            }
+            line.setData(
+              data.map((b, j) =>
+                Number.isFinite(values[j])
+                  ? {
+                      time: b.time as UTCTimestamp,
+                      value: values[j],
+                      ...(!hidden && colors ? { color: colors[j] } : {}),
+                    }
+                  : { time: b.time as UTCTimestamp },
+              ),
+            );
+          },
+        );
         // The transparent host puts a marker-only study on the real price
         // scale. It never appears in plot values, the legend or the inspector.
         if (markerOnly) {
@@ -232,10 +243,12 @@ export function useProgram(
     at: (t: number) => {
       const i = values?.times.indexOf(t) ?? -1;
       return (
-        values?.result.plots.map((plot) => ({
-          name: plot.name,
-          value: plot.values[i],
-        })) ?? []
+        values?.result.plots
+          .filter((p) => !p.hidden)
+          .map((plot) => ({
+            name: plot.name,
+            value: plot.values[i],
+          })) ?? []
       );
     },
   };

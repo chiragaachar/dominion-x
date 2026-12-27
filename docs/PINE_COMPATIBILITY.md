@@ -43,12 +43,12 @@ Dominion X reads saved or pasted source directly. This release is a **subset** f
 | --- | --- | --- |
 | ta | Partial | sma, ema, wma, rma, hma, vwma, linreg, atr, tr, rsi, roc, mom, change, range, dev, rising, falling, highest, lowest, stdev, variance, stoch, cum, barssince, valuewhen, cross, crossover, crossunder. Three-result bb and macd. Selected signatures only. No full missing-sample or session parity. |
 | math | Partial | pi, e, min, max, abs, sum, avg, pow, sqrt, round, floor, ceil, log, log10, exp, sign, sin, cos, tan, asin, acos, atan, toradians and todegrees. Host double precision. |
-| input, color, str | Partial | Defaults for int, float, bool and source. Named colors, hex and color.new transparency. Literal titles and drawing text or one-argument str.tostring for numeric marks. No dynamic styling or general string API. |
+| input, color, str | Partial | Defaults for int, float, bool and source. Named colors, hex and color.new transparency. Literal titles and drawing text or one-argument str.tostring for numeric marks. Typed const declarations support scalar, string and color constants. Input group names appear in diagnostics. Conditional choices can change plot and fill colors per bar. No general string API or editable input groups. |
 | syminfo, timeframe, barmerge, position | Partial | ticker, tickerid and period inside request selectors, supported gaps and lookahead constants, four table corners. No general instrument metadata or time-zone namespace. |
-| plot and hline | Partial | One script per slot, eight plots, overlay or separate pane, fixed colors and line widths, solid horizontal levels, step line. Both columns and histograms use chart bar spacing with a warning. |
+| plot and hline | Partial | One script per slot, eight plots, overlay or separate pane, conditional colors and fixed line widths, solid horizontal levels, step line, linebr and display.none helper plots. Hidden values can drive fills and are excluded from the legend, Inspect and autoscaling. Both columns and histograms use chart bar spacing with a warning. |
 | fill, line, box, label, table | Partial | Four fills between matching named types. Current or prior bar-index anchors. Most recent 100 marks combined. Four corner tables up to 8 by 8. No graphic IDs, setters, explicit deletion, future anchors, time anchors or exact style/geometry parity. Marker-only overlays are supported. Other indicators require a plot. |
 | plotshape and plotchar | Partial | Eight global calls and the latest 500 markers total. Literal size, color, title, text and a single character. Above/below price bars, absolute values, top and bottom. A separate pane maps above/below to its edges. No shifting or dynamic styling. |
-| alertcondition | Partial | Eight literal conditions/messages, in-app notification on an attached indicator's previously observed candle close. No placeholders, historical delivery, alert(), background execution, webhooks or emails. |
+| alertcondition | Partial | Eight literal conditions/messages, in-app notification on an attached indicator's previously observed candle close. Only ticker and exchange placeholders. No historical delivery, alert(), background execution, webhooks or emails. |
 | strategy | Partial | strategy.long, short, entry and close. One position, next eligible open, chronological reversals, configured costs and simple stop/target simulation. No per-order quantity, strategy.exit, dynamic account variables, tick fills, limit/stop engine, pyramiding, margin or automation. See simulator assumptions. |
 | Other namespaces | Unsupported | Including chart APIs, session calculations, time functions, polylines, linefill objects, plotcandle, bgcolor, barcolor, log, runtime, ticker construction, financial requests and remaining undocumented-in-this-matrix functions. |
 | Editor | Partial | CodeMirror syntax coloring, suggestions, source errors, keyboard actions, examples, private save, Inspect on last two completed bars and data window. No breakpoint debugger, variable watch or profiler. |
@@ -80,16 +80,16 @@ To measure copy-and-paste limitations, the [offline smoke runner](../frontend/sc
 
 | Folder | Sources | Compiled | Ran without error |
 | --- | ---: | ---: | ---: |
-| Community | 190 | 64 | 64 |
-| Other transpiler fixtures | 43 | 24 | 24 |
+| Community | 190 | 84 | 84 |
+| Other transpiler fixtures | 43 | 25 | 25 |
 | v2 documentation examples | 26 | 3 | 3 |
 | v3 documentation examples | 18 | 5 | 5 |
-| v4 documentation examples | 148 | 21 | 21 |
-| v5 documentation examples | 571 | 34 | 33 |
+| v4 documentation examples | 148 | 24 | 24 |
+| v5 documentation examples | 571 | 36 | 35 |
 | v5 parity directory | 21 | 3 | 2 |
 | v6 golden directory | 7 | 0 | 0 |
-| **All selected folders** | **1,024** | **154** | **152** |
+| **All selected folders** | **1,024** | **180** | **178** |
 
-Files were selected by extension and script declaration and deduplicated within each folder. The unmodified files include partial examples, negative tests and programs beyond the safety limits. Some successes produce warnings. Runs used 256 deterministic test bars in a one-minute chart context with no external history or private libraries. The two runtime failures were an unavailable secondary history and an out-of-range collection access. The 25 files explicitly marked v6 in these folders all failed compilation. Failures include oversized scripts, unhandled declaration and input options, string declarations and complex broker or drawing APIs. Short generated v6 cases and the editor examples exercise a smaller supported surface.
+Files were selected by extension and script declaration and deduplicated within each folder. The unmodified files include partial examples, negative tests and programs beyond the safety limits. Some successes produce warnings. Runs used 256 deterministic test bars in a one-minute chart context with no external history or private libraries. The two runtime failures were an unavailable secondary history and an out-of-range collection access. Of 25 files explicitly marked v6, three community studies compiled and executed. None of the seven v6 golden harnesses compiled. Failures include oversized scripts, unhandled declaration and input options, dynamic strings and complex broker or drawing APIs. Short generated v6 cases and the editor examples exercise a smaller supported surface.
 
-These are development samples, not a representative market survey. Compiling 154 files (15.0%) and running 152 (14.8%) quantifies acceptance on these folders only. No output match is implied for those 152 files. Keep these results separate from numerical comparisons and the generated regression suite.
+These are development samples, not a representative market survey. Compiling 180 files (17.6%) and running 178 (17.4%) quantifies acceptance on these folders only. No output match is implied for those 178 files. Keep these results separate from numerical comparisons and the generated regression suite.

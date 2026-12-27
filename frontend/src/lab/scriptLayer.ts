@@ -45,7 +45,7 @@ export class ScriptLayer implements ISeriesPrimitive {
             : scale.timeToCoordinate(this.times[i] as UTCTimestamp);
         const y = (v: number) => host.series.priceToCoordinate(v);
         ctx.save();
-        if (fills.length) {
+        if (fills.length || result.plots.some((p) => p.style === "linebr")) {
           const range = scale.getVisibleRange();
           const start = range
             ? Math.max(
@@ -70,7 +70,35 @@ export class ScriptLayer implements ISeriesPrimitive {
               fill.color,
               fill.color,
               1,
+              fill.colors,
             );
+          // Whitespace in the native line series may connect distant points.
+          // Draw only consecutive finite segments for plot.style_linebr.
+          for (const plot of result.plots) {
+            if (plot.hidden || plot.style !== "linebr") continue;
+            ctx.lineWidth = plot.width;
+            ctx.lineCap = "round";
+            const last = end < 0 ? this.times.length - 1 : end;
+            let previous: { x: number; y: number } | undefined;
+            for (let i = start; i <= last; i++) {
+              const value = plot.values[i];
+              const px = x(i),
+                py = Number.isFinite(value) ? y(value) : null;
+              if (px === null || py === null || !Number.isFinite(py)) {
+                previous = undefined;
+                continue;
+              }
+              if (previous) {
+                ctx.strokeStyle =
+                  plot.colors?.[i] ?? plot.color ?? this.foreground;
+                ctx.beginPath();
+                ctx.moveTo(previous.x, previous.y);
+                ctx.lineTo(px, py);
+                ctx.stroke();
+              }
+              previous = { x: px, y: py };
+            }
+          }
         }
         ctx.font = "11px sans-serif";
         ctx.textBaseline = "middle";

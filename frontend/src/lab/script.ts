@@ -27,7 +27,8 @@ import { resolveRequest } from "./requests";
 export { maxBars };
 export type Vector = number[];
 export type Signal = { id: string; side: 1 | -1 | 0; when: Vector };
-export type PlotStyle = "line" | "stepline" | "histogram" | "columns";
+export type PlotStyle =
+  "line" | "linebr" | "stepline" | "histogram" | "columns";
 export type Compiled = {
   title: string;
   kind: "indicator" | "strategy" | "library";
@@ -38,6 +39,8 @@ export type Compiled = {
     color?: string;
     width: number;
     style: PlotStyle;
+    hidden?: boolean;
+    colors?: string[];
   }[];
   alerts: { title: string; message: string; when: Vector }[];
   visuals: Visuals;
@@ -82,7 +85,7 @@ function name(node?: Expression): string {
     return node.object.name + "." + node.property.name;
   return fail("Expected a supported function or name");
 }
-function literal(node?: Expression) {
+function quoted(node?: Expression) {
   if (
     node?.type === "Literal" &&
     typeof node.value === "string" &&
@@ -185,7 +188,11 @@ const unary = new Map<string, (v: number) => number>([
   ["bool", (v) => +!!v],
   ["na", (v) => +!Number.isFinite(v)],
 ]);
-function plotColor(e: Expression): string {
+function plotColor(e: Expression, palette: Map<string, string>): string {
+  if (e.type === "ParenthesizedExpression")
+    return plotColor(e.expression, palette);
+  if (e.type === "Identifier" && palette.has(e.name))
+    return palette.get(e.name)!;
   if (
     e.type === "CallExpression" &&
     !e.optional &&
@@ -197,7 +204,7 @@ function plotColor(e: Expression): string {
       alpha = num(arg("transp"));
     if (!base || alpha < 0 || alpha > 100) fail("Use color.new(colour, 0–100)");
     return (
-      plotColor(base).slice(0, 7) +
+      plotColor(base, palette).slice(0, 7) +
       Math.round(((100 - alpha) * 255) / 100)
         .toString(16)
         .padStart(2, "0")
@@ -262,6 +269,8 @@ export function compilePine(
       width: number;
       color?: string;
       style: PlotStyle;
+      hidden?: boolean;
+      resolve?: (vector: (s: Slot) => number[]) => string[];
     }[] = [],
     orders: { id: string; side: 1 | -1 | 0; slot: Slot }[] = [];
   let title = "",
@@ -271,13 +280,61 @@ export function compilePine(
   const records = new Map<string, { key: string; mode: Mode }[]>(),
     instances = new Set<string>();
   const warnings: string[] = [];
+  const strings = new Map<string, string>(),
+    palette = new Map<string, string>();
+  const declared = (key: string) => strings.has(key) || palette.has(key);
+  function literal(e?: Expression) {
+    return e?.type === "Identifier" && strings.has(e.name)
+      ? strings.get(e.name)!
+      : quoted(e);
+  }
+  const color = (e: Expression) => plotColor(e, palette);
+  // Select among validated colour literals with numeric VM registers only.
+  // The script can never send arbitrary CSS or executable strings to Canvas.
+  function paint(e: Expression): {
+    color: string;
+    resolve?: (vector: (s: Slot) => number[]) => string[];
+  } {
+    if (e.type === "ParenthesizedExpression") return paint(e.expression);
+    if (e.type !== "ConditionalExpression")
+      return {
+        color:
+          e.type === "Identifier" && e.name === "na" ? "#00000000" : color(e),
+      };
+    const choices: string[] = [];
+    function lower(node: Expression, depth = 0): Slot {
+      if (depth > 12) return fail("Colour expression is too deeply nested");
+      if (node.type === "ParenthesizedExpression")
+        return lower(node.expression, depth + 1);
+      if (node.type === "ConditionalExpression") {
+        const test = condition(value(node.test, globals));
+        return select(
+          test,
+          machine.guarded(test, true, () => lower(node.consequent, depth + 1)),
+          machine.guarded(test, false, () => lower(node.alternate, depth + 1)),
+        );
+      }
+      const shade =
+        node.type === "Identifier" && node.name === "na"
+          ? "#00000000"
+          : color(node);
+      return machine.constant(choices.push(shade) - 1);
+    }
+    const result = lower(e);
+    return {
+      color: choices[0],
+      resolve: (vector) => vector(result).map((k) => choices[k] ?? "#00000000"),
+    };
+  }
+  const groups = new Set<string>();
   const drawings = new VisualPlan(machine, {
     args,
     name,
     read: (e) => value(e, globals),
     constant: scalar,
     literal,
-    color: plotColor,
+    color,
+    paint,
   });
   const collections = new Collections(machine, version ?? 6);
   if (version !== undefined && (version < 1 || version > 6))
@@ -642,7 +699,17 @@ export function compilePine(
         ...(["input.bool", "input.source"].includes(f)
           ? []
           : ["minval", "maxval", "step"]),
+        "group",
       ]);
+      if (
+        e.arguments.some(
+          (a, i) =>
+            a.type !== "AssignmentExpression" &&
+            i >= (["input.bool", "input.source"].includes(f) ? 2 : 5),
+        )
+      )
+        fail("Specify input groups by name");
+      if (get("group")) groups.add(literal(get("group")));
       if (get("title")) literal(get("title"));
       const x = read(get("defval"));
       if (f === "input.source") return x;
@@ -919,6 +986,8 @@ export function compilePine(
         fail("Use := to update a declared variable inside a block");
       if (
         prior ||
+        declared(key) ||
+        drawings.has(key) ||
         functions.has(key) ||
         collections.has(key) ||
         instances.has(key)
@@ -978,6 +1047,47 @@ export function compilePine(
     return fail("Unsupported tuple function " + fn);
   }
   function statement(row: Statement, guard?: Slot): void {
+    const constant = row.text.match(
+      /^const\s+(string|color|int|float|bool)\s+([a-zA-Z_]\w*)\s*=\s*(.+)$/,
+    );
+    if (constant) {
+      const [, mode, key, text] = constant;
+      if (
+        guard !== undefined ||
+        !title ||
+        loopDepth ||
+        declared(key) ||
+        globals.has(key) ||
+        functions.has(key) ||
+        drawings.has(key) ||
+        collections.has(key) ||
+        instances.has(key) ||
+        namespaces.has(key)
+      )
+        fail("Use a unique constant name at global scope");
+      const node = expression(text);
+      if (mode === "string") strings.set(key, literal(node));
+      else if (mode === "color") palette.set(key, color(node));
+      else {
+        const slot = value(node, globals);
+        if (!machine.constants.has(slot))
+          fail("Expected a compile-time constant");
+        checkMode(mode as Mode, slot);
+        builtin(key, slot);
+      }
+      return;
+    }
+    if (
+      guard !== undefined &&
+      /^[A-Za-z_]\w*$/.test(row.text) &&
+      globals.has(row.text)
+    ) {
+      // A terminal expression in a statement-form block still resolves
+      // its binding but the enclosing if does not consume a result.
+      const slot = globals.get(row.text)!.slot;
+      machine.emit((get) => (get(guard) ? get(slot) : NaN), modeOf(slot));
+      return;
+    }
     const create = row.text.match(
       /^(var\s+)?(?:([A-Za-z_]\w*)\s+)?([A-Za-z_]\w*)\s*=\s*([A-Za-z_]\w*)\.new\s*\((.*)\)$/,
     );
@@ -1064,7 +1174,7 @@ export function compilePine(
       collections.declare(
         row.text,
         (e) => value(e, globals),
-        (key) => globals.has(key) || functions.has(key),
+        (key) => declared(key) || globals.has(key) || functions.has(key),
       )
     )
       return;
@@ -1082,6 +1192,7 @@ export function compilePine(
         d.op !== "=" ||
         d.persistent ||
         d.mode ||
+        declared(d.key) ||
         globals.has(d.key) ||
         instances.has(d.key) ||
         collections.has(d.key) ||
@@ -1182,8 +1293,15 @@ export function compilePine(
         slot = value(get("condition"), globals);
       if (modeOf(slot) !== "bool") fail("Use a boolean alert condition");
       const label = get("title") ? literal(get("title")) : title;
-      const message = get("message") ? literal(get("message")) : label;
-      if (message.includes("{{")) fail("Alert placeholders are unsupported");
+      const template = get("message") ? literal(get("message")) : label;
+      const message = template.replace(
+        /\{\{(exchange|ticker)\}\}/g,
+        (_, key: string) => {
+          if (!chart) return fail("Alert context requires a chart");
+          return key === "ticker" ? chart.symbol : "EXNESS";
+        },
+      );
+      if (message.includes("{{")) fail("Unsupported alert placeholder");
       events.push({ title: label, message, slot });
     } else if ((fn === "plot" || fn === "hline") && guard === undefined) {
       if (plots.length >= 8) fail("Limit of eight plots");
@@ -1191,8 +1309,32 @@ export function compilePine(
         ast,
         fn === "hline"
           ? ["price", "title", "color", "linestyle", "linewidth"]
-          : ["series", "title", "color", "linewidth", "style"],
+          : [
+              "series",
+              "title",
+              "color",
+              "linewidth",
+              "style",
+              "display",
+              "editable",
+            ],
       );
+      if (
+        ast.arguments.some(
+          (a, i) => i >= 5 && a.type !== "AssignmentExpression",
+        )
+      )
+        fail("Specify plot display by name");
+      const display = get("display") ? name(get("display")) : "display.all";
+      if (!["display.none", "display.all"].includes(display))
+        fail("Only display.none or display.all is supported");
+      const editable = get("editable");
+      if (
+        editable &&
+        !(editable.type === "Literal" && editable.value === false)
+      )
+        fail("Plot styles are read-only");
+
       if (get("linestyle") && name(get("linestyle")) !== "hline.style_solid")
         fail("Only solid horizontal levels are supported");
       const plotSlot = value(get("series") ?? get("price"), globals);
@@ -1205,6 +1347,7 @@ export function compilePine(
       if (
         ![
           "plot.style_line",
+          "plot.style_linebr",
           "plot.style_stepline",
           "plot.style_histogram",
           "plot.style_columns",
@@ -1221,7 +1364,8 @@ export function compilePine(
         name: get("title")
           ? literal(get("title"))
           : "Plot " + (plots.length + 1),
-        color: clr ? plotColor(clr) : undefined,
+        ...(clr ? paint(clr) : {}),
+        ...(display === "display.none" ? { hidden: true } : {}),
         width,
         slot: plotSlot,
       });
@@ -1480,6 +1624,8 @@ export function compilePine(
           def.line +
           " was parsed but not type-checked.",
       );
+  if (groups.size)
+    warnings.push("Input defaults used for groups · " + [...groups].join(", "));
   if (events.length)
     warnings.push(
       "Alert conditions notify in-app on observed bar closes while attached.",
@@ -1510,10 +1656,11 @@ export function compilePine(
       return {
         title,
         kind: resultKind,
-        visuals: drawings.result(),
+        visuals: drawings.result(vector),
         overlay,
         info,
-        plots: plots.map(({ slot, ...p }) => ({
+        plots: plots.map(({ slot, resolve, ...p }) => ({
+          ...(resolve ? { colors: resolve(vector) } : {}),
           ...p,
           values: vector(slot).map((v) => (Math.abs(v) <= 1e15 ? v : NaN)),
         })),
