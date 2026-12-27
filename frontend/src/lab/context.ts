@@ -27,6 +27,10 @@ export type Flags = {
   prior: number[];
   objects: Map<number, number[] | Map<string, number>>;
   remaining: number;
+  windows: Map<
+    number,
+    { samples: Float64Array; count: number; next: number; last: number }
+  >;
 };
 
 export function marketFor(
@@ -118,23 +122,21 @@ export function align(
   if (q.field === "volume" && !values.some(Number.isFinite))
     throw Error("Requested tick volume unavailable");
   if (q.average) {
+    const samples = new Float64Array(q.length);
     let total = 0,
-      missing = 0,
+      count = 0,
       ema = NaN;
-    const input = values.slice();
-    input.forEach((v, i) => {
+    values.forEach((v, i) => {
       if (Number.isFinite(v)) {
-        total += v;
+        const k = count++ % q.length;
+        total += v - samples[k];
+        samples[k] = v;
         ema = Number.isFinite(ema) ? ema + (2 / (q.length + 1)) * (v - ema) : v;
-      } else missing++;
-      if (i >= q.length) {
-        if (Number.isFinite(input[i - q.length])) total -= input[i - q.length];
-        else missing--;
       }
       values[i] =
         q.average === "ta.ema"
           ? ema
-          : i + 1 >= q.length && !missing
+          : count >= q.length
             ? total / q.length
             : NaN;
     });

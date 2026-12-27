@@ -482,3 +482,59 @@ plot(y[1] ? 1 : 0)`;
       /Line 3/,
     );
 });
+test("sparse windows retain eligible samples without sharing state between runs or call sites", () => {
+  const data = [1, 2, 3, 4, 5, 6, 7, 8].map((close, i) => ({
+    ...bars[i],
+    close,
+    open: close,
+    high: close + 1,
+    low: close - 1,
+  }));
+  const plan = compilePine(`//@version=6
+indicator("Gaps")
+x = bar_index == 2 or bar_index == 3 ? na : close
+plot(ta.sma(x, 3))
+plot(math.sum(x, 3))
+plot(ta.wma(x, 3))
+plot(ta.stdev(x, 3))
+plot(ta.highest(x, 3))
+plot(ta.lowest(x, 3))
+plot(ta.sma(close, 3))`);
+  const out = plan.run(data).plots.map((p) => p.values);
+  assert.deepEqual(out[0], [NaN, NaN, NaN, NaN, 8 / 3, 13 / 3, 6, 7]);
+  assert.deepEqual(out[1], [NaN, NaN, NaN, NaN, 8, 13, 18, 21]);
+  assert.deepEqual(out[2], [
+    NaN,
+    NaN,
+    NaN,
+    NaN,
+    21 / 6,
+    30 / 6,
+    38 / 6,
+    44 / 6,
+  ]);
+  assert.ok(Math.abs(out[3][4] - Math.sqrt(26 / 9)) < 1e-12);
+  assert.deepEqual(out[4].slice(4), [5, 6, 7, 8]);
+  assert.deepEqual(out[5].slice(4), [1, 2, 5, 6]);
+  assert.deepEqual(out[6].slice(2), [2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(
+    plan.run(data.slice(0, 5)).plots.map((p) => p.values),
+    out.map((v) => v.slice(0, 5)),
+  );
+  const sparse = compilePine(
+    `//@version=6
+indicator("Sparse volume")
+plot(request.security("EURUSD","1",ta.sma(volume,2)))`,
+    chart,
+  );
+  const vol = data.map((b, i) => ({
+    ...b,
+    volume: [1, 3, undefined, undefined, 5, 7, 9, 11][i],
+  }));
+  assert.deepEqual(
+    sparse.run(data, {
+      secondary: [{ symbol: "EURUSD", frame: "1m", bars: vol }],
+    }).plots[0].values,
+    [NaN, 2, 2, 2, 4, 6, 8, 10],
+  );
+});

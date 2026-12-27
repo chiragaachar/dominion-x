@@ -61,3 +61,14 @@ The [compatibility suite](../frontend/tests/compatibility.test.ts) builds **435 
 The [optional external comparison](../frontend/scripts/compare-hma.mjs) takes the unmodified [recorded HMA fixture](https://github.com/be-thomas/OpenPineScript/blob/3ce6cf3600dc76c4f024e208cf7fad29ad87a83e/conformance/common/golden/hma_floor_BTCUSDT.1D.json) from a separate local checkout. Run from frontend with `node --import tsx scripts/compare-hma.mjs /absolute/path/to/hma_floor_BTCUSDT.1D.json`. It uses the same 100 daily BTCUSDT bars for all six series. No third-party bars or outputs are bundled. The maintainers attribute the reference to TradingView. This is not an independently captured TradingView session.
 
 Next comparisons should use authorized exports with matching instrument, provider, timestamp, chart type, initial history, timeframe, session calendar, precision and costs. Check each missing value and first finite bar separately, mutate future data, repeat after reload and compare closing timestamps. Report discrepancies per script and feature. Do not infer tick paths from OHLC or treat a successful compile as a numerical match.
+
+### Additional local reference comparisons
+
+Use a separate [PineTS data checkout](https://github.com/LuxAlgo/PineTS/tree/607c95113eab4b450cdd329929504fe5f670ff43/tests/namespaces/ta/data) at the pinned revision. From frontend run `node --import tsx scripts/compare-series.mjs /absolute/path/to/PineTS/tests/namespaces/ta/data`. The [runner](../frontend/scripts/compare-series.mjs) reads only two JSON fixtures and does not run third-party source. It creates individual studies for supported expressions. It does not claim that Dominion X can run the original, larger probe scripts. Data and reference values are attributed to the maintainers. This is an optional check outside CI and the live market path.
+
+| Reference | Compared outputs | Absolute tolerance |
+| --- | --- | --- |
+| ta-coverage-btcusdt.json | Last 60 of 999 hourly bars, including 700 warm-up bars. ATR, TR in two forms, barssince, valuewhen, RMA, three MACD outputs and a date-anchored cumulative sum. | 0.000001 |
+| na-window-btcusdt.json | Last 12 of 60 hourly bars, with three specified patterns of missing samples. 19 output series covering SMA, sum, WMA, variance, mean absolute deviation, VWMA and standard deviation. | 0.000001 except 0.0001 for variance to account for differences in floating-point accumulation. Missing outputs must match exactly. |
+
+These tests found a discrepancy in sparse windows. The VM now keeps a bounded sample buffer per call site per execution. For tested sums and simple averages it counts eligible samples. A weighted moving average has no output on a missing bar and uses the previous finite sample at that position in subsequent windows. The engine never changes or fills missing market candles. Other functions and sparse conditional histories still need reference tests.

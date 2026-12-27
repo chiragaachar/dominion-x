@@ -96,6 +96,7 @@ export class Machine {
       lastIndex: last,
       prior: [],
       objects: new Map(),
+      windows: new Map(),
       remaining: 4_000_000,
     };
     let i = 0;
@@ -167,25 +168,43 @@ export class Machine {
   }
   window(fn: string, source: Slot, n: number) {
     this.budget(n);
-    return this.emit((get, i) => {
-      if (i < n - 1) return NaN;
+    // Each active call site owns one ring per run, never an unbounded
+    // backwards scan. Missing inputs occupy a bar in WMA only. That bar has
+    // no output, but its last known sample participates in later weights.
+    const weighted = fn === "ta.wma";
+    const slot: Slot = this.emit((get, _, _bar, state): number => {
+      let w = state.windows.get(slot);
+      if (!w) {
+        w = { samples: new Float64Array(n), count: 0, next: 0, last: NaN };
+        state.windows.set(slot, w);
+      }
+      const current = get(source);
+      const known = Number.isFinite(current);
+      if (known) w.last = current;
+      if (known || (weighted && Number.isFinite(w.last))) {
+        w.samples[w.next] = w.last;
+        w.next = (w.next + 1) % n;
+        if (w.count < n) w.count++;
+      }
+      if (w.count < n || (weighted && !known)) return NaN;
       let s = 0,
         hi = -Infinity,
         lo = Infinity;
-      for (let j = n - 1; j >= 0; j--) {
-        const v = get(source, j);
+      for (let j = 0; j < n; j++) {
+        const v = w.samples[(w.next + j) % n];
         if (fn === "ta.highest") hi = Math.max(hi, v);
         else if (fn === "ta.lowest") lo = Math.min(lo, v);
-        else s += fn === "ta.wma" ? v * (n - j) : v;
+        else s += weighted ? v * (j + 1) : v;
       }
       if (fn === "ta.highest") return hi;
       if (fn === "ta.lowest") return lo;
-      if (fn === "ta.wma") return (2 * s) / (n * (n + 1));
+      if (weighted) return (2 * s) / (n * (n + 1));
       if (fn === "math.sum") return s;
       if (fn === "ta.sma") return s / n;
       let squares = 0;
-      for (let j = n - 1; j >= 0; j--) squares += (get(source, j) - s / n) ** 2;
+      for (let j = 0; j < n; j++) squares += (w.samples[j] - s / n) ** 2;
       return fn === "ta.variance" ? squares / n : Math.sqrt(squares / n);
     });
+    return slot;
   }
 }

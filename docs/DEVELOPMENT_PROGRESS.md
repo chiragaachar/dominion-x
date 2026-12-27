@@ -83,3 +83,5 @@ Next, extend diagnostics for wrapped expressions and unused functions, add per-i
 Reviewed five upstream implementations and the public migration, runtime and API documentation. Implemented the [bounded subset](PINE_COMPATIBILITY.md) in the existing compiler. Added completed-bar inspection, static requests, observed-update rollback, private versioned libraries, numeric collections, records, chart primitives, alert conditions and regression coverage. No package or data-provider change.
 
 Next, acquire authorized same-feed reference outputs beyond HMA, test session transitions and coalesced ticks with a signed-in member, expand conditional history and qualifier checks, and validate additional broker order types individually before enabling them. Consult the matching Actions and Vercel records for deployment status.
+
+A second comparison pass exposed discrepancies on sparse series. Added isolated rolling sample buffers and a volume-specific regression for secondary averages. Reference runs include 600 more ordinary series observations and 228 sparse comparisons. The optional harness reads only external JSON and is not part of the product bundle.
