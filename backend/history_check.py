@@ -1,0 +1,61 @@
+"""Read-only release verification. Emit counts and enum codes only."""
+
+import asyncio
+import json
+
+from market import SYMBOLS, Limited, frame, resample
+
+FRAMES = (
+    "1s 5s 10s 15s 30s 45s 1m 2m 3m 4m 5m 10m 15m 20m 30m 45m "
+    "1h 2h 3h 4h 6h 8h 12h 1d 2d 3d 1w 2w 1M 3M 6M 12M"
+).split()
+
+
+def groups():
+    by_source = {}
+    for f in FRAMES:
+        by_source.setdefault(frame(f)[0], []).append(f)
+    return sorted(by_source.values(), key=lambda group: "1m" not in group)
+
+
+async def verify(feed):
+    if not feed.enabled:
+        return
+    for _ in range(90):
+        if feed.mapping:
+            break
+        await asyncio.sleep(1)
+    if not feed.mapping:
+        feed.event("history_no_mapping")
+        return
+    # One authorized request per native timeframe. The same aggregation
+    # function serves both the endpoint and every derived chart interval.
+    for intervals in groups():
+        largest = max(intervals, key=lambda f: frame(f)[1])
+        for symbol in sorted(SYMBOLS, key=lambda s: s != "BTCUSD"):
+            if feed.stop.is_set() or feed.state == "Rate limited":
+                return
+            await asyncio.sleep(1.1)
+            result = {}
+            try:
+                rows = await asyncio.to_thread(feed.source_history, symbol, largest)
+                for f in intervals:
+                    bars = resample(rows, f)
+                    result[f] = len(bars)
+            except Limited:
+                if feed.state == "Rate limited":
+                    return
+                await asyncio.sleep(10)
+            except Exception:
+                pass  # source_history already emitted a sanitized event
+            print(
+                json.dumps(
+                    {
+                        "component": "history_check",
+                        "symbol": symbol,
+                        "intervals": intervals,
+                        "counts": result,
+                    }
+                ),
+                flush=True,
+            )

@@ -151,6 +151,9 @@ async def lifespan(app):
             asyncio.create_task(job())
             for job in (alerts.refresh, alerts.work, alerts.send, maintain)
         ]
+        if "[verify-history]" in os.getenv("RAILWAY_GIT_COMMIT_MESSAGE",""):
+            from history_check import verify
+            tasks.append(asyncio.create_task(verify(feed)))
         yield
         feed.stop.set()
         for t in tasks:

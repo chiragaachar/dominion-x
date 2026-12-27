@@ -143,6 +143,36 @@ def aggregate(rows, f):
     return out
 
 
+def resample(rows, f):
+    bars = aggregate(rows, f)
+    if bars and frame(f)[1] > 1 and min(b["time"] for b in rows) > bars[0]["time"]:
+        bars.pop(0)
+    return bars
+
+
+def history_error(exc):
+    if isinstance(exc, urllib.error.HTTPError):
+        reason = "http_" + str(exc.code)
+        try:
+            body = json.loads(exc.read(8192))
+            code = error_code(body)
+            if isinstance(code, int) and 0 <= code < 1000000:
+                reason += "_" + str(code)
+            # Never print raw upstream text, URLs, identifiers or exception messages.
+            description = str(body).lower()
+            for term in ("permission","denied","disabled","expired","maintenance","signature",
+                         "timestamp","timeframe","count","instrument","not found","quota",
+                         "limit","unauthorized","unavailable","forbidden","invalid","market closed"):
+                if term in description:
+                    reason += "_" + term.replace(" ", "_")
+        except Exception:
+            pass
+        return reason
+    if isinstance(exc, urllib.error.URLError):
+        exc = exc.reason
+    return type(exc).__name__
+
+
 def resolve(names):
     # Assign each broker identifier to the longest matching canonical ticker.
     # XAUUSD247 is an independent instrument, never a suffix of XAUUSD.
@@ -400,38 +430,16 @@ class Feed:
         return await asyncio.shield(self.inflight[key])
 
     def history(self, s, f, before=None):
-        src, factor = frame(f)
-        if not self.enabled or s not in self.mapping:
-            raise ValueError()
+        frame(f)
         now = int(time.time())
-        end = min(now, (before - 1 if before else now))
+        end = min(now, before - 1 if before else now)
         key = (s, f, before or 0)
         with self.lock:
             self.purge()
-            if key in self.cache:
+            if self.ttl and key in self.cache:
                 return self.cache[key][1]
-            count = min(self.cap, 1000, max(320, 320 * factor))
-            args = dict(
-                instrument=self.mapping[s],
-                timeframe=src,
-                **{
-                    "from": datetime.fromtimestamp(end, UTC)
-                    .isoformat(timespec="milliseconds")
-                    .replace("+00:00", "Z")
-                },
-                count=-count,
-                price_type="bid",
-            )
-            raw = self.rest(
-                "/v1/market-data/accounts/"
-                + self.account
-                + "/candles?"
-                + url.urlencode(args)
-            )
-            rows = [readbar(x) for x in raw["candles"]]
-            bars = aggregate([b for b in rows if b["time"] <= end], f)
-            if bars and factor > 1 and min(b["time"] for b in rows) > bars[0]["time"]:
-                bars.pop(0)
+        bars = resample(self.source_history(s, f, before), f)
+        with self.lock:
             if not before and f == "1d" and len(bars) > 1:
                 self.screen[s] = screen_daily(bars, bucket(now, f))
                 self.daily[s] = (
@@ -447,6 +455,45 @@ class Feed:
                 if len(self.cache) > 96:
                     self.cache.popitem(last=False)
             return bars
+
+    def source_history(self, s, f, before=None):
+        src, factor = frame(f)
+        if not self.enabled or s not in self.mapping:
+            self.event("history_unmapped", s)
+            raise ValueError()
+        with self.lock:
+            now = int(time.time())
+            end = min(now, (before - 1 if before else now))
+            count = min(self.cap, 1000, max(320, 320 * factor))
+            args = dict(
+                instrument=self.mapping[s],
+                timeframe=src,
+                **{
+                    "from": datetime.fromtimestamp(end, UTC)
+                    .isoformat(timespec="milliseconds")
+                    .replace("+00:00", "Z")
+                },
+                count=-count,
+                price_type="bid",
+            )
+            stage = "request"
+            try:
+                raw = self.rest(
+                    "/v1/market-data/accounts/"
+                    + self.account
+                    + "/candles?"
+                    + url.urlencode(args)
+                )
+                stage = "envelope"
+                candles = raw["candles"]
+                stage = "ohlc"
+                rows = [readbar(x) for x in candles]
+                return [b for b in rows if b["time"] <= end]
+            except Limited:
+                raise
+            except Exception as exc:
+                self.event("history_" + stage + "_" + src + "_" + history_error(exc), s)
+                raise
 
     def discover(self):
         self.api = os.environ["EXN_API_KEY"].strip()
