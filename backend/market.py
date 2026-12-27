@@ -231,7 +231,9 @@ def ticks(msg):
 
 
 class Limited(Exception):
-    pass
+    def __init__(self, wait=None):
+        super().__init__()
+        self.wait = wait
 
 
 class Feed:
@@ -413,14 +415,19 @@ class Feed:
                 == uri
             ):
                 groups.append((item.get("rate_limit") or {}, True))
+        wait = 0.0
         for lim, specific in groups:
             if not lim.get("limit"):
                 continue
             start = now - int(lim["window_seconds"])
-            if sum(
-                t > start and (not specific or p == uri) for t, p in self.requests
-            ) >= int(lim["limit"]):
-                raise Limited()
+            active = [
+                t for t, p in self.requests if t > start and (not specific or p == uri)
+            ]
+            limit = int(lim["limit"])
+            if limit > 0 and len(active) >= limit:
+                wait = max(wait, active[-limit] - start)
+        if wait:
+            raise Limited(wait)
         self.requests.append((now, uri))
         try:
             return get(host or self.host, path, self.api, self.key)[0]
@@ -436,7 +443,22 @@ class Feed:
 
         async def fetch():
             try:
-                return await asyncio.to_thread(self.history, *key)
+                # Wait outside the transport lock. All callers for the same page
+                # share this wait. A remote 429 carries no local reservation time.
+                deadline = time.monotonic() + 5
+                for attempt in range(3):
+                    try:
+                        return await asyncio.to_thread(self.history, *key)
+                    except Limited as exc:
+                        if exc.wait is None:
+                            self.event("history_busy", symbol)
+                            raise
+                        self.event("history_local_limit", symbol)
+                        pause = exc.wait + 0.05
+                        if attempt == 2 or time.monotonic() + pause > deadline:
+                            raise
+                        await asyncio.sleep(pause)
+                raise Limited()
             finally:
                 self.inflight.pop(key, None)
 
