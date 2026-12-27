@@ -33,3 +33,23 @@ The integration built the develop preview for PR 7. After merging, the new produ
 ## Pine compatibility update · 27 December 2026
 
 Frontend only. No new service, secrets, environment variables, Supabase migration, market permissions or runtime dependency. After the develop build, verify the signed-out preview, component notices, worker loading and existing tests. Test [the guide](SCRIPTING.md) with a private member account before making live-data parity claims. Compare Inspect with the completed chart bar, confirm replay cannot read future secondary data, and detach to stop updates. Check production and CI by revision. The rollback target before this change is main c8e038a. Preserve workspace JSON on rollback. The previous editor cannot interpret new constructs.
+
+## Historical market data verification
+
+The release message tag `[verify-history]` starts a paced, read-only pass on
+an enabled Railway process. It reuses each native candle response for derived
+intervals. Inspect the Railway structured history_check events for symbol,
+intervals and bar counts. Empty results require investigation. The tag
+`[check-pages]` checks two non-overlapping one-minute pages per symbol via
+the asynchronous history service. Both checks use the normal account rate
+limiter and run at startup, including a restart on a tagged release. Omit
+both tags on routine releases.
+
+The browser retries failed loads with bounded backoff and keeps a retry
+control visible even when ticks arrive. Market events beginning with
+history_request, history_envelope or history_ohlc distinguish transport,
+payload and validation failures. These diagnostics omit raw bodies and
+credentials. Repeated transport or server failures trigger signed route
+rediscovery at most once per two minutes. Access denials and explicit
+rate limits do not trigger it. Check for history_route_changed or
+history_route_unchanged before attributing an incident to stale routing.

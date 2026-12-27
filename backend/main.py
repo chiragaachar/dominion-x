@@ -124,6 +124,8 @@ async def maintain():
             await asyncio.to_thread(purge)
         if feed.state != "Live" or not feed.mapping:
             continue
+        if feed.history_failures >= 2:
+            await asyncio.to_thread(feed.refresh_history_route)
         syms = list(feed.mapping)
         s = syms[i % len(syms)]
         i += 1
@@ -154,6 +156,9 @@ async def lifespan(app):
         if "[verify-history]" in os.getenv("RAILWAY_GIT_COMMIT_MESSAGE",""):
             from history_check import verify
             tasks.append(asyncio.create_task(verify(feed)))
+        if "[check-pages]" in os.getenv("RAILWAY_GIT_COMMIT_MESSAGE", ""):
+            from history_check import verify_pages
+            tasks.append(asyncio.create_task(verify_pages(feed)))
         yield
         feed.stop.set()
         for t in tasks:
