@@ -93,3 +93,26 @@ To measure copy-and-paste limitations, the [offline smoke runner](../frontend/sc
 Files were selected by extension and script declaration and deduplicated within each folder. The unmodified files include partial examples, negative tests and programs beyond the safety limits. Some successes produce warnings. Runs used 256 deterministic test bars in a one-minute chart context with no external history or private libraries. The two runtime failures were an unavailable secondary history and an out-of-range collection access. Of 25 files explicitly marked v6, three community studies compiled and executed. None of the seven v6 golden harnesses compiled. Failures include oversized scripts, unhandled declaration and input options, dynamic strings and complex broker or drawing APIs. Short generated v6 cases and the editor examples exercise a smaller supported surface.
 
 These are development samples, not a representative market survey. Compiling 180 files (17.6%) and running 178 (17.4%) quantifies acceptance on these folders only. No output match is implied for those 178 files. Keep these results separate from numerical comparisons and the generated regression suite.
+
+## 28 December 2026 · Minute tuple drawing indicators
+
+A bounded v6 drawing interpreter now handles a single global chart-symbol
+`request.security_lower_tf` tuple for interval "1". This path executes a scalar
+loop over recent confirmed minute history as a batch. It supports session time,
+IANA and fixed GMT offsets, local calendar components, timestamps, input
+defaults, typed drawing arrays, bounded loops, deletion and time-based boxes
+and lines. These are exceptions to the general limitations above. It does not
+provide arbitrary lower-timeframe expressions, per-chart-bar tuple histories,
+mixed plots and tuple programs, overnight sessions or an input settings UI.
+
+The editor reads up to 26 hours through the existing authenticated history route.
+Seconds charts deliberately use the same confirmed one-minute source.
+The first confirmed minute outside the session triggers drawing. Missing
+partial ranges are rejected. A closed market or a day without session bars can
+yield no drawings. On weekly and monthly charts a single day can be narrower
+than one pixel. Check a shorter interval to inspect details.
+
+Run the original study with npm test from frontend and run the Playwright
+"Minute tuple" scenario against an isolated test build. The test suite checks
+32 intervals, DST, local resets, missing data, drawing geometry, history paging
+and canvas paints. Fixture checks do not establish live feed or TradingView parity.

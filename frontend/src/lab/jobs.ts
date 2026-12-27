@@ -109,19 +109,55 @@ export function openProgram(
       ? Math.floor(job.tick.stamp / 1000)
       : closeAt(job.bars.at(-1)!.time, chart.frame);
     const sets = await Promise.all(
-      needs.map(async ({ frame, symbol, line }) => {
+      needs.map(async ({ frame, symbol, line, intrabar }) => {
         if (!symbols.includes(symbol) || !frames.includes(frame))
           throw Error("Unsupported history request");
         const key = symbol + "|" + frame;
         const cached = cache.get(key);
+        const through = intrabar
+          ? Math.min(asOf, Math.floor(Date.now() / 1000))
+          : asOf;
         if (
           cached &&
-          asOf >= cached.asOf &&
-          bucket(asOf, frame) === bucket(cached.asOf, frame) &&
-          asOf < cached.asOf + 60
+          through >= cached.asOf &&
+          bucket(through, frame) === bucket(cached.asOf, frame) &&
+          through < cached.asOf + 60
         )
           return cached.data;
         try {
+          if (intrabar) {
+            const start = through - 26 * 3600;
+            let bars =
+              cached?.data.bars.filter(
+                (b) => b.time >= start && b.time + 60 <= through,
+              ) ?? [];
+            const fetchPage = async (before: number) => {
+              const r = await get(
+                "/history?symbol=" + symbol + "&interval=1m&before=" + before,
+              );
+              if (Array.isArray(r.bars) && !r.bars.length) return [];
+              return validated(r.bars).filter((b) => b.time + 60 <= before);
+            };
+            const latest = await fetchPage(Math.floor(through / 60) * 60);
+            if (!latest.length) throw Error("No confirmed minute data");
+            bars = [...bars.filter((b) => b.time < latest[0].time), ...latest];
+            for (
+              let i = 0;
+              i < 7 && !stopped && bars[0].time >= start + 60;
+              i++
+            ) {
+              const older = await fetchPage(bars[0].time);
+              if (!older.length) break;
+              bars = [...older, ...bars];
+            }
+            const data = {
+              symbol,
+              frame,
+              bars: validated(bars.filter((b) => b.time >= start)),
+            };
+            if (!stopped) cache.set(key, { asOf: through, data });
+            return data;
+          }
           const response = await get(
             "/history?symbol=" + symbol + "&interval=" + frame,
           );

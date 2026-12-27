@@ -218,6 +218,12 @@ export default function Workbench({
               new Date(bars.at(-1)!.time * 1000).toISOString(),
               r.info.instructions + " instructions",
               ...readings,
+              ...(r.visuals.drawingFrame
+                ? [
+                    r.visuals.marks.length +
+                      " drawings on confirmed minute data",
+                  ]
+                : []),
               ...r.visuals.markers
                 .filter((m) => m.index >= bars.length - 2)
                 .slice(-8)
@@ -245,7 +251,7 @@ export default function Workbench({
         if (
           action === "attach" &&
           !r.plots.length &&
-          !(r.overlay && r.visuals.markerCalls)
+          !(r.overlay && (r.visuals.markerCalls || r.visuals.drawingFrame))
         ) {
           say(
             "Include a plot to display this strategy. Use Strategy Tester to simulate orders.",
