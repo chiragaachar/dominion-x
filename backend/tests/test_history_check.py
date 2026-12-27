@@ -78,3 +78,32 @@ def test_route_refresh_rejects_untrusted_host(monkeypatch):
     )
     feed.refresh_history_route()
     assert feed.history_host is None
+
+
+def test_local_wait_is_shared_and_denials_are_not_retried(monkeypatch):
+    import asyncio
+
+    feed = market.Feed()
+    calls = []
+
+    def history(*key):
+        calls.append(key)
+        if len(calls) == 1:
+            raise market.Limited(0.001)
+        if len(calls) > 2:
+            raise market.Limited()
+        return [1]
+
+    monkeypatch.setattr(feed, "history", history)
+
+    async def test():
+        assert await asyncio.gather(
+            *(feed.history_async("BTCUSD", "1m") for _ in range(3))
+        ) == [[1], [1], [1]]
+        assert len(calls) == 2
+        with pytest.raises(market.Limited):
+            await feed.history_async("BTCUSD", "1m")
+        assert len(calls) == 3
+        assert not feed.inflight
+
+    asyncio.run(test())

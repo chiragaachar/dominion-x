@@ -69,21 +69,33 @@ async def verify_pages(feed):
         if feed.mapping:
             break
         await asyncio.sleep(1)
+    # Allow discovery, initial conditions and the first daily refresh to settle.
+    await asyncio.sleep(12)
     for symbol in SYMBOLS:
         if feed.stop.is_set() or not feed.mapping or feed.state == "Rate limited":
             return
         latest, older = [], []
         ok = False
-        try:
-            await asyncio.sleep(1.5)
-            latest = await feed.history_async(symbol, "1m")
-            if latest:
-                await asyncio.sleep(1.5)
-                older = await feed.history_async(symbol, "1m", latest[0]["time"])
-                times = [bar["time"] for bar in older + latest]
-                ok = bool(older) and times == sorted(set(times))
-        except Exception:
-            pass
+        reason = "empty"
+        for attempt in range(2):
+            try:
+                await asyncio.sleep(2 if attempt == 0 else 15)
+                latest = await feed.history_async(symbol, "1m")
+                if latest:
+                    await asyncio.sleep(2)
+                    older = await feed.history_async(symbol, "1m", latest[0]["time"])
+                    times = [bar["time"] for bar in older + latest]
+                    ok = bool(older) and times == sorted(set(times))
+                    if ok:
+                        reason = "ok"
+                        break
+            except Limited:
+                reason = "limited"
+                if feed.state == "Rate limited":
+                    break
+            except Exception:
+                reason = "error"
+                break
         print(
             json.dumps(
                 {
@@ -92,6 +104,8 @@ async def verify_pages(feed):
                     "latest": len(latest),
                     "older": len(older),
                     "ordered": ok,
+                    "outcome": reason,
+                    "attempts": attempt + 1,
                 }
             ),
             flush=True,
