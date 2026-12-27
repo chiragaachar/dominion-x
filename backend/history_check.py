@@ -59,3 +59,40 @@ async def verify(feed):
                 ),
                 flush=True,
             )
+
+
+async def verify_pages(feed):
+    """Verify the same asynchronous service path used by GET /history."""
+    if not feed.enabled:
+        return
+    for _ in range(90):
+        if feed.mapping:
+            break
+        await asyncio.sleep(1)
+    for symbol in SYMBOLS:
+        if feed.stop.is_set() or not feed.mapping or feed.state == "Rate limited":
+            return
+        latest, older = [], []
+        ok = False
+        try:
+            await asyncio.sleep(1.5)
+            latest = await feed.history_async(symbol, "1m")
+            if latest:
+                await asyncio.sleep(1.5)
+                older = await feed.history_async(symbol, "1m", latest[0]["time"])
+                times = [bar["time"] for bar in older + latest]
+                ok = bool(older) and times == sorted(set(times))
+        except Exception:
+            pass
+        print(
+            json.dumps(
+                {
+                    "component": "history_pages",
+                    "symbol": symbol,
+                    "latest": len(latest),
+                    "older": len(older),
+                    "ordered": ok,
+                }
+            ),
+            flush=True,
+        )

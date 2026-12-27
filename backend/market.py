@@ -160,9 +160,26 @@ def history_error(exc):
                 reason += "_" + str(code)
             # Never print raw upstream text, URLs, identifiers or exception messages.
             description = str(body).lower()
-            for term in ("permission","denied","disabled","expired","maintenance","signature",
-                         "timestamp","timeframe","count","instrument","not found","quota",
-                         "limit","unauthorized","unavailable","forbidden","invalid","market closed"):
+            for term in (
+                "permission",
+                "denied",
+                "disabled",
+                "expired",
+                "maintenance",
+                "signature",
+                "timestamp",
+                "timeframe",
+                "count",
+                "instrument",
+                "not found",
+                "quota",
+                "limit",
+                "unauthorized",
+                "unavailable",
+                "forbidden",
+                "invalid",
+                "market closed",
+            ):
                 if term in description:
                     reason += "_" + term.replace(" ", "_")
         except Exception:
@@ -234,6 +251,9 @@ class Feed:
         self.first_fresh = {}
         self.last_disconnect = 0
         self.historical = set()
+        self.history_failures = 0
+        self.history_refresh_after = 0.0
+        self.history_host = None
         self.stage = "configuration"
         self.reported = set()
         self.requests = deque(maxlen=50000)
@@ -478,22 +498,75 @@ class Feed:
             )
             stage = "request"
             try:
-                raw = self.rest(
+                path = (
                     "/v1/market-data/accounts/"
                     + self.account
                     + "/candles?"
                     + url.urlencode(args)
                 )
+                raw = (
+                    self.rest(path, self.history_host)
+                    if self.history_host
+                    else self.rest(path)
+                )
                 stage = "envelope"
                 candles = raw["candles"]
                 stage = "ohlc"
                 rows = [readbar(x) for x in candles]
+                if self.history_failures:
+                    self.event("history_restored", s)
+                self.history_failures = 0
                 return [b for b in rows if b["time"] <= end]
             except Limited:
                 raise
             except Exception as exc:
+                if stage == "request" and (
+                    isinstance(exc, (ConnectionError, TimeoutError))
+                    or isinstance(exc, urllib.error.URLError)
+                    and (
+                        not isinstance(exc, urllib.error.HTTPError)
+                        or 500 <= exc.code < 600
+                    )
+                ):
+                    self.history_failures += 1
                 self.event("history_" + stage + "_" + src + "_" + history_error(exc), s)
                 raise
+
+    def refresh_history_route(self):
+        # Never replace the live socket, reset rate counters or retry denied access.
+        # This runs in maintenance, outside the user's request timeout.
+        with self.lock:
+            now = time.monotonic()
+            if (
+                self.history_failures < 2
+                or now < self.history_refresh_after
+                or self.state == "Rate limited"
+                or not self.enabled
+            ):
+                return
+            self.history_refresh_after = now + 120
+            try:
+                gateway = origin(
+                    os.getenv("EXN_DISCOVERY_BASE_URL", "https://api.exness.com")
+                )
+                discovery = self.rest(
+                    "/v1/trading/access-point?"
+                    + url.urlencode({"account_id": self.account}),
+                    gateway,
+                )
+                host = origin(discovery["access_point"])
+            except Limited:
+                return
+            except Exception as exc:
+                self.event("history_discovery_" + history_error(exc))
+                return
+            self.event(
+                "history_route_changed"
+                if host != (self.history_host or self.host)
+                else "history_route_unchanged"
+            )
+            self.history_host = host
+            self.history_failures = 0
 
     def discover(self):
         self.api = os.environ["EXN_API_KEY"].strip()
@@ -513,6 +586,7 @@ class Feed:
                 gateway,
             )
             self.host = origin(d["access_point"])
+            self.history_host = None
             self.event("discovered")
             self.stage = "limits"
             self.base = "/v1/configuration/accounts/" + self.account
@@ -530,7 +604,9 @@ class Feed:
             self.stage = "symbols"
             self.mapping = resolve(self.rest(self.base + "/instruments")["instruments"])
             for symbol in SYMBOLS:
-                self.event("resolved" if symbol in self.mapping else "unresolved", symbol)
+                self.event(
+                    "resolved" if symbol in self.mapping else "unresolved", symbol
+                )
             if not self.mapping:
                 raise ValueError()
 
