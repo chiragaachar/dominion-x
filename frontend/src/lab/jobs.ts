@@ -21,6 +21,7 @@ export type Request = {
 export type Result = Omit<Compiled, "signals"> & {
   report?: Report;
   forming?: boolean;
+  evaluatedBars?: number;
 };
 
 // One worker per attached chart, or one per explicit editor action. The

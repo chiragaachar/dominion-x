@@ -1,6 +1,17 @@
 import type { CallExpression, Expression } from "acorn";
 import type { Machine, Slot } from "./runtime";
 
+export type Marker = {
+  index: number;
+  price: number;
+  placement: string;
+  glyph: string;
+  text?: string;
+  title?: string;
+  color?: string;
+  textColor?: string;
+  size: number;
+};
 type Graphic = {
   kind: "line" | "box" | "label" | "cell";
   points: number[];
@@ -11,7 +22,12 @@ type Graphic = {
   position?: string;
 };
 type Fill = { a: number; b: number; color: string };
-export type Visuals = { marks: Graphic[]; fills: Fill[] };
+export type Visuals = {
+  marks: Graphic[];
+  fills: Fill[];
+  markers: Marker[];
+  markerCalls: number;
+};
 type Arg = (key: string) => Expression | undefined;
 type Parser = {
   args: (node: CallExpression, keys: string[]) => Arg;
@@ -32,6 +48,11 @@ export class VisualPlan {
   >();
   private fills: Fill[] = [];
   private marks: Graphic[] = [];
+  private markerCalls = 0;
+  private markers: Marker[] = [];
+  get hasMarkers() {
+    return this.markerCalls > 0;
+  }
   private cells = new Map<string, Graphic>();
   constructor(
     private vm: Machine,
@@ -43,11 +64,14 @@ export class VisualPlan {
   start() {
     this.marks = [];
     this.cells.clear();
+    this.markers = [];
   }
   result(): Visuals {
     return {
       marks: [...this.marks, ...this.cells.values()],
       fills: this.fills,
+      markers: this.markers,
+      markerCalls: this.markerCalls,
     };
   }
   declare(key: string, kind: string, index: number) {
@@ -72,6 +96,90 @@ export class VisualPlan {
   }
   handle(fn: string, ast: CallExpression, guard?: Slot) {
     const { args, name, read, literal, color, constant } = this.parse;
+    if (fn === "plotshape" || fn === "plotchar") {
+      if (guard !== undefined || ++this.markerCalls > 8)
+        invalid("Use up to eight global shape or character calls");
+      const character = fn === "plotchar";
+      const get = args(ast, [
+        "series",
+        "title",
+        character ? "char" : "style",
+        "location",
+        "color",
+        "offset",
+        "text",
+        "textcolor",
+        "editable",
+        "size",
+      ]);
+      if (get("editable")) invalid("Marker editing options are unsupported");
+      if (get("offset") && constant(read(get("offset"))) !== 0)
+        invalid("Only unshifted markers are supported");
+      const title = get("title") ? literal(get("title")) : undefined;
+      const series = read(get("series"));
+      const placement = get("location")
+        ? name(get("location"))
+        : "location.abovebar";
+      if (
+        !/^location\.(abovebar|belowbar|top|bottom|absolute)$/.test(placement)
+      )
+        invalid("Unsupported marker location");
+      const absolute = placement === "location.absolute";
+      if (absolute && this.vm.modes.get(series) === "bool")
+        invalid("Use a numeric absolute marker price");
+      const dimension = get("size") ? name(get("size")) : "size.auto";
+      const scale = [
+        "size.auto",
+        "size.tiny",
+        "size.small",
+        "size.normal",
+        "size.large",
+        "size.huge",
+      ].indexOf(dimension);
+      if (scale === -1) invalid("Unsupported marker size");
+      const size = [10, 6, 9, 12, 16, 22][scale];
+      let glyph: string;
+      if (character) {
+        const char = get("char") ? literal(get("char")) : "★";
+        if ([...char].length !== 1) invalid("Use one plot character");
+        glyph = "char:" + char;
+      } else {
+        glyph = get("style") ? name(get("style")) : "shape.xcross";
+        if (
+          !/^shape\.(cross|xcross|circle|diamond|square|triangleup|triangledown|arrowup|arrowdown|labelup|labeldown)$/.test(
+            glyph,
+          )
+        )
+          invalid("Unsupported marker shape");
+      }
+      const stroke = get("color"),
+        ink = get("textcolor");
+      const shade = stroke ? color(stroke) : undefined;
+      const textColor = ink ? color(ink) : undefined;
+      const text = get("text") ? literal(get("text")) : undefined;
+      this.vm.emit((get, i, b) => {
+        const v = get(series);
+        if (!Number.isFinite(v) || (!absolute && !v)) return 0;
+        this.markers.push({
+          index: i,
+          price: absolute
+            ? v
+            : placement === "location.abovebar"
+              ? b.high
+              : b.low,
+          placement,
+          glyph,
+          size,
+          color: shade,
+          textColor,
+          text,
+          title,
+        });
+        if (this.markers.length > 500) this.markers.shift();
+        return 0;
+      });
+      return true;
+    }
     if (fn === "fill") {
       if (guard !== undefined || this.fills.length >= 4)
         invalid("Use up to four global fills");

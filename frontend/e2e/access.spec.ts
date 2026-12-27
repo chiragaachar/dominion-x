@@ -1972,6 +1972,10 @@ test("Pine workspace imports a private library, inspects confirmed values, reque
   );
   await lab.getByRole("button", { name: "Save", exact: true }).click();
   await expect(status).toContainText("import local/Tools/1");
+  // Local save finishes before the debounced workspace write. Establish the
+  // persisted revision before proving that Inspect leaves it unchanged.
+  await expect.poll(() => t.body()?.programs).toHaveLength(1);
+  const saved = JSON.stringify(t.body()?.programs);
   await lab.getByTitle("New indicator").click();
   const seen: string[] = [];
   page.on("request", (req) => {
@@ -1999,7 +2003,7 @@ if barstate.islast
   await expect(status).toContainText("Previous → last closed bar");
   await expect(status).toContainText("Secondary");
   expect(seen).toHaveLength(1);
-  expect(t.body()?.programs).toHaveLength(1);
+  expect(JSON.stringify(t.body()?.programs)).toBe(saved);
   await lab.getByText("Add to chart", { exact: true }).click();
   await expect(status).toContainText("Added to chart · Band study");
   await expect.poll(() => seen.length).toBeGreaterThanOrEqual(3);
@@ -2051,5 +2055,37 @@ plot(count,style=plot.style_histogram)`);
   await expect(label).toContainText(/Developing\s+2/);
   t.tick(130.5, stamp + 2);
   await expect(label).toContainText(/Developing\s+3/);
+  expect(t.errors).toEqual([]);
+});
+
+test("Pine marker-only overlays draw to the chart canvas and detach cleanly", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => {
+    const native = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, width) {
+      if (text === "Marker test label") this.canvas.dataset.marker = "shown";
+      if (width === undefined) native.call(this, text, x, y);
+      else native.call(this, text, x, y, width);
+    };
+  });
+  const t = await fixture(page, "approved", "closed");
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Script and strategy tools").click();
+  const lab = page.locator(".lab");
+  await lab.locator(".cm-content").click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.insertText(`//@version=6
+indicator("Marker events", overlay=true)
+plotshape(barstate.islast, "Hit", shape.triangleup, location.belowbar, color.silver, text="Marker test label")
+plotchar(barstate.islast, char="X", location=location.top)`);
+  await lab.getByText("Add to chart", { exact: true }).click();
+  await expect(page.locator(".customPlot")).toContainText("Marker events");
+  await expect(
+    page.locator('canvas[data-marker="shown"]').first(),
+  ).toBeVisible();
+  await lab.getByText(/^Detach /).click();
+  await expect(page.locator(".customPlot")).toHaveCount(0);
   expect(t.errors).toEqual([]);
 });

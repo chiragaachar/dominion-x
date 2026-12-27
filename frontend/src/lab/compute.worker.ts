@@ -18,7 +18,12 @@ function evaluate(secondary: DataSet[]) {
   });
   const report =
     settings && strategy ? simulate(input, signals, settings) : undefined;
-  self.postMessage({ ...program, report, forming: !!tick && !strategy });
+  self.postMessage({
+    ...program,
+    report,
+    evaluatedBars: input.length,
+    forming: !!tick && !strategy,
+  });
   current = undefined;
 }
 self.onmessage = ({ data }: { data: Request | { secondary: DataSet[] } }) => {

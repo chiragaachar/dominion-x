@@ -272,7 +272,7 @@ export class Collections {
       const obj = s.objects.get(id)!;
       spend(s, 1);
       if (obj instanceof Map) {
-        const k = stringKey ?? String(get(slots[0]));
+        const k = arity ? (stringKey ?? String(get(slots[0]))) : "";
         if (!stringKeys && arity && !Number.isSafeInteger(get(slots[0])))
           error("Invalid integer map key");
         switch (method) {

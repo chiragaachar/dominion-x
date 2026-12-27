@@ -216,6 +216,14 @@ export default function Workbench({
               new Date(bars.at(-1)!.time * 1000).toISOString(),
               r.info.instructions + " instructions",
               ...readings,
+              ...r.visuals.markers
+                .filter((m) => m.index >= bars.length - 2)
+                .slice(-8)
+                .map(
+                  (m) =>
+                    (m.title ?? m.glyph) +
+                    (m.index === bars.length - 1 ? " · last" : " · previous"),
+                ),
               ...r.info.warnings,
             ].join(" · "),
           );
@@ -232,7 +240,11 @@ export default function Workbench({
           go("Strategy Tester");
           return;
         }
-        if (action === "attach" && !r.plots.length) {
+        if (
+          action === "attach" &&
+          !r.plots.length &&
+          !(r.overlay && r.visuals.markerCalls)
+        ) {
           say(
             "Include a plot to display this strategy. Use Strategy Tester to simulate orders.",
           );
@@ -607,9 +619,9 @@ export default function Workbench({
               </p>
               <p>
                 Use numeric arrays, matrices, maps and simple records. ta.hma,
-                ta.vwma, ta.linreg and step or histogram plots are available.
-                request.security reads confirmed data for configured symbols on
-                equal or higher intervals. No lookahead.
+                ta.vwma, ta.linreg, plotshape, plotchar and step or histogram
+                plots are available. request.security reads confirmed data for
+                configured symbols on equal or higher intervals. No lookahead.
               </p>
               <code>
                 plot(request.security(syminfo.tickerid, &quot;D&quot;, close))

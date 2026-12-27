@@ -84,7 +84,9 @@ export function useProgram(
       (r, data) => {
         if (chart.current !== ch) return;
         warn("");
-        const count = r.plots[0]?.values.length ?? 0;
+        const markerOnly =
+          !r.plots.length && r.overlay && r.visuals.markerCalls > 0;
+        const count = r.evaluatedBars ?? data.length;
         if (count !== data.length) data = data.slice(0, count);
         const notices = observedAlerts(prior, data, r.forming, r.alerts);
         if (notices.length)
@@ -131,12 +133,37 @@ export function useProgram(
             ),
           );
         });
+        // The transparent host puts a marker-only study on the real price
+        // scale. It never appears in plot values, the legend or the inspector.
+        if (markerOnly) {
+          if (!lines.current[0]) {
+            const anchor = ch.addSeries(
+              LineSeries,
+              {
+                color: "transparent",
+                lineVisible: false,
+                priceScaleId: p.scaleSide.toLowerCase(),
+                priceLineVisible: false,
+                lastValueVisible: false,
+                crosshairMarkerVisible: false,
+                autoscaleInfoProvider: () => null,
+              },
+              0,
+            );
+            anchor.attachPrimitive(layer);
+            lines.current.push(anchor);
+          }
+          lines.current[0].setData(
+            data.map((b) => ({ time: b.time as UTCTimestamp, value: b.close })),
+          );
+        }
         const times = data.map((b) => b.time);
         layer.update(r, times, p.axisColor);
         set({ result: r, times });
         if (
-          !r.plots.length ||
-          !r.plots.some((plot) => plot.values.some(Number.isFinite))
+          !markerOnly &&
+          (!r.plots.length ||
+            !r.plots.some((plot) => plot.values.some(Number.isFinite)))
         )
           warn("No plot values · check history and inputs");
       },

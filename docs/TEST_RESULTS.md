@@ -124,7 +124,7 @@ Local production build, TypeScript, ESLint, 36 frontend unit tests, 52 backend t
 
 ## Pine compatibility expansion · 27 December 2026
 
-- Frontend ESLint, TypeScript, dependency notice verification (36 components), 72 unit tests and the optimized build passed. Six examples in [SCRIPTING.md](SCRIPTING.md) compiled and ran with isolated daily bars or as a private library.
+- Frontend ESLint, TypeScript, dependency notice verification (36 components), 74 unit tests and the optimized build passed. Seven examples in [SCRIPTING.md](SCRIPTING.md) compiled and ran with isolated daily bars or as a private library.
 - The unit suite groups 375 generated v5/v6 indicator programs and 60 v6 strategy variants. All 435 passed the defined checks. See [matrix and methodology](PINE_COMPATIBILITY.md). This is a controlled regression set with 15 numerical families and one crossover pattern. It cannot estimate population compatibility.
 - The optional external HMA comparison matched all 507 post-warm-up points with maximum absolute error 0. HMA(8) produced 92 values per version and HMA(21) produced 77 per version across v4–v6 on the same 100 BTCUSDT daily bars. This checks one indicator against maintainer-reported output. No direct TradingView session was used.
 - Boundary tests cover first and subsequent live samples, duplicate and out-of-order updates, rollback, confirmation, gaps, closed-time alignment, mutation of future bars, malformed inputs, restricted library expressions, type errors, guarded collection reads, version differences and order rejection. Browser coverage uses isolated authentication, workspace, history and WebSocket fixtures. No production Exness verification or independent sandbox certification.
@@ -141,3 +141,7 @@ All 41 local Playwright cases passed against the initial production build in hea
 ### Missing-sample correction and expanded comparison
 
 The [second reference runner](../frontend/scripts/compare-series.mjs) compared 828 additional outputs in two PineTS fixtures. Initially 150 of 228 sparse values differed. After correction all 228 sparse values and all 600 continuous-series values agreed within tolerance. Maximum absolute errors were 0.00002191 for variance, under 0.000000149 for other sparse outputs and under 0.000000000044 for the continuous series. The 507 HMA values still matched exactly. Total across all external comparisons is 1,335 observations, including repeated inputs and expected missing results. These were used during development, not blind independent validation. See the [scope and reproducible commands](PINE_COMPATIBILITY.md). Check the final revision's Actions runs for the regression suite after this fix.
+
+### External workloads and chart markers
+
+The 1,024-file offline source run initially compiled 107 and executed 103 files. After repairing zero-argument map operations and adding plotshape and plotchar, 154 compiled and 152 ran. See the [breakdown and limitations](PINE_COMPATIBILITY.md#unmodified-external-source-acceptance). No third-party source was committed. The marker-only browser test verifies actual canvas text and removal. Both hosted jobs on intermediate commit 63a8e61 detected a race in the library test. The assertion now waits for the debounced save before checking that Inspect leaves the persisted program unchanged.

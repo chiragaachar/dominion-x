@@ -538,3 +538,56 @@ plot(request.security("EURUSD","1",ta.sma(volume,2)))`,
     [NaN, 2, 2, 2, 4, 6, 8, 10],
   );
 });
+test("both map key types support zero-argument size and clear without reading an absent key", () => {
+  const r = compilePine(`//@version=6
+indicator("Maps")
+var a = map.new<string, float>()
+var b = map.new<int, int>()
+a.put("current",close)
+b.put(bar_index,1)
+plot(map.size(a))
+plot(b.size())
+a.clear()
+map.clear(b)
+plot(a.size())
+plot(map.size(b))`).run(bars);
+  assert.deepEqual(
+    r.plots.map((p) => p.values),
+    [1, 1, 0, 0].map((v) => bars.map(() => v)),
+  );
+});
+test("shape and character calls bind bar extremes and absolute prices, respect bounds and replay", () => {
+  const plan = compilePine(`//@version=6
+indicator("Marks",overlay=true)
+plotshape(bar_index == 1, "Event", shape.triangleup, location.belowbar, color.gray, size=size.small)
+plotchar(barstate.islast, char="X", location=location.top)
+plotshape(bar_index == 2 ? 0 : na, style=shape.diamond,location=location.absolute)`);
+  const r = plan.run(bars);
+  assert.equal(r.plots.length, 0);
+  assert.deepEqual(
+    r.visuals.markers.map((m) => [m.index, m.glyph, m.price]),
+    [
+      [1, "shape.triangleup", bars[1].low],
+      [2, "shape.diamond", 0],
+      [95, "char:X", bars[95].low],
+    ],
+  );
+  assert.equal(plan.run(bars.slice(0, 2)).visuals.markers.length, 2);
+  const src = 'indicator("Marker options",overlay=true)\n';
+  assert.equal(
+    compilePine(src + "plotshape(true)").run(
+      Array.from({ length: 600 }, (_, i) => ({
+        ...bars[0],
+        time: base + i * 60,
+      })),
+    ).visuals.markers.length,
+    500,
+  );
+  for (const call of [
+    "plotshape(true, style=shape.unknown)",
+    'plotchar(true, char="abc")',
+    "plotshape(true, offset=1)",
+    "if true\n    plotshape(true)",
+  ])
+    assert.throws(() => compilePine(src + call));
+});

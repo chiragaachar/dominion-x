@@ -246,7 +246,7 @@ export function compilePine(
           signals: [],
           alerts: [],
           plots: [],
-          visuals: { marks: [], fills: [] },
+          visuals: { marks: [], fills: [], markers: [], markerCalls: 0 },
         };
       },
     };
@@ -1484,7 +1484,11 @@ export function compilePine(
     warnings.push(
       "Alert conditions notify in-app on observed bar closes while attached.",
     );
-  if (!orders.length && !plots.length)
+  if (drawings.hasMarkers)
+    warnings.push(
+      "Shows the last 500 shape and character markers. Use overlay for above/below candle positioning.",
+    );
+  if (!orders.length && !plots.length && !(drawings.hasMarkers && overlay))
     fail(
       "Line " + rows[0].line + " · Include at least one plot or strategy.entry",
     );

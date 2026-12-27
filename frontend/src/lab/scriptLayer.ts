@@ -75,6 +75,19 @@ export class ScriptLayer implements ISeriesPrimitive {
         ctx.font = "11px sans-serif";
         ctx.textBaseline = "middle";
         ctx.textAlign = "center";
+        for (const mark of result.visuals.markers) {
+          const left = x(mark.index);
+          if (left !== null && left >= -80 && left <= size.width + 80)
+            drawMarker(
+              ctx,
+              mark,
+              left,
+              y(mark.price),
+              size.height,
+              result.overlay,
+              this.foreground,
+            );
+        }
         for (const mark of marks) {
           const [a, b, c, d] = mark.points;
           const color = mark.color ?? this.foreground;
@@ -140,4 +153,84 @@ export class ScriptLayer implements ISeriesPrimitive {
         ctx.restore();
       }),
   };
+}
+
+function drawMarker(
+  ctx: CanvasRenderingContext2D,
+  mark: import("./visuals").Marker,
+  x: number,
+  price: number | null,
+  height: number,
+  overlay: boolean,
+  foreground: string,
+) {
+  const { glyph, placement, size, text } = mark;
+  const r = size / 2;
+  const above = placement === "location.abovebar";
+  const below = placement === "location.belowbar";
+  const top = placement === "location.top" || (above && !overlay);
+  const bottom = placement === "location.bottom" || (below && !overlay);
+  if (!top && !bottom && (price === null || !Number.isFinite(price))) return;
+  const cy = top
+    ? r + 4
+    : bottom
+      ? height - r - 4
+      : price! + (above ? -r - 5 : below ? r + 5 : 0);
+  if (cy < -40 || cy > height + 40) return;
+  ctx.save();
+  ctx.translate(x, cy);
+  ctx.fillStyle = ctx.strokeStyle = mark.color ?? foreground;
+  ctx.lineWidth = Math.max(1.25, size / 5);
+  ctx.beginPath();
+  const up = glyph.endsWith("up");
+  const sign = up ? -1 : 1;
+  let label = false;
+  if (glyph.startsWith("char:")) {
+    ctx.font = size + "px sans-serif";
+    ctx.fillText(glyph.slice(5), 0, 0);
+  } else if (glyph === "shape.circle") {
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (glyph === "shape.square" || glyph === "shape.diamond") {
+    if (glyph === "shape.diamond") ctx.rotate(Math.PI / 4);
+    ctx.fillRect(-r, -r, size, size);
+    if (glyph === "shape.diamond") ctx.rotate(-Math.PI / 4);
+  } else if (glyph === "shape.cross" || glyph === "shape.xcross") {
+    if (glyph === "shape.xcross") ctx.rotate(Math.PI / 4);
+    ctx.moveTo(0, -r);
+    ctx.lineTo(0, r);
+    ctx.moveTo(-r, 0);
+    ctx.lineTo(r, 0);
+    ctx.stroke();
+    if (glyph === "shape.xcross") ctx.rotate(-Math.PI / 4);
+  } else if (glyph.startsWith("shape.label")) {
+    label = true;
+    const w = Math.min(
+        160,
+        Math.max(size, ctx.measureText(text ?? "").width + 8),
+      ),
+      h = Math.max(14, size);
+    ctx.fillRect(-w / 2, -sign * (h / 2 + 2) - h / 2, w, h);
+    ctx.moveTo(-4, -2 * sign);
+    ctx.lineTo(0, 2 * sign);
+    ctx.lineTo(4, -2 * sign);
+    ctx.fill();
+    if (text) {
+      ctx.fillStyle = mark.textColor ?? "#ffffff";
+      ctx.fillText(text, 0, -sign * (h / 2 + 2), w - 4);
+    }
+  } else {
+    const arrow = glyph.startsWith("shape.arrow");
+    ctx.moveTo(0, r * sign);
+    ctx.lineTo(r, arrow ? 0 : -r * sign);
+    ctx.lineTo(-r, arrow ? 0 : -r * sign);
+    ctx.fill();
+    if (arrow) ctx.fillRect(-r * 0.3, 0, 0.6 * r, -r * sign);
+  }
+  if (text && !label) {
+    ctx.fillStyle = mark.textColor ?? foreground;
+    ctx.font = "11px sans-serif";
+    ctx.fillText(text, 0, (above || bottom ? -1 : 1) * (r + 8), 160);
+  }
+  ctx.restore();
 }

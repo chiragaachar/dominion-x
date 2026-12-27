@@ -64,6 +64,18 @@ if barstate.islast
     label.new(bar_index, close, str.tostring(close), color=color.gray)
 ```
 
+## Plot signal markers
+
+Use global plotshape or plotchar calls for conditional markers. An overlay can consist entirely of markers. Inspect names recent events. A chart retains the most recent 500 marker instances. The application interprets marker text as plain text.
+
+```text
+//@version=6
+indicator("Average crossing", overlay=true)
+basis = ta.ema(close, 20)
+plotshape(ta.crossover(close, basis), "Cross up", shape.triangleup, location.belowbar, color.silver)
+plotshape(ta.crossunder(close, basis), "Cross down", shape.triangledown, location.abovebar, color.gray)
+```
+
 ## Private libraries
 
 Paste the library below and choose **Save**. Use the versioned import path shown after saving. Saving a revision creates another entry in the same private workspace. Existing consumers remain pinned to their version. The 20-script limit includes library revisions.

@@ -46,10 +46,11 @@ Dominion X reads saved or pasted source directly. This release is a **subset** f
 | input, color, str | Partial | Defaults for int, float, bool and source. Named colors, hex and color.new transparency. Literal titles and drawing text or one-argument str.tostring for numeric marks. No dynamic styling or general string API. |
 | syminfo, timeframe, barmerge, position | Partial | ticker, tickerid and period inside request selectors, supported gaps and lookahead constants, four table corners. No general instrument metadata or time-zone namespace. |
 | plot and hline | Partial | One script per slot, eight plots, overlay or separate pane, fixed colors and line widths, solid horizontal levels, step line. Both columns and histograms use chart bar spacing with a warning. |
-| fill, line, box, label, table | Partial | Four fills between matching named types. Current or prior bar-index anchors. Most recent 100 marks combined. Four corner tables up to 8 by 8. No graphic IDs, setters, explicit deletion, future anchors, time anchors or exact style/geometry parity. Indicators require a plot. |
+| fill, line, box, label, table | Partial | Four fills between matching named types. Current or prior bar-index anchors. Most recent 100 marks combined. Four corner tables up to 8 by 8. No graphic IDs, setters, explicit deletion, future anchors, time anchors or exact style/geometry parity. Marker-only overlays are supported. Other indicators require a plot. |
+| plotshape and plotchar | Partial | Eight global calls and the latest 500 markers total. Literal size, color, title, text and a single character. Above/below price bars, absolute values, top and bottom. A separate pane maps above/below to its edges. No shifting or dynamic styling. |
 | alertcondition | Partial | Eight literal conditions/messages, in-app notification on an attached indicator's previously observed candle close. No placeholders, historical delivery, alert(), background execution, webhooks or emails. |
 | strategy | Partial | strategy.long, short, entry and close. One position, next eligible open, chronological reversals, configured costs and simple stop/target simulation. No per-order quantity, strategy.exit, dynamic account variables, tick fills, limit/stop engine, pyramiding, margin or automation. See simulator assumptions. |
-| Other namespaces | Unsupported | Including chart APIs, session calculations, time functions, polylines, linefill objects, plotshape, plotchar, plotcandle, bgcolor, barcolor, log, runtime, ticker construction, financial requests and remaining undocumented-in-this-matrix functions. |
+| Other namespaces | Unsupported | Including chart APIs, session calculations, time functions, polylines, linefill objects, plotcandle, bgcolor, barcolor, log, runtime, ticker construction, financial requests and remaining undocumented-in-this-matrix functions. |
 | Editor | Partial | CodeMirror syntax coloring, suggestions, source errors, keyboard actions, examples, private save, Inspect on last two completed bars and data window. No breakpoint debugger, variable watch or profiler. |
 | Isolation | Implemented | Allowlisted instruction execution in a terminable worker. No eval or dynamic script imports. Fixed authenticated history route outside the worker, validated requests, finite resource budgets. See security documentation. |
 | External assurance | Unverified | No independent security assessment or certified equivalence. Compare more real, redistributable scripts before broad compatibility claims. |
@@ -72,3 +73,23 @@ Use a separate [PineTS data checkout](https://github.com/LuxAlgo/PineTS/tree/607
 | na-window-btcusdt.json | Last 12 of 60 hourly bars, with three specified patterns of missing samples. 19 output series covering SMA, sum, WMA, variance, mean absolute deviation, VWMA and standard deviation. | 0.000001 except 0.0001 for variance to account for differences in floating-point accumulation. Missing outputs must match exactly. |
 
 These tests found a discrepancy in sparse windows. The VM now keeps a bounded sample buffer per call site per execution. For tested sums and simple averages it counts eligible samples. A weighted moving average has no output on a missing bar and uses the previous finite sample at that position in subsequent windows. The engine never changes or fills missing market candles. Other functions and sparse conditional histories still need reference tests.
+
+### Unmodified external source acceptance
+
+To measure copy-and-paste limitations, the [offline smoke runner](../frontend/scripts/check-corpus.mjs) read local public source files from pinned [pine-transpiler](https://github.com/Opus-Aether-AI/pine-transpiler/tree/5f3b682936d2fc56d4f96e2a7da60f57c609ccc8/tests/corpus) and [OpenPineScript](https://github.com/be-thomas/OpenPineScript/tree/3ce6cf3600dc76c4f024e208cf7fad29ad87a83e) checkouts. To repeat from frontend, place the two checkouts under the same parent with those directory names. Use `node --max-old-space-size=512 --import tsx scripts/check-corpus.mjs /absolute/path/to/parent` in an isolated environment. Do not vendor, distribute or publish these fixtures. Only the Dominion X compiler reads them. No upstream test code or data provider is executed.
+
+| Folder | Sources | Compiled | Ran without error |
+| --- | ---: | ---: | ---: |
+| Community | 190 | 64 | 64 |
+| Other transpiler fixtures | 43 | 24 | 24 |
+| v2 documentation examples | 26 | 3 | 3 |
+| v3 documentation examples | 18 | 5 | 5 |
+| v4 documentation examples | 148 | 21 | 21 |
+| v5 documentation examples | 571 | 34 | 33 |
+| v5 parity directory | 21 | 3 | 2 |
+| v6 golden directory | 7 | 0 | 0 |
+| **All selected folders** | **1,024** | **154** | **152** |
+
+Files were selected by extension and script declaration and deduplicated within each folder. The unmodified files include partial examples, negative tests and programs beyond the safety limits. Some successes produce warnings. Runs used 256 deterministic test bars in a one-minute chart context with no external history or private libraries. The two runtime failures were an unavailable secondary history and an out-of-range collection access. The 25 files explicitly marked v6 in these folders all failed compilation. Failures include oversized scripts, unhandled declaration and input options, string declarations and complex broker or drawing APIs. Short generated v6 cases and the editor examples exercise a smaller supported surface.
+
+These are development samples, not a representative market survey. Compiling 154 files (15.0%) and running 152 (14.8%) quantifies acceptance on these folders only. No output match is implied for those 152 files. Keep these results separate from numerical comparisons and the generated regression suite.
