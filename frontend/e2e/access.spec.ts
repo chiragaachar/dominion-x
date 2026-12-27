@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test, expect, Page } from "@playwright/test";
 import { symbols } from "../src/domain";
 import { toolGroups, anchorCount, strokes, freePaths } from "../src/toolkit";
@@ -16,6 +17,7 @@ async function fixture(
   page: Page,
   status = "approved",
   mode:
+    | "minute-study"
     | "pine-live"
     | "drawing"
     | "closed"
@@ -245,6 +247,21 @@ async function fixture(
         },
       });
     }
+    if (mode === "minute-study" && query.get("interval") === "1m" && until) {
+      sourceReads++;
+      return route.fulfill({
+        json: {
+          digits: 2,
+          bars: Array.from({ length: 320 }, (_, i) => ({
+            time: Number(until) - (320 - i) * 60,
+            open: 119,
+            high: 119.25,
+            low: 118.75,
+            close: 119,
+          })),
+        },
+      });
+    }
     if (mode === "multi" && query.get("interval") === "1h") {
       sourceReads++;
       const end = Number(until);
@@ -267,7 +284,15 @@ async function fixture(
           const open = 110 + Math.sin(i / 6) * 2 + i / 30,
             close = open + Math.cos(i / 3) * 0.6;
           return {
-            time: (Math.floor(time / 900) - 320 + i) * 900,
+            time:
+              (Math.floor(
+                (mode === "minute-study"
+                  ? Date.UTC(2025, 6, 1, 21) / 1000
+                  : time) / 900,
+              ) -
+                320 +
+                i) *
+              900,
             open,
             high: Math.max(open, close) + 0.3,
             low: Math.min(open, close) - 0.3,
@@ -2133,5 +2158,46 @@ fill(a,b,color=ok ? #5c5c5c : na)`);
   await expect(
     page.locator('canvas[data-band="visible"]').first(),
   ).toBeVisible();
+  expect(t.errors).toEqual([]);
+});
+test("Minute tuple study loads earlier pages and draws time-anchored zones", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => {
+    const native = CanvasRenderingContext2D.prototype.fillRect;
+    CanvasRenderingContext2D.prototype.fillRect = function (x, y, w, h) {
+      if (
+        typeof this.fillStyle === "string" &&
+        this.fillStyle.startsWith("rgba(242, 54, 69,") &&
+        w > 0 &&
+        h > 0
+      )
+        this.canvas.dataset.zone = "red";
+      if (
+        typeof this.fillStyle === "string" &&
+        this.fillStyle.startsWith("rgba(76, 175, 80,") &&
+        w > 0 &&
+        h > 0
+      )
+        this.canvas.dataset.lower = "green";
+      native.call(this, x, y, w, h);
+    };
+  });
+  const t = await fixture(page, "approved", "minute-study");
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Script and strategy tools").click();
+  const lab = page.locator(".lab");
+  await lab.locator(".cm-content").click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.insertText(
+    readFileSync("tests/fixtures/midnight.pine", "utf8"),
+  );
+  await lab.getByText("Add to chart", { exact: true }).click();
+  await expect(page.locator(".customPlot")).toContainText("Midnight OR");
+  await expect(
+    page.locator('canvas[data-lower="green"][data-zone="red"]').first(),
+  ).toBeVisible();
+  expect(t.sourceReads()).toBeGreaterThan(3);
   expect(t.errors).toEqual([]);
 });

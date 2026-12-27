@@ -4,6 +4,7 @@ import type {
   SeriesAttachedParameter,
   UTCTimestamp,
 } from "lightweight-charts";
+import { closeAt } from "../domain";
 import { fillBand } from "../cloudBand";
 import type { Result } from "./jobs";
 
@@ -43,6 +44,24 @@ export class ScriptLayer implements ISeriesPrimitive {
           this.times[i] === undefined
             ? null
             : scale.timeToCoordinate(this.times[i] as UTCTimestamp);
+        const timeX = (ms: number) => {
+          const t = ms / 1000;
+          let lo = 0,
+            hi = this.times.length;
+          while (lo < hi) {
+            const mid = (lo + hi) >>> 1;
+            if (this.times[mid] <= t) lo = mid + 1;
+            else hi = mid;
+          }
+          const i = Math.max(0, lo - 1),
+            left = x(i);
+          if (left === null) return null;
+          const start = this.times[i],
+            next =
+              this.times[i + 1] ?? closeAt(start, result.visuals.drawingFrame!);
+          const right = x(i + 1) ?? left + scale.options().barSpacing;
+          return left + ((right - left) * (t - start)) / (next - start);
+        };
         const y = (v: number) => host.series.priceToCoordinate(v);
         ctx.save();
         if (fills.length || result.plots.some((p) => p.style === "linebr")) {
@@ -146,7 +165,8 @@ export class ScriptLayer implements ISeriesPrimitive {
             );
             continue;
           }
-          const x1 = x(a),
+          ctx.setLineDash(mark.dashed ? [5, 4] : []);
+          const x1 = mark.barTime ? timeX(a) : x(a),
             y1 = y(b);
           if (x1 === null || y1 === null || !Number.isFinite(y1)) continue;
           if (mark.kind === "label") {
@@ -162,7 +182,7 @@ export class ScriptLayer implements ISeriesPrimitive {
             ctx.fillText(mark.text ?? "", x1, y1, w - 6);
             continue;
           }
-          const x2 = x(c),
+          const x2 = mark.barTime ? timeX(c) : x(c),
             y2 = y(d);
           if (x2 === null || y2 === null || !Number.isFinite(y2)) continue;
           if (mark.kind === "line") {

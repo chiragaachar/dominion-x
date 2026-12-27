@@ -1,5 +1,6 @@
 // Parsing never executes source. Only the expression nodes and calls enumerated below
 // can produce a vector of numeric values. There is no property lookup on JS objects.
+import { compileIntrabar } from "./intrabar";
 import type { Expression, CallExpression } from "acorn";
 import { readLibrary, imported, type LibrarySource } from "./libraries";
 import { VisualPlan, type Visuals } from "./visuals";
@@ -232,6 +233,12 @@ export function compilePine(
   const requests: Query[] = [],
     external: number[][] = [];
   const { rows, version } = statements(source);
+  if (
+    rows.some((r) =>
+      /^\[.*?\]\s*=\s*request\.security_lower_tf\s*\(/.test(r.text),
+    )
+  )
+    return compileIntrabar(rows, version, chart);
   if (/^library\s*\(/.test(rows[0].text)) {
     const library = readLibrary(rows, version);
     const info = {

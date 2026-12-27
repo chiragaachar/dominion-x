@@ -2,7 +2,7 @@
 // pass tokens or issue requests themselves.
 import { closeAt, frames, period, symbols, type Bar } from "../domain";
 export type Market = { symbol: string; frame: string };
-export type Need = Market & { line: number };
+export type Need = Market & { intrabar?: boolean; line: number };
 export type DataSet = Market & { bars: Bar[] };
 export type Snapshot = { stamp: number; time: number };
 export type BarMemory = {

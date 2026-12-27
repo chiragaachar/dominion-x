@@ -85,7 +85,9 @@ export function useProgram(
         if (chart.current !== ch) return;
         warn("");
         const markerOnly =
-          !r.plots.length && r.overlay && r.visuals.markerCalls > 0;
+          !r.plots.length &&
+          r.overlay &&
+          (r.visuals.markerCalls > 0 || !!r.visuals.drawingFrame);
         const count = r.evaluatedBars ?? data.length;
         if (count !== data.length) data = data.slice(0, count);
         const notices = observedAlerts(prior, data, r.forming, r.alerts);

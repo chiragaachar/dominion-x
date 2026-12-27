@@ -67,7 +67,7 @@ export function statements(source: string) {
           text: "",
         };
       current.text += (current.text ? " " : "") + text.trim();
-      if (!stack.length) {
+      if (!stack.length && !/(?:[:+]|\b(?:and|or))$/.test(current.text)) {
         rows.push(current);
         current = undefined;
       }

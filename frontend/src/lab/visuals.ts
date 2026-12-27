@@ -13,6 +13,8 @@ export type Marker = {
   size: number;
 };
 type Graphic = {
+  barTime?: boolean;
+  dashed?: boolean;
   kind: "line" | "box" | "label" | "cell";
   points: number[];
   color?: string;
@@ -33,6 +35,7 @@ type Paint = {
   resolve?: (vector: (s: Slot) => number[]) => string[];
 };
 export type Visuals = {
+  drawingFrame?: string;
   marks: Graphic[];
   fills: Fill[];
   markers: Marker[];
