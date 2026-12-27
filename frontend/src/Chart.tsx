@@ -318,6 +318,8 @@ export default function Chart(props: Props) {
       busy = false,
       done = false,
       again = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
     const load = async (more = false) => {
       if (stop || (more && done)) return;
       if (busy) {
@@ -349,6 +351,9 @@ export default function Chart(props: Props) {
           (b: Bar) => !before || b.time < before,
         );
         if (res.digits != null) setDigits(res.digits);
+        clearTimeout(timer);
+        failures = 0;
+        if (a.length) setMessage("");
         if (more) {
           if (!a.length) done = true;
           prepend.current = a.length;
@@ -372,6 +377,15 @@ export default function Chart(props: Props) {
             );
         }
       } catch (e) {
+        if (!stop && failures < 4) {
+          clearTimeout(timer);
+          const delay =
+            e instanceof Error && e.message === "Request limit reached"
+              ? 61000
+              : 5000 * 2 ** failures;
+          failures++;
+          timer = setTimeout(() => void load(more), delay);
+        }
         if (!stop)
           setMessage(
             e instanceof Error && e.message === "Request limit reached"
@@ -392,6 +406,7 @@ export default function Chart(props: Props) {
     refresh.current = () => void load();
     void load();
     return () => {
+      clearTimeout(timer);
       stop = true;
     };
   }, [symbol, frame, playing, retry]);
@@ -424,7 +439,6 @@ export default function Chart(props: Props) {
       bucket(updates[0].stamp / 1000, frame),
     );
     setHistory((a) => applyUpdates(a, updates, frame));
-    setMessage("");
   }, [quote, frame, symbol, playing, isLive]);
   const lastTime = bars.at(-1)?.time,
     firstTime = bars[0]?.time;
@@ -2489,6 +2503,22 @@ export default function Chart(props: Props) {
             repaint.current();
           }}
         />
+        {!!bars.length && message && message !== "Loading history…" && (
+          <button
+            style={{
+              position: "absolute",
+              bottom: 42,
+              left: 12,
+              zIndex: 5,
+              background: "var(--bg, #111)",
+              color: "var(--text, #fff)",
+              padding: "4px 8px",
+            }}
+            onClick={() => retryLoad((n) => n + 1)}
+          >
+            History unavailable · Retry
+          </button>
+        )}
         {!bars.length && (
           <div className="empty" style={{ backgroundColor: p.bg }}>
             <RadioTower aria-hidden="true" />
