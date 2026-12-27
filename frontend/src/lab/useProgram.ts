@@ -1,17 +1,21 @@
 import { useRef, useEffect, useState, type RefObject } from "react";
 import {
   LineSeries,
+  HistogramSeries,
+  LineType,
   type IChartApi,
   type UTCTimestamp,
   type ISeriesApi,
 } from "lightweight-charts";
 import type { Bar, Pref } from "../domain";
 import { closeAt } from "../domain";
+import { versioned } from "./libraries";
+import { ScriptLayer } from "./scriptLayer";
+import { observedAlerts } from "./context";
 import { completed } from "./model";
-import { run, type Result } from "./jobs";
+import { openProgram, type Result } from "./jobs";
 
-// One explicitly attached private program per slot. Only close a bar after its boundary.
-// Streaming changes within a candle do not respawn a worker.
+// Reuse one bounded worker across chart updates. A source or chart change resets the live journal.
 export function useProgram(
   chart: RefObject<IChartApi | null>,
   ready: number,
@@ -20,22 +24,42 @@ export function useProgram(
   bars: Bar[],
   frame: string,
   now: number,
+  stamp?: number,
+  notify?: (message: string) => void,
 ) {
   const program = p.programs.find((x) => x.id === p.links[index]),
-    latest = useRef({ bars, now });
-  latest.current = { bars, now };
+    latest = useRef({ bars, now, notify });
+  latest.current = { bars, now, notify };
   const last = bars.at(-1),
     end =
       last && closeAt(last.time, frame) <= now / 1000
         ? last.time
         : bars.at(-2)?.time;
   const start = bars[0]?.time;
+  const liveStamp =
+    last &&
+    stamp &&
+    stamp >= last.time * 1000 &&
+    stamp < closeAt(last.time, frame) * 1000 &&
+    now < closeAt(last.time, frame) * 1000 &&
+    now - stamp <= 20000
+      ? stamp
+      : undefined;
+  const symbol = p.cells[index].symbol;
+  const session = useRef<ReturnType<typeof openProgram> | null>(null);
   const [values, set] = useState<{ result: Result; times: number[] } | null>(
     null,
   );
   const [error, warn] = useState("");
   const source = program?.source;
-  const lines = useRef<ISeriesApi<"Line">[]>([]);
+  const imports = source?.includes("import ")
+    ? JSON.stringify(
+        p.programs
+          .filter((x) => versioned.test(x.title))
+          .map(({ title, source }) => ({ title, source })),
+      )
+    : "";
+  const lines = useRef<(ISeriesApi<"Line"> | ISeriesApi<"Histogram">)[]>([]);
   useEffect(() => {
     const currentChart = () => chart.current;
     const ch = currentChart();
@@ -45,45 +69,58 @@ export function useProgram(
         for (const s of lines.current) ch.removeSeries(s);
       lines.current = [];
     };
-  }, [chart, ready, source, p.scaleSide, p.lineColor, p.axisColor]);
+  }, [chart, ready, source, imports, p.scaleSide, p.lineColor, p.axisColor]);
   useEffect(() => {
     const currentChart = () => chart.current;
     const ch = currentChart();
     warn("");
     set(null);
     if (!ch || !ready || !source) return;
-    const data = completed(latest.current.bars, frame, latest.current.now);
-    if (!data.length) {
-      for (const line of lines.current) line.setData([]);
-      return;
-    }
-    const cutoff = data.at(-1)!.time;
-    for (const line of lines.current)
-      if (Number(line.data().at(-1)?.time) > cutoff) line.setData([]);
-    const stop = run(
-      { source, bars: data },
-      (r) => {
+    let prior: number | undefined;
+    const layer = new ScriptLayer();
+    const task = openProgram(
+      source,
+      { symbol, frame },
+      (r, data) => {
         if (chart.current !== ch) return;
+        warn("");
+        const count = r.plots[0]?.values.length ?? 0;
+        if (count !== data.length) data = data.slice(0, count);
+        const notices = observedAlerts(prior, data, r.forming, r.alerts);
+        if (notices.length)
+          latest.current.notify?.(symbol + " · " + notices.join(" / "));
+        prior = r.forming ? data.at(-1)?.time : undefined;
         const pane = r.overlay
           ? 0
           : (lines.current[0]?.getPane().paneIndex() ?? ch.panes().length);
-        r.plots.forEach(({ name, color, width, values }, i) => {
+        r.plots.forEach(({ name, color, width, values, style }, i) => {
           let line = lines.current[i];
           if (!line) {
-            line = ch.addSeries(
-              LineSeries,
-              {
-                title: pane ? name : "",
-                color: color ?? [p.lineColor, p.axisColor, "#737373"][i % 3],
-                lineWidth: width as 1 | 2 | 3 | 4,
-                lineStyle: !color && i % 3 === 2 ? 2 : 0,
-                priceScaleId: p.scaleSide.toLowerCase(),
-                priceLineVisible: false,
-                lastValueVisible: false,
-              },
-              pane,
-            );
+            const options = {
+              title: pane ? name : "",
+              color: color ?? [p.lineColor, p.axisColor, "#737373"][i % 3],
+              priceScaleId: p.scaleSide.toLowerCase(),
+              priceLineVisible: false,
+              lastValueVisible: false,
+            };
+            line =
+              style === "histogram" || style === "columns"
+                ? ch.addSeries(HistogramSeries, options, pane)
+                : ch.addSeries(
+                    LineSeries,
+                    {
+                      ...options,
+                      lineType:
+                        style === "stepline"
+                          ? LineType.WithSteps
+                          : LineType.Simple,
+                      lineWidth: width as 1 | 2 | 3 | 4,
+                      lineStyle: !color && i % 3 === 2 ? 2 : 0,
+                    },
+                    pane,
+                  );
             lines.current.push(line);
+            if (i === 0) line.attachPrimitive(layer);
             if (pane) ch.panes()[pane]?.setStretchFactor(0.3);
           }
           line.setData(
@@ -94,7 +131,9 @@ export function useProgram(
             ),
           );
         });
-        set({ result: r, times: data.map((b) => b.time) });
+        const times = data.map((b) => b.time);
+        layer.update(r, times, p.axisColor);
+        set({ result: r, times });
         if (
           !r.plots.length ||
           !r.plots.some((plot) => plot.values.some(Number.isFinite))
@@ -103,23 +142,65 @@ export function useProgram(
       },
       (err) => {
         for (const line of lines.current) line.setData([]);
+        set(null);
+        layer.update();
         warn(err);
       },
     );
-    return stop;
+    session.current = task;
+    return () => {
+      task.stop();
+      session.current = null;
+    };
   }, [
     source,
+    imports,
     ready,
     chart,
     frame,
+    symbol,
+    p.scaleSide,
+    p.lineColor,
+    p.axisColor,
+  ]);
+  useEffect(() => {
+    const task = session.current;
+    if (!task) return;
+    const current = latest.current;
+    const data = liveStamp
+      ? current.bars.slice(-5000)
+      : completed(current.bars, frame, current.now);
+    if (!data.length) {
+      set(null);
+      for (const line of lines.current) line.setData([]);
+      return;
+    }
+    const tail = data.at(-1)!;
+    for (const line of lines.current) {
+      if (Number(line.data().at(-1)?.time) > tail.time) line.setData([]);
+    }
+    task.submit({
+      libraries: imports ? JSON.parse(imports) : undefined,
+      bars: data,
+      tick: liveStamp ? { stamp: liveStamp, time: tail.time } : undefined,
+    });
+  }, [
+    source,
+    imports,
+    ready,
+    chart,
+    frame,
+    symbol,
     start,
     end,
+    liveStamp,
     p.scaleSide,
     p.lineColor,
     p.axisColor,
   ]);
   return {
     program,
+    forming: values?.result.forming,
     error,
     at: (t: number) => {
       const i = values?.times.indexOf(t) ?? -1;

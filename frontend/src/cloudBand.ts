@@ -11,6 +11,7 @@ export function fillBand(
   y: (price: number) => number | null,
   up: string,
   down: string,
+  alpha = 0.17,
 ) {
   function strip(left: Edge, right: Edge) {
     ctx.fillStyle = left.a + right.a <= left.b + right.b ? up : down;
@@ -23,7 +24,7 @@ export function fillBand(
     ctx.fill();
   }
   ctx.save();
-  ctx.globalAlpha = 0.17;
+  ctx.globalAlpha = alpha;
   let prev: Edge | undefined;
   for (
     let i = Math.max(0, Math.floor(from));

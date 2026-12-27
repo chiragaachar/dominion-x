@@ -1,6 +1,8 @@
 // Parsing never executes source. Only the expression nodes and calls enumerated below
 // can produce a vector of numeric values. There is no property lookup on JS objects.
 import type { Expression, CallExpression } from "acorn";
+import { readLibrary, imported, type LibrarySource } from "./libraries";
+import { VisualPlan, type Visuals } from "./visuals";
 import { Machine, maxBars, type Slot } from "./runtime";
 import {
   atLine,
@@ -13,14 +15,32 @@ import {
   type Mode,
 } from "./pine";
 import type { Bar } from "../domain";
+import {
+  align,
+  same,
+  type Market,
+  type Query,
+  type Evaluation,
+} from "./context";
+import { Collections } from "./collections";
+import { resolveRequest } from "./requests";
 export { maxBars };
 export type Vector = number[];
 export type Signal = { id: string; side: 1 | -1 | 0; when: Vector };
+export type PlotStyle = "line" | "stepline" | "histogram" | "columns";
 export type Compiled = {
   title: string;
-  kind: "indicator" | "strategy";
+  kind: "indicator" | "strategy" | "library";
   overlay: boolean;
-  plots: { name: string; values: Vector; color?: string; width: number }[];
+  plots: {
+    name: string;
+    values: Vector;
+    color?: string;
+    width: number;
+    style: PlotStyle;
+  }[];
+  alerts: { title: string; message: string; when: Vector }[];
+  visuals: Visuals;
   signals: Signal[];
   info: {
     version?: number;
@@ -145,6 +165,14 @@ type Definition = {
 const unary = new Map<string, (v: number) => number>([
   ["math.abs", Math.abs],
   ["math.sqrt", Math.sqrt],
+  ["math.sin", Math.sin],
+  ["math.cos", Math.cos],
+  ["math.tan", Math.tan],
+  ["math.asin", Math.asin],
+  ["math.acos", Math.acos],
+  ["math.atan", Math.atan],
+  ["math.toradians", (n) => (n * Math.PI) / 180],
+  ["math.todegrees", (n) => (n * 180) / Math.PI],
   ["math.round", Math.round],
   ["math.floor", Math.floor],
   ["math.ceil", Math.ceil],
@@ -189,23 +217,74 @@ function plotColor(e: Expression): string {
 
 // Lower statements into a fixed program before reading any chart data.
 // A saved strategy, chart study and compile-only check all share this pass.
-export function compilePine(source: string) {
+export function compilePine(
+  source: string,
+  chart?: Market,
+  libraries: LibrarySource[] = [],
+) {
+  const requests: Query[] = [],
+    external: number[][] = [];
   const { rows, version } = statements(source);
+  if (/^library\s*\(/.test(rows[0].text)) {
+    const library = readLibrary(rows, version);
+    const info = {
+      version,
+      instructions: 0,
+      orders: 0,
+      warnings: [library.exports.length + " private exports"],
+    };
+    return {
+      info,
+      kind: "library" as const,
+      needs: [] as Query[],
+      run(): Compiled {
+        return {
+          info,
+          kind: "library",
+          title: library.name,
+          overlay: false,
+          signals: [],
+          alerts: [],
+          plots: [],
+          visuals: { marks: [], fills: [] },
+        };
+      },
+    };
+  }
+  const namespaces = new Set<string>();
   const machine = new Machine(),
     globals: Scope = new Map(),
     functions = new Map<string, Definition>(),
     active = new Set<string>();
-  const plots: { name: string; slot: Slot; width: number; color?: string }[] =
-      [],
+  const plots: {
+      name: string;
+      slot: Slot;
+      width: number;
+      color?: string;
+      style: PlotStyle;
+    }[] = [],
     orders: { id: string; side: 1 | -1 | 0; slot: Slot }[] = [];
   let title = "",
     kind: Compiled["kind"] = "indicator",
     overlay = false;
+  const events: { title: string; message: string; slot: Slot }[] = [];
+  const records = new Map<string, { key: string; mode: Mode }[]>(),
+    instances = new Set<string>();
   const warnings: string[] = [];
-  if (version !== undefined && version !== 5 && version !== 6)
-    warnings.push(
-      "Version " + version + " uses the v5/v6 subset. No automatic conversion.",
-    );
+  const drawings = new VisualPlan(machine, {
+    args,
+    name,
+    read: (e) => value(e, globals),
+    constant: scalar,
+    literal,
+    color: plotColor,
+  });
+  const collections = new Collections(machine, version ?? 6);
+  if (version !== undefined && (version < 1 || version > 6))
+    fail("Supported version annotations are 1 through 6");
+  const legacy =
+    version !== undefined ? version < 5 : rows[0].text.startsWith("study(");
+  if (legacy) warnings.push("Legacy spelling subset · modern series semantics");
   const builtin = (key: string, slot: Slot) => {
     globals.set(key, { slot, readonly: true });
     return slot;
@@ -243,7 +322,36 @@ export function compilePine(source: string) {
     "barstate.isfirst",
     machine.emit((_, i) => +(i === 0), "bool"),
   );
-  builtin("barstate.isconfirmed", machine.constant(1, "bool"));
+  builtin(
+    "last_bar_index",
+    machine.emit((_, i, b, s) => s.lastIndex, "int"),
+  );
+  builtin(
+    "barstate.isconfirmed",
+    machine.emit((_, i, b, s) => +s.confirmed, "bool"),
+  );
+  builtin(
+    "barstate.isnew",
+    machine.emit((_, i, b, s) => +s.fresh, "bool"),
+  );
+  builtin(
+    "barstate.islast",
+    machine.emit((_, i, b, s) => +s.last, "bool"),
+  );
+  builtin(
+    "barstate.isrealtime",
+    machine.emit((_, i, b, s) => +s.realtime, "bool"),
+  );
+  builtin(
+    "barstate.ishistory",
+    machine.emit((_, i, b, s) => +!s.realtime, "bool"),
+  );
+  builtin(
+    "barstate.islastconfirmedhistory",
+    machine.emit((_, i, b, s) => +s.lastHistory, "bool"),
+  );
+  builtin("math.pi", machine.constant(Math.PI));
+  builtin("math.e", machine.constant(Math.E));
   const close = globals.get("close")!.slot;
   const tr = builtin(
     "ta.tr",
@@ -292,8 +400,22 @@ export function compilePine(source: string) {
     if (!Number.isInteger(n) || n < 1 || n > 500) fail("Length must be 1–500");
     return n;
   }
+  function condition(slot: Slot) {
+    if (version === 6) checkMode("bool", slot);
+    return slot;
+  }
   function operation(op: string, a: Slot, b: Slot) {
     binary(op, 0, 1);
+    if (op === "&&" || op === "||") {
+      condition(a);
+      condition(b);
+    } else if (
+      version === 6 &&
+      (modeOf(a) === "bool" || modeOf(b) === "bool") &&
+      (!["==", "!="].includes(op) || modeOf(a) !== modeOf(b))
+    ) {
+      fail("Use explicit casts for boolean arithmetic or mixed comparisons");
+    }
     const mode = ["==", "!=", "<", ">", "<=", ">=", "||", "&&"].includes(op)
       ? "bool"
       : op !== "/" && modeOf(a) === "int" && modeOf(b) === "int"
@@ -328,8 +450,13 @@ export function compilePine(source: string) {
       case "MemberExpression": {
         if (!e.computed) {
           const key = name(e);
+          if (instances.has(key.split(".")[0]))
+            return globals.get(key)?.slot ?? fail("Unknown field " + key);
           if (
-            ["ta.tr", "barstate.isfirst", "barstate.isconfirmed"].includes(key)
+            globals.has(key) &&
+            (key.startsWith("barstate.") ||
+              key.startsWith("math.") ||
+              key === "ta.tr")
           )
             return globals.get(key)!.slot;
           return fail(
@@ -351,7 +478,10 @@ export function compilePine(source: string) {
         const binding =
           e.object.type === "Identifier" ? scope.get(e.object.name) : undefined;
         return machine.emit(
-          (get) => get(binding?.slot ?? x, offset),
+          (get, i) =>
+            version === 6 && modeOf(x) === "bool" && i < offset
+              ? 0
+              : get(binding?.slot ?? x, offset),
           modeOf(x),
         );
       }
@@ -360,6 +490,9 @@ export function compilePine(source: string) {
           return fail("Unsupported unary operation");
         const a = read(e.argument),
           mode = e.operator === "!" ? "bool" : modeOf(a);
+        if (e.operator === "!") condition(a);
+        else if (version === 6 && modeOf(a) === "bool")
+          fail("Expected a numeric operand");
         const apply = (v: number) =>
           e.operator === "-" ? -v : e.operator === "!" ? +!v : v;
         return machine.constants.has(a)
@@ -367,12 +500,29 @@ export function compilePine(source: string) {
           : machine.emit((get) => apply(get(a)), mode);
       }
       case "BinaryExpression":
-      case "LogicalExpression":
         if (e.left.type === "PrivateIdentifier")
           return fail("Unsupported expression");
         return operation(e.operator, read(e.left), read(e.right));
-      case "ConditionalExpression":
-        return select(read(e.test), read(e.consequent), read(e.alternate));
+      case "LogicalExpression": {
+        const left = read(e.left);
+        const right = machine.guarded(
+          version === 6 ? left : undefined,
+          e.operator === "&&",
+          () => read(e.right),
+        );
+        return operation(e.operator, left, right);
+      }
+      case "ConditionalExpression": {
+        const test = condition(read(e.test));
+        const yes = machine.guarded(test, true, () => read(e.consequent));
+        const no = machine.guarded(test, false, () => read(e.alternate));
+        if (
+          version === 6 &&
+          (modeOf(yes) === "bool") !== (modeOf(no) === "bool")
+        )
+          fail("Conditional results must have compatible types");
+        return select(test, yes, no);
+      }
       case "CallExpression":
         return call(e, scope);
       default:
@@ -382,8 +532,71 @@ export function compilePine(source: string) {
   function call(e: CallExpression, scope: Scope): Slot {
     if (e.optional || e.callee.type === "Super")
       return fail("Unsupported call");
-    const f = name(e.callee),
-      read = (v?: Expression) => value(v, scope);
+    let f = name(e.callee);
+    const read = (v?: Expression) => value(v, scope);
+    if (legacy && !functions.has(f)) {
+      if (
+        [
+          "sma",
+          "ema",
+          "wma",
+          "rma",
+          "hma",
+          "vwma",
+          "rsi",
+          "atr",
+          "cross",
+          "crossunder",
+          "crossover",
+          "highest",
+          "lowest",
+          "stdev",
+          "change",
+          "roc",
+          "cum",
+          "barssince",
+          "valuewhen",
+          "stoch",
+          "linreg",
+          "mom",
+        ].includes(f)
+      )
+        f = "ta." + f;
+      if (
+        [
+          "min",
+          "max",
+          "abs",
+          "sqrt",
+          "sum",
+          "round",
+          "floor",
+          "ceil",
+          "pow",
+          "log",
+          "exp",
+        ].includes(f)
+      )
+        f = "math." + f;
+    }
+    if (f === "request.security") {
+      if (!chart) fail("request.security requires a chart context");
+      if (requests.length >= 4) fail("Limit of four requests");
+      const get = args(e, [
+        "symbol",
+        "timeframe",
+        "expression",
+        "gaps",
+        "lookahead",
+      ]);
+      const q = resolveRequest(get, chart, machine.line, (node) =>
+        scalar(read(node)),
+      );
+      const id = requests.push(q) - 1;
+      return machine.emit((_, i) => external[id][i]);
+    }
+    const collection = collections.resolve(f, e, read, false);
+    if (collection !== undefined) return collection;
     const def = functions.get(f);
     if (def) {
       if (active.has(f) || active.size >= 12)
@@ -556,6 +769,27 @@ export function compilePine(source: string) {
       }
       return prior;
     }
+    if (f === "ta.linreg") {
+      const arg = args(e, ["source", "length", "offset"]),
+        a = read(arg("source")),
+        n = period(read(arg("length"))),
+        offset = scalar(read(arg("offset")));
+      if (n < 2 || !Number.isInteger(offset))
+        fail("Use length >= 2 and an integer regression offset");
+      machine.budget(n);
+      return machine.emit((get, i) => {
+        if (i < n - 1) return NaN;
+        let sum = 0,
+          cov = 0;
+        const center = (n - 1) / 2;
+        for (let j = 0; j < n; j++) {
+          const y = get(a, j);
+          sum += y;
+          cov += (center - j) * y;
+        }
+        return sum / n + ((12 * cov) / (n * (n * n - 1))) * (center - offset);
+      });
+    }
     if (f === "ta.stoch") {
       const arg = args(e, ["source", "peak", "valley", "period"]),
         n = period(read(arg("period"))),
@@ -579,6 +813,13 @@ export function compilePine(source: string) {
         "ta.atr",
         "ta.sma",
         "ta.wma",
+        "ta.hma",
+        "ta.vwma",
+        "ta.mom",
+        "ta.range",
+        "ta.dev",
+        "ta.rising",
+        "ta.falling",
         "ta.change",
         "ta.roc",
         "ta.highest",
@@ -596,7 +837,55 @@ export function compilePine(source: string) {
     const a = f === "ta.atr" ? atrBase : read(arg("source"));
     if (f === "ta.ema" || f === "ta.rma" || f === "ta.atr")
       return machine.smooth(a, n, f !== "ta.ema");
-    if (f === "ta.change") return machine.emit((get) => get(a) - get(a, n));
+    if (f === "ta.hma") {
+      const fast = machine.window("ta.wma", a, Math.max(1, Math.floor(n / 2))),
+        slow = machine.window("ta.wma", a, n);
+      return machine.window(
+        "ta.wma",
+        machine.emit((get) => 2 * get(fast) - get(slow)),
+        Math.floor(Math.sqrt(n)),
+      );
+    }
+    if (f === "ta.vwma") {
+      machine.needsVolume();
+      const v = globals.get("volume")!.slot;
+      return operation(
+        "/",
+        machine.window("math.sum", operation("*", a, v), n),
+        machine.window("math.sum", v, n),
+      );
+    }
+    if (f === "ta.range")
+      return operation(
+        "-",
+        machine.window("ta.highest", a, n),
+        machine.window("ta.lowest", a, n),
+      );
+    if (f === "ta.dev") {
+      const mean = machine.window("ta.sma", a, n);
+      machine.budget(n);
+      return machine.emit((get) => {
+        let sum = 0;
+        for (let j = 0; j < n; j++) sum += Math.abs(get(a, j) - get(mean));
+        return sum / n;
+      });
+    }
+    if (f === "ta.rising" || f === "ta.falling") {
+      const extreme = machine.window(
+        f === "ta.rising" ? "ta.highest" : "ta.lowest",
+        a,
+        n,
+      );
+      return machine.emit(
+        (get) =>
+          +(f === "ta.rising"
+            ? get(a) > get(extreme, 1)
+            : get(a) < get(extreme, 1)),
+        "bool",
+      );
+    }
+    if (f === "ta.change" || f === "ta.mom")
+      return machine.emit((get) => get(a) - get(a, n));
     if (f === "ta.roc")
       return machine.emit((get) => (get(a) / get(a, n) - 1) * 100);
     if (f === "ta.rsi") {
@@ -628,21 +917,32 @@ export function compilePine(source: string) {
     if (op === "=") {
       if (guard !== undefined)
         fail("Use := to update a declared variable inside a block");
-      if (prior || functions.has(key)) fail("Series already declared: " + key);
+      if (
+        prior ||
+        functions.has(key) ||
+        collections.has(key) ||
+        instances.has(key)
+      )
+        fail("Series already declared: " + key);
       const init = value(d.value, scope);
       checkMode(mode, init);
       const binding: Binding = { slot: init, mode };
-      if (persistent)
+      if (persistent) {
+        const id = d.intrabar
+          ? machine.intrabar.push(() => binding.slot) - 1
+          : -1;
         binding.slot = machine.emit(
-          (get, i) => (i ? get(binding.slot, 1) : get(init)),
+          (get, i, b, state) =>
+            state.prior[id] ?? (i ? get(binding.slot, 1) : get(init)),
           mode ?? modeOf(init),
         );
+      }
       scope.set(key, binding);
       return;
     }
     if (!prior || prior.readonly) return fail("Cannot reassign " + key);
     const before = prior.slot,
-      rhs = value(d.value, scope);
+      rhs = machine.guarded(guard, true, () => value(d.value, scope));
     let next = op === ":=" ? rhs : operation(op[0], before, rhs);
     checkMode(prior.mode, next);
     if (guard !== undefined) next = select(guard, next, before);
@@ -677,8 +977,123 @@ export function compilePine(source: string) {
     }
     return fail("Unsupported tuple function " + fn);
   }
-  function statement(row: Statement, guard?: Slot) {
+  function statement(row: Statement, guard?: Slot): void {
+    const create = row.text.match(
+      /^(var\s+)?(?:([A-Za-z_]\w*)\s+)?([A-Za-z_]\w*)\s*=\s*([A-Za-z_]\w*)\.new\s*\((.*)\)$/,
+    );
+    if (create && create[4] === "table" && title) {
+      const [, persist, declared, key, , text] = create;
+      if (
+        !persist ||
+        guard !== undefined ||
+        (declared && declared !== "table") ||
+        globals.has(key) ||
+        collections.has(key) ||
+        functions.has(key) ||
+        instances.has(key)
+      )
+        fail("Declare a unique global var table");
+      const call = expression("create(" + text + ")");
+      if (call.type !== "CallExpression")
+        return fail("Invalid table constructor");
+      drawings.table(key, call);
+      return;
+    }
+    if (create && records.has(create[4])) {
+      const [, persist, declared, key, type, text] = create;
+      if (
+        guard !== undefined ||
+        !title ||
+        key === "barstate" ||
+        key === "math" ||
+        key === "ta" ||
+        instances.has(key) ||
+        globals.has(key) ||
+        collections.has(key) ||
+        functions.has(key) ||
+        (declared && declared !== type)
+      )
+        fail("Invalid record declaration");
+      const call = expression("create(" + text + ")");
+      if (call.type !== "CallExpression")
+        return fail("Invalid record constructor");
+      const fields = records.get(type)!;
+      const get = args(
+        call,
+        fields.map((f) => f.key),
+      );
+      for (const f of fields) {
+        const node = get(f.key);
+        if (!node) return fail("Supply a value for " + f.key);
+        assign(
+          {
+            key: key + "." + f.key,
+            op: "=",
+            mode: f.mode,
+            persistent: !!persist,
+            intrabar: false,
+            value: node,
+          },
+          globals,
+        );
+      }
+      instances.add(key);
+      return;
+    }
+    const field = row.text.match(
+      /^([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*(:=|\+=|-=|\*=|\/=|%=)\s*(.+)$/,
+    );
+    if (field && instances.has(field[1])) {
+      assign(
+        {
+          key: field[1] + "." + field[2],
+          op: field[3],
+          mode: undefined,
+          persistent: false,
+          intrabar: false,
+          value: expression(field[4]),
+        },
+        globals,
+        guard,
+      );
+      return;
+    }
+    if (
+      title &&
+      guard === undefined &&
+      collections.declare(
+        row.text,
+        (e) => value(e, globals),
+        (key) => globals.has(key) || functions.has(key),
+      )
+    )
+      return;
     const d = declaration(row.text);
+    if (
+      d &&
+      d.value.type === "CallExpression" &&
+      !d.value.optional &&
+      d.value.callee.type !== "Super" &&
+      ["hline", "plot"].includes(name(d.value.callee))
+    ) {
+      if (
+        !title ||
+        guard !== undefined ||
+        d.op !== "=" ||
+        d.persistent ||
+        d.mode ||
+        globals.has(d.key) ||
+        instances.has(d.key) ||
+        collections.has(d.key) ||
+        functions.has(d.key)
+      )
+        fail("Use a unique global plot identifier");
+      drawings.declare(d.key, name(d.value.callee), plots.length);
+      return statement({
+        ...row,
+        text: row.text.slice(row.text.indexOf("=") + 1).trim(),
+      });
+    }
     if (d) {
       if (!title) fail("Declare indicator or strategy first");
       return assign(d, globals, guard);
@@ -701,7 +1116,11 @@ export function compilePine(source: string) {
         if (dest?.type !== "Identifier")
           return fail("Expected series name or _");
         if (dest.name === "_") return;
-        if (globals.has(dest.name) || functions.has(dest.name))
+        if (
+          globals.has(dest.name) ||
+          functions.has(dest.name) ||
+          collections.has(dest.name)
+        )
           fail("Series already declared");
         globals.set(dest.name, { slot: series[i] });
       });
@@ -713,7 +1132,25 @@ export function compilePine(source: string) {
       ast.callee.type === "Super"
     )
       return fail("Expected an assignment or a supported call");
-    const fn = name(ast.callee);
+    const rawName = name(ast.callee);
+    if (
+      title &&
+      machine.guarded(
+        guard,
+        true,
+        () =>
+          drawings.handle(rawName, ast, guard) ||
+          collections.resolve(
+            rawName,
+            ast,
+            (e) => value(e, globals),
+            true,
+            guard,
+          ) !== undefined,
+      )
+    )
+      return;
+    const fn = legacy && rawName === "study" ? "indicator" : rawName;
     if (!title) {
       if (fn !== "indicator" && fn !== "strategy")
         return fail("Start with indicator(...) or strategy(...)");
@@ -728,33 +1165,65 @@ export function compilePine(source: string) {
       );
       kind = fn;
       title = literal(get("title")).trim();
-      if (!title) fail("Enter a title");
+      if (!title || title.startsWith("local/"))
+        fail("Choose a title outside the reserved local/ library namespace");
       if (get("shorttitle")) literal(get("shorttitle"));
       const flag = get("overlay");
       if (flag && (flag.type !== "Literal" || typeof flag.value !== "boolean"))
         fail("overlay must be true or false");
       overlay = flag?.type === "Literal" && flag.value === true;
+    } else if (
+      fn === "alertcondition" &&
+      guard === undefined &&
+      kind === "indicator"
+    ) {
+      if (events.length >= 8) fail("Limit of eight alert conditions");
+      const get = args(ast, ["condition", "title", "message"]),
+        slot = value(get("condition"), globals);
+      if (modeOf(slot) !== "bool") fail("Use a boolean alert condition");
+      const label = get("title") ? literal(get("title")) : title;
+      const message = get("message") ? literal(get("message")) : label;
+      if (message.includes("{{")) fail("Alert placeholders are unsupported");
+      events.push({ title: label, message, slot });
     } else if ((fn === "plot" || fn === "hline") && guard === undefined) {
       if (plots.length >= 8) fail("Limit of eight plots");
-      const get = args(ast, [
-        "series",
-        "title",
-        "color",
-        "linewidth",
-        ...(fn === "hline" ? ["price"] : []),
-      ]);
+      const get = args(
+        ast,
+        fn === "hline"
+          ? ["price", "title", "color", "linestyle", "linewidth"]
+          : ["series", "title", "color", "linewidth", "style"],
+      );
+      if (get("linestyle") && name(get("linestyle")) !== "hline.style_solid")
+        fail("Only solid horizontal levels are supported");
+      const plotSlot = value(get("series") ?? get("price"), globals);
+      if (fn === "hline") scalar(plotSlot);
       const clr = get("color"),
         width = get("linewidth") ? scalar(value(get("linewidth"), globals)) : 2;
       if (!Number.isInteger(width) || width < 1 || width > 4)
         fail("Line width must be 1–4");
-      if (get("price") && get("series")) fail("Repeated price argument");
+      const styleName = get("style") ? name(get("style")) : "plot.style_line";
+      if (
+        ![
+          "plot.style_line",
+          "plot.style_stepline",
+          "plot.style_histogram",
+          "plot.style_columns",
+        ].includes(styleName)
+      )
+        fail("Unsupported plot style");
+      if (["plot.style_histogram", "plot.style_columns"].includes(styleName)) {
+        if (get("linewidth"))
+          fail("Column width is fixed by chart bar spacing");
+        warnings.push("Columns and histograms use the chart's bar width.");
+      }
       plots.push({
+        style: styleName.slice("plot.style_".length) as PlotStyle,
         name: get("title")
           ? literal(get("title"))
           : "Plot " + (plots.length + 1),
         color: clr ? plotColor(clr) : undefined,
         width,
-        slot: value(get("series") ?? get("price"), globals),
+        slot: plotSlot,
       });
     } else if (
       kind === "strategy" &&
@@ -766,6 +1235,14 @@ export function compilePine(source: string) {
       const direction = entry ? name(get("direction")) : "";
       if (entry && !["strategy.long", "strategy.short"].includes(direction))
         fail("Use strategy.long or strategy.short");
+      if (
+        ast.arguments.some(
+          (a, i) => i >= (entry ? 2 : 1) && a.type !== "AssignmentExpression",
+        )
+      )
+        fail("Per-order quantity and positional order options are unsupported");
+      if (version === 6 && get("when"))
+        fail("Use an if block for version 6 orders");
       if (guard !== undefined && get("when")) fail("Use if or when, not both");
       if (orders.length >= 20) fail("Limit of twenty order statements");
       orders.push({
@@ -787,6 +1264,78 @@ export function compilePine(source: string) {
       const row = rows[index++];
       locate(row, () => {
         if (row.indent !== indent) fail("Unexpected indentation");
+        if (row.text.startsWith("import ")) {
+          if (depth || !title || namespaces.size >= 4)
+            fail("Use at most four global imports below the declaration");
+          const { alias, exports } = imported(row.text, libraries);
+          if (
+            namespaces.has(alias) ||
+            globals.has(alias) ||
+            collections.has(alias) ||
+            instances.has(alias) ||
+            [
+              "math",
+              "strategy",
+              "input",
+              "array",
+              "matrix",
+              "map",
+              "ta",
+              "request",
+              "color",
+              "table",
+              "label",
+              "line",
+              "box",
+              "str",
+              "syminfo",
+              "timeframe",
+              "barstate",
+            ].includes(alias)
+          )
+            fail("Library alias conflicts with an existing namespace");
+          namespaces.add(alias);
+          for (const exported of exports)
+            functions.set(alias + "." + exported.name, {
+              params: exported.params,
+              body: [{ ...row, text: exported.body }],
+              globals: new Map(),
+              used: true,
+              line: row.line,
+            });
+          return;
+        }
+        const record = row.text.match(/^type\s+([A-Za-z_]\w*)$/);
+        if (record) {
+          const id = record[1];
+          if (
+            depth ||
+            !title ||
+            records.has(id) ||
+            ["matrix", "map", "array", "color"].includes(id)
+          )
+            fail("Invalid type declaration");
+          const fields: { key: string; mode: Mode }[] = [];
+          const level = rows[index]?.indent;
+          while (rows[index]?.indent > indent) {
+            const field = rows[index++];
+            locate(field, () => {
+              const m = field.text.match(/^(float|int|bool)\s+([A-Za-z_]\w*)$/);
+              if (
+                !m ||
+                field.indent !== level ||
+                fields.some((f) => f.key === m[2])
+              )
+                return fail(
+                  "Use unique numeric or boolean fields without defaults",
+                );
+              fields.push({ key: m[2], mode: m[1] as Mode });
+            });
+          }
+          if (!fields.length || fields.length > 16) fail("Define 1–16 fields");
+          records.set(id, fields);
+          return;
+        }
         // Only constant-bound ranges are expanded. The generated program
         // has no runtime jumps and cannot execute an unbounded loop.
         const loop = row.text.match(
@@ -795,7 +1344,7 @@ export function compilePine(source: string) {
         if (loop) {
           if (!title) fail("Declare indicator or strategy first");
           const [, key, from, to, by] = loop;
-          if (globals.has(key) || functions.has(key))
+          if (globals.has(key) || functions.has(key) || collections.has(key))
             fail("Use a new loop variable");
           const start = scalar(value(expression(from), globals)),
             end = scalar(value(expression(to), globals)),
@@ -830,6 +1379,7 @@ export function compilePine(source: string) {
             fail("Define functions after the declaration at global scope");
           if (
             functions.has(header.name) ||
+            collections.has(header.name) ||
             globals.has(header.name) ||
             unary.has(header.name) ||
             ["nz", "input", "plot", "hline", "indicator", "strategy"].includes(
@@ -874,9 +1424,15 @@ export function compilePine(source: string) {
             current.text === "else"
               ? undefined
               : locate(current, () =>
-                  value(
-                    expression(current.text.replace(/^(?:else\s+)?if\s+/, "")),
-                    globals,
+                  machine.guarded(remaining, true, () =>
+                    condition(
+                      value(
+                        expression(
+                          current.text.replace(/^(?:else\s+)?if\s+/, ""),
+                        ),
+                        globals,
+                      ),
+                    ),
                   ),
                 );
           const guard: Slot | undefined =
@@ -924,25 +1480,42 @@ export function compilePine(source: string) {
           def.line +
           " was parsed but not type-checked.",
       );
+  if (events.length)
+    warnings.push(
+      "Alert conditions notify in-app on observed bar closes while attached.",
+    );
   if (!orders.length && !plots.length)
     fail(
       "Line " + rows[0].line + " · Include at least one plot or strategy.entry",
     );
   if (!orders.some((o) => o.side) && (kind as Compiled["kind"]) === "strategy")
     fail("Line " + rows[0].line + " · Add a strategy.entry order");
-  const resultKind: Compiled["kind"] = kind;
+  const resultKind = kind as Compiled["kind"];
   return {
     info,
-    run(bars: Bar[]): Compiled {
-      const vector = machine.run(bars);
+    kind: resultKind,
+    needs: requests.filter((q) => chart && !same(q, chart)),
+    run(bars: Bar[], options: Evaluation = {}): Compiled {
+      if (resultKind === "strategy" && options.tick)
+        fail("Strategy simulation requires confirmed candles");
+      requests.forEach((q, i) => {
+        external[i] = atLine(q.line, () => align(q, chart!, bars, options));
+      });
+      drawings.start();
+      const vector = machine.run(bars, options);
       return {
         title,
         kind: resultKind,
+        visuals: drawings.result(),
         overlay,
         info,
         plots: plots.map(({ slot, ...p }) => ({
           ...p,
           values: vector(slot).map((v) => (Math.abs(v) <= 1e15 ? v : NaN)),
+        })),
+        alerts: events.map(({ slot, ...event }) => ({
+          ...event,
+          when: vector(slot),
         })),
         signals: orders.map(({ slot, ...o }) => ({ ...o, when: vector(slot) })),
       };

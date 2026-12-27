@@ -1,14 +1,22 @@
+import {
+  validated,
+  type Evaluation,
+  type Flags,
+  type Journal,
+} from "./context";
 import type { Bar } from "../domain";
 
 export const maxBars = 5000;
 export type Slot = number;
 type Read = (slot: Slot, offset?: number) => number;
-type Step = (get: Read, index: number, bar: Bar) => number;
+type Step = (get: Read, index: number, bar: Bar, flags: Flags) => number;
 
 // Each instruction writes one numeric register per completed bar. History
 // is private to a single execution, including each expanded function call.
 export class Machine {
   private steps: Step[] = [];
+  readonly intrabar: (() => Slot)[] = [];
+  private lines: number[] = [];
   private cost = 0;
   private volumeLine = 0;
   private expensiveLine = 0;
@@ -20,9 +28,23 @@ export class Machine {
   }
   emit(step: Step, mode: "bool" | "int" | "float" = "float"): Slot {
     if (this.steps.length >= 512) throw Error("Instruction limit exceeded");
+    this.lines.push(this.line);
     const slot = this.steps.push(step) - 1;
     this.modes.set(slot, mode);
     return slot;
+  }
+  // Compile both paths for diagnostics, then predicate the instructions
+  // belonging to the selected branch. Inactive reads must not touch arrays.
+  guarded<T>(test: Slot | undefined, truthy: boolean, lower: () => T): T {
+    if (test === undefined) return lower();
+    const start = this.steps.length;
+    const result = lower();
+    for (let j = start; j < this.steps.length; j++) {
+      const step = this.steps[j];
+      this.steps[j] = (get, i, bar, flags) =>
+        !!get(test) === truthy ? step(get, i, bar, flags) : NaN;
+    }
+    return result;
   }
   constant(
     n: number,
@@ -39,7 +61,7 @@ export class Machine {
     this.cost += n;
     if (this.cost * maxBars > 12000000) this.expensiveLine ||= this.line;
   }
-  run(bars: Bar[]) {
+  run(bars: Bar[], options: Evaluation = {}) {
     if (bars.length > maxBars) throw Error("Limit of 5,000 candles");
     if (
       this.volumeLine &&
@@ -53,15 +75,77 @@ export class Machine {
           this.expensiveLine +
           " · Rolling-window budget exceeded. Reduce the number or length of averages.",
       );
+    if (bars.length) validated(bars);
+    const { tick, journal } = options,
+      last = bars.length - 1;
+    if (
+      tick &&
+      (!Number.isSafeInteger(tick.stamp) ||
+        tick.time !== bars[last]?.time ||
+        tick.stamp < tick.time * 1000)
+    )
+      throw Error("Invalid live candle timestamp");
+    const staged: Journal = new Map();
     const registers = this.steps.map(() => new Float64Array(bars.length));
+    const flags: Flags = {
+      last: false,
+      confirmed: true,
+      realtime: false,
+      fresh: true,
+      lastHistory: false,
+      lastIndex: last,
+      prior: [],
+      objects: new Map(),
+      remaining: 4_000_000,
+    };
     let i = 0;
     const get: Read = (slot, offset = 0) =>
       i < offset ? NaN : registers[slot][i - offset];
     for (; i < bars.length; i++) {
+      const bar = bars[i],
+        recorded = journal?.get(bar.time),
+        live = tick?.time === bar.time;
+      if (live && recorded && tick.stamp < recorded.stamp)
+        throw Error("Out-of-order live update");
+      const advanced = live && recorded && tick.stamp > recorded.stamp;
+      flags.last = i === last;
+      flags.confirmed = !live;
+      flags.realtime = !!recorded || live;
+      flags.fresh = !recorded || (!advanced && recorded.first);
+      flags.lastHistory = i === last - (tick ? 1 : 0) && !flags.realtime;
+      flags.prior = recorded
+        ? advanced
+          ? recorded.after
+          : recorded.before
+        : [];
       for (let j = 0; j < this.steps.length; j++) {
-        const v = this.steps[j](get, i, bars[i]);
-        registers[j][i] = Number.isFinite(v) ? v : NaN;
+        try {
+          const v = this.steps[j](get, i, bar, flags);
+          registers[j][i] = Number.isFinite(v) ? v : NaN;
+        } catch (error) {
+          throw Error(
+            "Line " +
+              this.lines[j] +
+              " · Bar " +
+              i +
+              " · " +
+              (error instanceof Error ? error.message : "Calculation failed"),
+          );
+        }
       }
+      if (journal && (live || recorded))
+        staged.set(bar.time, {
+          stamp: live ? tick.stamp : recorded!.stamp,
+          first: flags.fresh,
+          before: flags.prior,
+          after: this.intrabar.map((s) => get(s())),
+        });
+    }
+    // Commit only after a successful pass. The final snapshot is re-evaluated
+    // as confirmed without inventing an additional tick at a clock boundary.
+    if (journal) {
+      journal.clear();
+      for (const [t, row] of staged) journal.set(t, row);
     }
     return (slot: Slot) => Array.from(registers[slot]);
   }

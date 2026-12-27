@@ -80,20 +80,64 @@ export function statements(source: string) {
   return { rows, version };
 }
 
+// Tokenize Pine-only expression syntax before parsing. Never rewrite a
+// keyword, colour or operator embedded in a quoted label.
+export function lex(raw: string) {
+  const tokens: {
+    text: string;
+    start: number;
+    kind: "string" | "colour" | "identifier" | "other";
+  }[] = [];
+  let i = 0;
+  while (i < raw.length) {
+    const start = i,
+      c = raw[i++];
+    let kind: (typeof tokens)[number]["kind"] = "other";
+    if (c === '"' || c === "'") {
+      kind = "string";
+      while (i < raw.length) {
+        const ch = raw[i++];
+        if (ch === "\\") i++;
+        else if (ch === c) break;
+      }
+      if (raw[i - 1] !== c) throw Error("Unterminated string");
+    } else if (c === "#") {
+      kind = "colour";
+      while (i < raw.length && /[a-fA-F0-9]/.test(raw[i])) i++;
+      if (![7, 9].includes(i - start))
+        throw Error("Use six or eight hex digits");
+    } else if (/[A-Za-z_]/.test(c)) {
+      kind = "identifier";
+      while (i < raw.length && /[a-zA-Z0-9_]/.test(raw[i])) i++;
+    } else if (
+      c === "\x60" ||
+      c === "\\" ||
+      c === "{" ||
+      c === "}" ||
+      c === ";" ||
+      c === "$" ||
+      c === "@" ||
+      raw.startsWith("/*", start)
+    )
+      throw Error("Invalid token in expression at column " + (start + 1));
+    tokens.push({ text: raw.slice(start, i), start, kind });
+  }
+  return tokens;
+}
 export function expression(raw: string): Expression {
-  const normalized = raw.replace(
-    /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|#[\da-fA-F]{6}(?:[\da-fA-F]{2})?\b|\b(?:and|or|not)\b/g,
-    (k) =>
-      k.startsWith("#")
-        ? JSON.stringify(k)
-        : k === "and"
+  const normalized = lex(raw)
+    .map(({ kind, text }) =>
+      kind === "colour"
+        ? JSON.stringify(text)
+        : text === "and"
           ? "&&"
-          : k === "or"
+          : text === "or"
             ? "||"
-            : k === "not"
+            : text === "not"
               ? "!"
-              : k,
-  );
+              : text,
+    )
+    .join("");
   const root = parseExpressionAt(normalized, 0, {
     ecmaVersion: 2022,
     preserveParens: true,
@@ -105,7 +149,7 @@ export function expression(raw: string): Expression {
 
 export function declaration(text: string) {
   const match = text.match(
-    /^(?:(var)\s+)?(?:(float|bool|int)\s+)?([a-zA-Z_]\w*)\s*(=|:=|\+=|-=|\*=|\/=|%=)(?![=>])\s*(.+)$/,
+    /^(?:(varip|var)\s+)?(?:(float|bool|int)\s+)?([a-zA-Z_]\w*)\s*(=|:=|\+=|-=|\*=|\/=|%=)(?![=>])\s*(.+)$/,
   );
   if (!match) return;
   const [, persistent, mode, key, op, value] = match;
@@ -115,6 +159,7 @@ export function declaration(text: string) {
     key,
     op,
     persistent: !!persistent,
+    intrabar: persistent === "varip",
     mode: mode as Mode | undefined,
     value: expression(value),
   };

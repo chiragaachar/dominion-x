@@ -307,6 +307,7 @@ export default function Chart(props: Props) {
   ]);
   const bands = useRef<Band[]>([]);
   const isLive = state === "Live";
+  const [appliedStamp, markApplied] = useState<number>();
   const lastUpdate = useRef<Quote | undefined>(undefined),
     refresh = useRef(() => {}),
     duringLoad = useRef<number>(Infinity);
@@ -417,6 +418,7 @@ export default function Chart(props: Props) {
     );
     if (!updates.length) return;
     lastUpdate.current = updates.at(-1);
+    markApplied(lastUpdate.current?.stamp);
     duringLoad.current = Math.min(
       duringLoad.current,
       bucket(updates[0].stamp / 1000, frame),
@@ -1856,7 +1858,17 @@ export default function Chart(props: Props) {
       : "—";
   const previous = b ? view[view.lastIndexOf(b) - 1]?.close : undefined;
   const change = b && previous ? b.close - previous : undefined;
-  const custom = useProgram(chart, ready, p, index, bars, frame, now);
+  const custom = useProgram(
+    chart,
+    ready,
+    p,
+    index,
+    bars,
+    frame,
+    now,
+    !playing && isLive ? appliedStamp : undefined,
+    props.notify,
+  );
   function resetView() {
     chart.current?.timeScale().resetTimeScale();
     chart.current
@@ -2504,7 +2516,8 @@ export default function Chart(props: Props) {
             {!collapsed && custom.program && (
               <span className="studyChip customPlot">
                 <button title="Open script editor" onClick={props.openLab}>
-                  {custom.program.title} · Script{" "}
+                  {custom.program.title} ·{" "}
+                  {custom.forming ? "Developing" : "Script"}{" "}
                   {custom.error ||
                     (p.studyValues && at
                       ? custom

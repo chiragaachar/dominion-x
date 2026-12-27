@@ -1,6 +1,6 @@
 # Private scripts and simulations
 
-Choose the code icon in the side or bottom rail, or open **Pine editor** from the desktop footer. Drag the divider or maximize the panel. **Syntax** lists available calls. The editor uses a compatible subset of Pine syntax implemented independently in Dominion X. It cannot run arbitrary public-library scripts.
+Choose the code icon in the side or bottom rail, or open **Pine editor** from the desktop footer. Drag the divider or maximize the panel. **Syntax** lists available calls. The editor uses a compatible subset of Pine syntax implemented independently in Dominion X. See the [feature matrix](PINE_COMPATIBILITY.md) before using a script that relies on external libraries, tick paths or broker behavior.
 
 ## Compile a draft
 
@@ -37,14 +37,53 @@ Select a chart to attach its own study. Each chart slot holds one private progra
 
 ## Supported syntax
 
-- The same independent grammar handles unversioned code and the supported subset of v5 and v6. Other version annotations produce a warning. There is no automatic porting. Declare indicator or strategy with a quoted title, optional short title and boolean overlay. Write one statement per logical line. Calls and tuples can span lines within parentheses or brackets. Inline comments and quoted strings are supported.
+- The same independent grammar handles unversioned code and the supported subset of v5 and v6. Versions 1–4 enable limited legacy spellings with a warning. Other versions are rejected. There is no automatic porting. Declare indicator or strategy with a quoted title, optional short title and boolean overlay. Write one statement per logical line. Calls and tuples can span lines within parentheses or brackets. Inline comments and quoted strings are supported.
 - Use float, int and bool declarations, var for persistence across completed bars, := for reassignment, compound updates, arithmetic, comparisons, and/or/not, ternaries and constant backward offsets. Nested if / else if / else blocks can reassign variables or issue simulated orders. Top-level for loops with constant integer bounds and optional positive by steps can update existing variables. Descending ranges are supported. Keep orders and plots outside loops.
 - Define functions with => and up to 16 positional or named parameters. Use one expression or indented local declarations followed by a result. Each call has separate calculation state. Use input, input.int, input.float, input.source or input.bool defaults. Unused functions receive syntax checks and a warning. Type checks on arguments and results are limited to the implemented numeric and boolean subset.
-- Source data includes open, high, low, close, time in milliseconds, bar_index, barstate.isfirst, barstate.isconfirmed, hl2, hlc3, hlcc4, ohlc4 and tick volume when available. Calculations use original completed bid candles even on synthetic views. State starts at the first loaded bar in the capped window. Loading earlier history or moving the window can change a persistent value.
-- Available ta calls include sma, ema, wma, rma, atr, tr, rsi, roc, change, highest, lowest, stdev, variance, stoch, cum, barssince, valuewhen, cross, crossover and crossunder. Use three-output assignments for ta.bb and ta.macd. An underscore discards an output. Math calls include math.min, max, abs, sum, avg, pow, sqrt, round, floor, ceil, log, log10, exp and sign. Also available are na, nz and numeric and boolean casts.
+- Source data includes open, high, low, close, time in milliseconds, bar_index, barstate.isfirst, barstate.isconfirmed, hl2, hlc3, hlcc4, ohlc4 and tick volume when available. Calculations use the original bid candles even on synthetic views. Attached indicators can also evaluate the latest fresh, forming bar. State starts at the first loaded bar in the capped window. Loading earlier history or moving the window can change a persistent value.
+- Available ta calls include sma, ema, wma, rma, hma, vwma, mom, range, dev, rising, falling, linreg, atr, tr, rsi, roc, change, highest, lowest, stdev, variance, stoch, cum, barssince, valuewhen, cross, crossover and crossunder. Use three-output assignments for ta.bb and ta.macd. An underscore discards an output. Math calls include math.min, max, abs, sum, avg, pow, sqrt, round, floor, ceil, log, log10, exp and sign. Also available are na, nz and numeric and boolean casts.
 - plot and hline produce lines with optional titles, supported color constants, color.new transparency, six- or eight-digit hex colours and widths from 1 to 4. Use overlay=true for the price pane and overlay=false for a separate pane.
-- Lengths range from 1 to 500. ta.valuewhen supports occurrences 0–50. See [compiler limits](SECURITY.md). State calculations in conditional expressions evaluate on every bar. Guarded assignments and orders only take effect when their conditions match. EMA starts with the first finite sample. RMA uses a simple average seed. Standard deviation uses the population definition. Missing samples, warm-up, type coercions and conditional history may differ from other runtimes.
-- Unsupported features include imports, arrays, recursion, while loops, dynamic iteration bounds, multi-timeframe request.security, tick-by-tick varip, chart objects and most broker-emulator options. This is a private, independent implementation with no TradingView runtime or PineTS dependency.
+- Lengths range from 1 to 500. ta.valuewhen supports occurrences 0–50. See [compiler limits](SECURITY.md). Ternaries and v6 logical operators skip inactive branches. Conditional history can diverge from the reference environment. Guarded assignments and orders only take effect when their conditions match. EMA starts with the first finite sample. RMA uses a simple average seed. Standard deviation uses the population definition. Missing samples, warm-up, type coercions and conditional history may differ from other runtimes.
+- Use numeric collections, typed records, local libraries and restricted higher-timeframe queries as described in the matrix. Unsupported features include recursion, while loops, dynamic iteration bounds, remote imports and most broker-emulator options. No TradingView runtime or PineTS dependency.
+
+## Inspect and attach
+
+**Inspect** compares the previous and last completed plot values and shows the instruction count without saving. **Add to chart** validates the completed history first. After attachment, **Developing** identifies a forming bar. Its values can change. A normal var starts from the last confirmed value on each update. Scalar varip can remember distinct chart snapshots received while attached. Refreshing, switching context, entering replay or changing the script restarts this state. Snapshot counts are not raw exchange tick counts.
+
+Paste the following study on a chart with daily or shorter bars. It asks for the last confirmed daily close and draws a band. On an attached live chart, alertcondition can show a local message at the close of a previously observed candle. It cannot send orders or run when the app is closed.
+
+```text
+//@version=6
+indicator("Daily reference", overlay=true)
+daily = request.security(syminfo.tickerid, "D", close, lookahead=barmerge.lookahead_off)
+a = plot(daily, "Daily close", color=color.gray, style=plot.style_stepline)
+b = plot(close, "Chart close", color=color.silver)
+fill(a, b, color.new(color.gray, 85))
+alertcondition(ta.crossover(close, daily), "Cross", "Closed above the daily reference")
+if barstate.islast
+    label.new(bar_index, close, str.tostring(close), color=color.gray)
+```
+
+## Private libraries
+
+Paste the library below and choose **Save**. Use the versioned import path shown after saving. Saving a revision creates another entry in the same private workspace. Existing consumers remain pinned to their version. The 20-script limit includes library revisions.
+
+```text
+//@version=6
+library("Tools")
+export midpoint(float a, float b) => (a + b) / 2
+```
+
+Create a separate script for the consumer. If the saved version is different, use its exact path.
+
+```text
+//@version=6
+indicator("Midpoint", overlay=true)
+import local/Tools/1 as t
+plot(t.midpoint(high, low), "Midpoint")
+```
+
+Access is limited to the signed-in workspace. No third-party source is downloaded. Remove saved references before deleting a version.
 
 ## Build and test a strategy
 

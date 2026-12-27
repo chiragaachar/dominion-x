@@ -121,3 +121,19 @@ Local production build, TypeScript, ESLint, 36 frontend unit tests, 52 backend t
 - The targeted Playwright test passed at 1440 × 900 and 390 × 844. Inspected both captures. The test checks compile without save or attachment, click-to-select diagnostics, keyboard recompilation, mobile compilation and explicit attachment. All three code samples from SCRIPTING.md ran against isolated fixtures.
 - In Node 24, 11 timed executions after three warm-ups on 5,000 synthetic closed bars gave median runtimes of 11.5 ms for Momentum streak, 4.1 ms for EMA crossover and 7.5 ms for Moving average envelope. These measurements exclude compilation, worker startup, network and rendering. No device or live data performance guarantee.
 - Browser tests use isolated fixtures. Production member sign-in and equivalence to TradingView across arbitrary scripts remain unverified. Check the commit's GitHub Actions runs for full regression and backend results, and Vercel for the associated deployments.
+
+## Pine compatibility expansion · 27 December 2026
+
+- Frontend ESLint, TypeScript, dependency notice verification (36 components), 71 unit tests and the optimized build passed. Six examples in [SCRIPTING.md](SCRIPTING.md) compiled and ran with isolated daily bars or as a private library.
+- The unit suite groups 375 generated v5/v6 indicator programs and 60 v6 strategy variants. All 435 passed the defined checks. See [matrix and methodology](PINE_COMPATIBILITY.md). This is a controlled regression set with 15 numerical families and one crossover pattern. It cannot estimate population compatibility.
+- The optional external HMA comparison matched all 507 post-warm-up points with maximum absolute error 0. HMA(8) produced 92 values per version and HMA(21) produced 77 per version across v4–v6 on the same 100 BTCUSDT daily bars. This checks one indicator against maintainer-reported output. No direct TradingView session was used.
+- Boundary tests cover first and subsequent live samples, duplicate and out-of-order updates, rollback, confirmation, gaps, closed-time alignment, mutation of future bars, malformed inputs, restricted library expressions, type errors, guarded collection reads, version differences and order rejection. Browser coverage uses isolated authentication, workspace, history and WebSocket fixtures. No production Exness verification or independent sandbox certification.
+- Node 24.24.0 benchmark with 5,000 deterministic bars, 3 warm-ups and 11 samples. Reproduce with `node --import tsx scripts/benchmark-pine.mjs` in frontend. Medians exclude worker startup, network, broker simulation and chart rendering.
+
+| Program | Compile median | Execution median |
+| --- | ---: | ---: |
+| Momentum streak | 1.23 ms | 9.65 ms |
+| EMA crossover | 0.27 ms | 5.31 ms |
+| Moving average envelope | 0.28 ms | 9.03 ms |
+
+All 41 local Playwright cases passed against the production build in headless Chromium (2.5 minutes). New scenarios exercise a saved local library and secondary series with Inspect, attachment, chart marks and detachment, and three observed updates in one candle. Inspected the 1440 × 900 band study capture. For hosted regression, backend and dependency results, consult the GitHub Actions runs for this exact revision.

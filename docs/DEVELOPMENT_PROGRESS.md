@@ -77,3 +77,9 @@ Follow up with physical touch testing, independent numerical checks for the geom
 Replaced direct vector expression evaluation with a source reader, compile step and forward-only numeric runtime shared by the editor, chart and simulator. Added a compile-only action, selected-line diagnostics, a Momentum streak example, user functions, persistent variables, conditional and compound updates, bounded for loops and additional built-ins. Retained private source storage and the current worker, chart, replay, account and feed boundaries.
 
 Next, extend diagnostics for wrapped expressions and unused functions, add per-input controls and compare conditional series against independent numerical fixtures. Review the documented limitations before importing scripts. The deployment uses the existing frontend pipeline. Check the matching commit in GitHub Actions and Vercel for the outcome.
+
+## Pine worker, language and visuals · 27 December 2026
+
+Reviewed five upstream implementations and the public migration, runtime and API documentation. Implemented the [bounded subset](PINE_COMPATIBILITY.md) in the existing compiler. Added completed-bar inspection, static requests, observed-update rollback, private versioned libraries, numeric collections, records, chart primitives, alert conditions and regression coverage. No package or data-provider change.
+
+Next, acquire authorized same-feed reference outputs beyond HMA, test session transitions and coalesced ticks with a signed-in member, expand conditional history and qualifier checks, and validate additional broker order types individually before enabling them. Consult the matching Actions and Vercel records for deployment status.

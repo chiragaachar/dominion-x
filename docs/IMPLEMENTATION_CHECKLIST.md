@@ -85,3 +85,12 @@ Each row covers the named subset of the numbered brief. Verification applies to 
 | Compile without saving, line navigation and chart attachment | Implemented and verified | Isolated desktop and mobile Chromium viewports. |
 | Functions, var, prior-bar state, if branches, bounded for and new built-ins | Implemented but not fully verified | Numerical and rejection fixtures in frontend/tests/compiler.test.ts. No full language conformance suite. |
 | Full v5/v6 compatibility | In progress | See SCRIPTING.md for implemented grammar and exclusions. |
+
+## Pine compatibility · 27 December 2026
+
+| Capability | Status | Evidence or gap |
+| --- | --- | --- |
+| Static compilation, new numerical cases and private import workflow | Implemented and verified for tested cases | Unit and isolated browser tests, see [matrix](PINE_COMPATIBILITY.md). |
+| Intrabar updates, secondary history, graphics, collections and alert conditions | Implemented but not fully verified | No production tick or direct TradingView comparison across this surface. |
+| Complete built-ins, legacy language semantics, dynamic contexts, debugger and broker parity | In progress | Individual unsupported features are enumerated in the matrix. |
+| Public remote code loading and automated orders | Explicitly excluded | Private workspace and manual simulation boundary. |
