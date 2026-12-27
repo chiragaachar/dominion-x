@@ -29,3 +29,7 @@ Use the existing frontend pipeline. The clean install pins CodeMirror, Lezer and
 ### Production delivery note · 23 December 2026
 
 The integration built the develop preview for PR 7. After merging, the new production job was absent from both Vercel and GitHub status. The release used the existing Vercel project and its existing GitHub connection to build the verified main SHA. If this recurs, first verify the merged SHA, preview and CI, confirm there is no active deployment for that SHA, then use the existing project’s Git deployment action. Check the resulting deployment revision, production target and alias as well as the public site. Keep credentials and environment bindings unchanged. See [production verification](TEST_RESULTS.md#final-release-checks--23-december-2026).
+
+## Pine compatibility update · 27 December 2026
+
+Frontend only. No new service, secrets, environment variables, Supabase migration, market permissions or runtime dependency. After the develop build, verify the signed-out preview, component notices, worker loading and existing tests. Test [the guide](SCRIPTING.md) with a private member account before making live-data parity claims. Compare Inspect with the completed chart bar, confirm replay cannot read future secondary data, and detach to stop updates. Check production and CI by revision. The rollback target before this change is main c8e038a. Preserve workspace JSON on rollback. The previous editor cannot interpret new constructs.

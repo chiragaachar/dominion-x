@@ -77,3 +77,15 @@ Follow up with physical touch testing, independent numerical checks for the geom
 Replaced direct vector expression evaluation with a source reader, compile step and forward-only numeric runtime shared by the editor, chart and simulator. Added a compile-only action, selected-line diagnostics, a Momentum streak example, user functions, persistent variables, conditional and compound updates, bounded for loops and additional built-ins. Retained private source storage and the current worker, chart, replay, account and feed boundaries.
 
 Next, extend diagnostics for wrapped expressions and unused functions, add per-input controls and compare conditional series against independent numerical fixtures. Review the documented limitations before importing scripts. The deployment uses the existing frontend pipeline. Check the matching commit in GitHub Actions and Vercel for the outcome.
+
+## Pine worker, language and visuals · 27 December 2026
+
+Reviewed five upstream implementations and the public migration, runtime and API documentation. Implemented the [bounded subset](PINE_COMPATIBILITY.md) in the existing compiler. Added completed-bar inspection, static requests, observed-update rollback, private versioned libraries, numeric collections, records, chart primitives, alert conditions and regression coverage. No package or data-provider change.
+
+Next, acquire authorized same-feed reference outputs beyond HMA, test session transitions and coalesced ticks with a signed-in member, expand conditional history and qualifier checks, and validate additional broker order types individually before enabling them. Consult the matching Actions and Vercel records for deployment status.
+
+A second comparison pass exposed discrepancies on sparse series. Added isolated rolling sample buffers and a volume-specific regression for secondary averages. Reference runs include 600 more ordinary series observations and 228 sparse comparisons. The optional harness reads only external JSON and is not part of the product bundle.
+
+External corpus testing prompted a fix for zero-argument map operations and new shape and character rendering, including marker-only overlays. The [external source acceptance table](PINE_COMPATIBILITY.md#unmodified-external-source-acceptance) is the baseline for the next pass. Prioritize the unsupported syntax in real v6 scripts and preserve explicit errors and execution budgets. Never suppress option errors to inflate acceptance.
+
+Added typed constants, input group diagnostics, conditional plot and fill colors, line breaks, hidden helper plots and scoped ticker and exchange alert tokens. Three original v6 community scripts now execute unchanged on the offline fixture. The next target is a reference-checked set of v6 built-ins, more supported input types and explicit session rules. Keep oversized source budgets enforced until measured safely.

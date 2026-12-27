@@ -121,3 +121,35 @@ Local production build, TypeScript, ESLint, 36 frontend unit tests, 52 backend t
 - The targeted Playwright test passed at 1440 × 900 and 390 × 844. Inspected both captures. The test checks compile without save or attachment, click-to-select diagnostics, keyboard recompilation, mobile compilation and explicit attachment. All three code samples from SCRIPTING.md ran against isolated fixtures.
 - In Node 24, 11 timed executions after three warm-ups on 5,000 synthetic closed bars gave median runtimes of 11.5 ms for Momentum streak, 4.1 ms for EMA crossover and 7.5 ms for Moving average envelope. These measurements exclude compilation, worker startup, network and rendering. No device or live data performance guarantee.
 - Browser tests use isolated fixtures. Production member sign-in and equivalence to TradingView across arbitrary scripts remain unverified. Check the commit's GitHub Actions runs for full regression and backend results, and Vercel for the associated deployments.
+
+## Pine compatibility expansion · 27 December 2026
+
+- Frontend ESLint, TypeScript, dependency notice verification (36 components), 75 unit tests and the optimized build passed. Seven examples in [SCRIPTING.md](SCRIPTING.md) compiled and ran with isolated daily bars or as a private library.
+- The unit suite groups 375 generated v5/v6 indicator programs and 60 v6 strategy variants. All 435 passed the defined checks. See [matrix and methodology](PINE_COMPATIBILITY.md). This is a controlled regression set with 15 numerical families and one crossover pattern. It cannot estimate population compatibility.
+- The optional external HMA comparison matched all 507 post-warm-up points with maximum absolute error 0. HMA(8) produced 92 values per version and HMA(21) produced 77 per version across v4–v6 on the same 100 BTCUSDT daily bars. This checks one indicator against maintainer-reported output. No direct TradingView session was used.
+- Boundary tests cover first and subsequent live samples, duplicate and out-of-order updates, rollback, confirmation, gaps, closed-time alignment, mutation of future bars, malformed inputs, restricted library expressions, type errors, guarded collection reads, version differences and order rejection. Browser coverage uses isolated authentication, workspace, history and WebSocket fixtures. No production Exness verification or independent sandbox certification.
+- Node 24.24.0 benchmark with 5,000 deterministic bars, 3 warm-ups and 11 samples. Reproduce with `node --import tsx scripts/benchmark-pine.mjs` in frontend. Medians exclude worker startup, network, broker simulation and chart rendering.
+
+| Program | Compile median | Execution median |
+| --- | ---: | ---: |
+| Momentum streak | 1.04 ms | 5.96 ms |
+| EMA crossover | 0.28 ms | 3.62 ms |
+| Moving average envelope | 0.25 ms | 4.71 ms |
+
+All 41 local Playwright cases passed against the initial production build in headless Chromium (2.5 minutes). New scenarios exercise a saved local library and secondary series with Inspect, attachment, chart marks and detachment, and three observed updates in one candle. Inspected the 1440 × 900 band study capture. For hosted regression, backend and dependency results, consult the GitHub Actions runs for this exact revision.
+
+### Missing-sample correction and expanded comparison
+
+The [second reference runner](../frontend/scripts/compare-series.mjs) compared 828 additional outputs in two PineTS fixtures. Initially 150 of 228 sparse values differed. After correction all 228 sparse values and all 600 continuous-series values agreed within tolerance. Maximum absolute errors were 0.00002191 for variance, under 0.000000149 for other sparse outputs and under 0.000000000044 for the continuous series. The 507 HMA values still matched exactly. Total across all external comparisons is 1,335 observations, including repeated inputs and expected missing results. These were used during development, not blind independent validation. See the [scope and reproducible commands](PINE_COMPATIBILITY.md). Check the final revision's Actions runs for the regression suite after this fix.
+
+### External workloads and chart markers
+
+The 1,024-file offline source run initially compiled 107 and executed 103 files. After repairing zero-argument map operations and adding plotshape and plotchar, 154 compiled and 152 ran. See the [breakdown and limitations](PINE_COMPATIBILITY.md#unmodified-external-source-acceptance). No third-party source was committed. The marker-only browser test verifies actual canvas text and removal. Both hosted jobs on intermediate commit 63a8e61 detected a race in the library test. The assertion now waits for the debounced save before checking that Inspect leaves the persisted program unchanged.
+
+### v6 constants, grouping and conditional chart output
+
+The hosted [push](https://github.com/chiragaachar/dominion-x/actions/runs/52107123641) and [pull-request](https://github.com/chiragaachar/dominion-x/actions/runs/52107129229) runs on 48e816a passed 74 frontend, 42 browser and 52 backend tests with PostgreSQL role checks and both dependency audits. The follow-up adds a separate numerical regression and a canvas test for segmented lines and conditional fills. Check the workflow for the latest revision before promotion.
+
+After adding the v6 features, the same unmodified external run compiled 180 and executed 178 of 1,024 files. Three of 25 external v6 files ran. Their outputs have no verified TradingView reference. In the community subset 84 of 190 ran, up from 64. These counts include warning-bearing programs. An unavailable secondary series and a bounds error still stop two otherwise compiled programs. See the [matrix](PINE_COMPATIBILITY.md).
+
+The targeted browser check passed on the optimized build. In an extra prefix check, the unmodified v6 Chandelier Exit, Supertrend and NRTR examples in the external community fixture set each produced finite plot values, both fill states, markers and conditional alert events. The first 256 bars of plots and signal streams stayed identical after extending the synthetic input to 512 bars. This checks repeatability on these inputs only. All 1,335 external reference comparisons were rerun successfully.

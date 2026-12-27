@@ -24,6 +24,7 @@ import {
   type Plan,
   completed,
 } from "./model";
+import { versioned, nextLibrary } from "./libraries";
 import { run, type Result } from "./jobs";
 import { assumptions, initialPaper, type Paper } from "./simulation";
 import Code from "./Code";
@@ -134,11 +135,11 @@ export default function Workbench({
     if (openProgram) reveal(openProgram.id);
   }, [openProgram]);
   function execute(
-    action: "compile" | "save" | "attach" | "test",
+    action: "inspect" | "compile" | "save" | "attach" | "test",
     text = source,
     programId = id,
   ) {
-    if (action === "compile") {
+    if (action === "compile" || action === "inspect") {
       stop.current();
       say("");
     } else cancel();
@@ -156,7 +157,7 @@ export default function Workbench({
       say("Load at least two completed bars to test a strategy.");
       return;
     }
-    if (action === "attach" && !bars.length) {
+    if ((action === "attach" || action === "inspect") && !bars.length) {
       say("Chart history unavailable. You can still save a validated script.");
       return;
     }
@@ -165,6 +166,10 @@ export default function Workbench({
       {
         bars: action === "compile" ? [] : bars,
         source: text,
+        chart: { symbol: cell.symbol, frame: cell.frame },
+        libraries: p.programs
+          .filter((x) => versioned.test(x.title))
+          .map(({ title, source }) => ({ title, source })),
         settings: action === "test" ? settings : undefined,
       },
       (r) => {
@@ -186,8 +191,44 @@ export default function Workbench({
           say(details.join(" · "));
           return;
         }
+        if (r.kind === "library" && action !== "save") {
+          say("Save this library and import it into an indicator or strategy.");
+          return;
+        }
         if (identity !== latest.current && action !== "save") {
           say("Chart history changed. Pause replay and run again.");
+          return;
+        }
+        if (action === "inspect") {
+          const value = (v: number) =>
+            Number.isFinite(v) ? String(Number(v.toPrecision(8))) : "na";
+          const readings = r.plots
+            .filter((p) => !p.hidden)
+            .map(
+              (p) =>
+                p.name +
+                " " +
+                value(p.values.at(-2) ?? NaN) +
+                " → " +
+                value(p.values.at(-1) ?? NaN),
+            );
+          say(
+            [
+              "Previous → last closed bar",
+              new Date(bars.at(-1)!.time * 1000).toISOString(),
+              r.info.instructions + " instructions",
+              ...readings,
+              ...r.visuals.markers
+                .filter((m) => m.index >= bars.length - 2)
+                .slice(-8)
+                .map(
+                  (m) =>
+                    (m.title ?? m.glyph) +
+                    (m.index === bars.length - 1 ? " · last" : " · previous"),
+                ),
+              ...r.info.warnings,
+            ].join(" · "),
+          );
           return;
         }
         if (action === "test") {
@@ -201,14 +242,23 @@ export default function Workbench({
           go("Strategy Tester");
           return;
         }
-        if (action === "attach" && !r.plots.length) {
+        if (
+          action === "attach" &&
+          !r.plots.length &&
+          !(r.overlay && r.visuals.markerCalls)
+        ) {
           say(
             "Include a plot to display this strategy. Use Strategy Tester to simulate orders.",
           );
           return;
         }
         const root = library.current;
-        if (!programId && root.programs.length >= 20) {
+        const savingLibrary = r.kind === "library";
+        if (!savingLibrary && programId && file && versioned.test(file.title)) {
+          say("A saved library is immutable. Use Save copy for a new script.");
+          return;
+        }
+        if ((!programId || savingLibrary) && root.programs.length >= 20) {
           say("Limit of 20 private scripts.");
           return;
         }
@@ -220,8 +270,10 @@ export default function Workbench({
           return;
         }
         const record: Program = {
-          id: programId || crypto.randomUUID(),
-          title: r.title,
+          id: savingLibrary
+            ? crypto.randomUUID()
+            : programId || crypto.randomUUID(),
+          title: savingLibrary ? nextLibrary(r.title, root.programs) : r.title,
           source: text,
           ...(plan ? { plan } : {}),
         };
@@ -239,7 +291,9 @@ export default function Workbench({
         say(
           action === "attach"
             ? "Added to chart · " + r.title
-            : "Saved to workspace · " + r.title,
+            : savingLibrary
+              ? "Saved · import " + record.title + " as lib"
+              : "Saved to workspace · " + r.title,
         );
       },
       (error) => {
@@ -249,6 +303,14 @@ export default function Workbench({
     );
   }
   function remove() {
+    if (
+      file &&
+      versioned.test(file.title) &&
+      p.programs.some((x) => x.source.includes(file.title))
+    ) {
+      say("Remove references to this library before deleting it.");
+      return;
+    }
     if (
       !file ||
       file.source !== baseSource ||
@@ -424,6 +486,13 @@ export default function Workbench({
           >
             <FileCheck2 /> Compile
           </button>
+          <button
+            disabled={busy}
+            onClick={() => execute("inspect")}
+            title="Inspect the last two completed bars without saving"
+          >
+            Inspect
+          </button>
           {file?.source !== baseSource && (
             <button
               onClick={() => load(file?.source ?? sampleIndicator, file?.id)}
@@ -541,9 +610,46 @@ export default function Workbench({
               </p>
               <p>
                 Use for loops with constant bounds to update existing variables
-                (128 iterations total). No while loops, arrays, imports,
-                external requests or live orders.
+                (128 iterations total). No while loops, external imports or live
+                orders.
               </p>
+              <p>
+                Inspect compares plot values on the last two completed bars. On
+                a live chart, Developing marks a forming candle. Its values may
+                change. varip carries across received updates. An attached
+                alertcondition can notify in-app at bar close.
+              </p>
+              <p>
+                Use numeric arrays, matrices, maps and simple records. ta.hma,
+                ta.vwma, ta.linreg, plotshape, plotchar and step or histogram
+                plots are available. Use plot.style_linebr to break a line at
+                missing values. Input groups use source defaults.
+                request.security reads confirmed data for configured symbols on
+                equal or higher intervals. No lookahead.
+              </p>
+              <code>
+                plot(request.security(syminfo.tickerid, &quot;D&quot;, close))
+              </code>
+              <p>
+                Save a private library with typed scalar exports. Each save
+                creates a new version. Use the import path shown after saving.
+                Remote imports are disabled.
+              </p>
+              <code>
+                {"//@version=6"}
+                <br />
+                library(&quot;Tools&quot;)
+                <br />
+                export twice(float x) =&gt; 2 * x<br />
+                <br />
+                {"// In a separate indicator"}
+                <br />
+                indicator(&quot;Example&quot;)
+                <br />
+                import local/Tools/1 as tools
+                <br />
+                plot(tools.twice(close))
+              </code>
               <a
                 href="/component-licenses.txt"
                 target="_blank"

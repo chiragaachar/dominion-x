@@ -11,9 +11,12 @@ export function fillBand(
   y: (price: number) => number | null,
   up: string,
   down: string,
+  alpha = 0.17,
+  colors?: string[],
 ) {
-  function strip(left: Edge, right: Edge) {
-    ctx.fillStyle = left.a + right.a <= left.b + right.b ? up : down;
+  function strip(left: Edge, right: Edge, i: number) {
+    ctx.fillStyle =
+      colors?.[i] ?? (left.a + right.a <= left.b + right.b ? up : down);
     ctx.beginPath();
     ctx.moveTo(left.x, left.a);
     ctx.lineTo(right.x, right.a);
@@ -23,7 +26,7 @@ export function fillBand(
     ctx.fill();
   }
   ctx.save();
-  ctx.globalAlpha = 0.17;
+  ctx.globalAlpha = alpha;
   let prev: Edge | undefined;
   for (
     let i = Math.max(0, Math.floor(from));
@@ -49,9 +52,9 @@ export function fillBand(
         const k = d / (d - e),
           v = prev.a + (a - prev.a) * k;
         const cross = { x: prev.x + (pos - prev.x) * k, a: v, b: v };
-        strip(prev, cross);
-        strip(cross, next);
-      } else strip(prev, next);
+        strip(prev, cross, i);
+        strip(cross, next, i);
+      } else strip(prev, next, i);
     }
     prev = next;
   }

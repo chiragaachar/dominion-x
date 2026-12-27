@@ -16,6 +16,7 @@ async function fixture(
   page: Page,
   status = "approved",
   mode:
+    | "pine-live"
     | "drawing"
     | "closed"
     | "delayed"
@@ -26,6 +27,7 @@ async function fixture(
     | "watch" = "closed",
   storage: Workspace = { rev: 0 },
 ) {
+  let sendPrice: ((price: number, stamp: number) => void) | undefined;
   let requests = 0,
     sourceReads = 0;
   const applicant = {
@@ -96,6 +98,26 @@ async function fixture(
     await route.fulfill({ json: result });
   });
   await page.routeWebSocket("wss://test-dx.example/**", (ws) => {
+    if (mode === "pine-live") {
+      sendPrice = (price, stamp) =>
+        ws.send(
+          JSON.stringify({
+            states: { XAUUSD: "Live" },
+            quotes: [{ symbol: "XAUUSD", digits: 2, stamp, price }],
+            previous: {},
+          }),
+        );
+      ws.onMessage(() =>
+        ws.send(
+          JSON.stringify({
+            states: { XAUUSD: "Market closed" },
+            quotes: [],
+            previous: {},
+          }),
+        ),
+      );
+      return;
+    }
     if (mode === "watch") {
       // Isolated browser data exercises narrow columns and variable precision.
       const quotes = symbols.map((symbol) => {
@@ -266,6 +288,7 @@ async function fixture(
     body: () => storage.body,
     requests: () => requests,
     sourceReads: () => sourceReads,
+    tick: (price: number, stamp: number) => sendPrice!(price, stamp),
     resume,
   };
 }
@@ -1923,5 +1946,192 @@ test("Pine compiler checks a draft without saving, navigates errors and attaches
     .toContain("var int streak");
   await panel.getByTitle("Collapse analysis panel").click();
   await expect(page.locator(".customPlot")).toContainText("Momentum streak");
+  expect(t.errors).toEqual([]);
+});
+
+test("Pine workspace imports a private library, inspects confirmed values, requests only the approved context and draws chart objects", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const t = await fixture(page, "approved", "closed", {
+    rev: 1,
+    body: { schemaVersion: 2, studyValues: true },
+  });
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Script and strategy tools").click();
+  const lab = page.locator(".lab"),
+    editor = lab.locator(".cm-content"),
+    status = lab.locator(".labNotice");
+  const type = async (source: string) => {
+    await editor.click();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.insertText(source);
+  };
+  await type(
+    '//@version=6\nlibrary("Tools")\nexport midpoint(float a, float b) => math.avg(a,b)',
+  );
+  await lab.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(status).toContainText("import local/Tools/1");
+  // Local save finishes before the debounced workspace write. Establish the
+  // persisted revision before proving that Inspect leaves it unchanged.
+  await expect.poll(() => t.body()?.programs).toHaveLength(1);
+  const saved = JSON.stringify(t.body()?.programs);
+  await lab.getByTitle("New indicator").click();
+  const seen: string[] = [];
+  page.on("request", (req) => {
+    if (req.url().includes("/history?symbol=EURUSD")) seen.push(req.url());
+  });
+  await type(`//@version=6
+indicator("Band study", overlay=true)
+import local/Tools/1 as kit
+middle = kit.midpoint(high, low)
+alt = request.security("EURUSD","15",ta.ema(close,3))
+a = plot(middle+1, "Upper")
+b = plot(middle-1, "Lower")
+fill(a,b,color.new(color.silver,75))
+plot(alt, "Secondary",style=plot.style_stepline)
+var table tab = table.new(position.top_right,1,1)
+if barstate.islast
+    line.new(bar_index-15,low[15],bar_index,close,color=color.gray)
+    box.new(bar_index-12,high,bar_index,low,bgcolor=#aaaaaa40)
+    label.new(bar_index,close,"Last",color=color.black,textcolor=color.white)
+    table.cell(tab,0,0,"Observed",text_color=color.white,bgcolor=color.black)`);
+  await lab.getByRole("button", { name: "Compile", exact: true }).click();
+  await expect(status).toContainText("Band study · 3 plots");
+  expect(seen.length).toBe(0);
+  await lab.getByRole("button", { name: "Inspect", exact: true }).click();
+  await expect(status).toContainText("Previous → last closed bar");
+  await expect(status).toContainText("Secondary");
+  expect(seen).toHaveLength(1);
+  expect(JSON.stringify(t.body()?.programs)).toBe(saved);
+  await lab.getByText("Add to chart", { exact: true }).click();
+  await expect(status).toContainText("Added to chart · Band study");
+  await expect.poll(() => seen.length).toBeGreaterThanOrEqual(3);
+  await expect(page.locator(".customPlot")).toContainText("Band study");
+  await page
+    .locator(".surface")
+    .first()
+    .hover({ position: { x: 390, y: 250 } });
+  await expect(page.locator(".customPlot")).toContainText(/Script\s+\d/);
+  expect(
+    seen.every(
+      (s) => s === "https://test-dx.example/history?symbol=EURUSD&interval=15m",
+    ),
+  ).toBe(true);
+  if (process.env.DX_PINE_SHOTS)
+    await page.screenshot({ path: "/tmp/indicator.png" });
+  await lab.getByText(/^Detach /).click();
+  await expect(page.locator(".customPlot")).toHaveCount(0);
+  expect(t.errors).toEqual([]);
+});
+
+test("Pine chart reuses its worker across live snapshots and isolates varip", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const t = await fixture(page, "approved", "pine-live", {
+    rev: 1,
+    body: { schemaVersion: 2, studyValues: true },
+  });
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Script and strategy tools").click();
+  const lab = page.locator(".lab");
+  await lab.locator(".cm-content").click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.insertText(`//@version=6
+indicator("Updates")
+varip int count = 0
+if barstate.isnew
+    count := 0
+count += 1
+plot(count,style=plot.style_histogram)`);
+  await lab.getByText("Add to chart", { exact: true }).click();
+  const label = page.locator(".customPlot");
+  await expect(label).toContainText(/Script\s+1/);
+  const stamp = Date.now();
+  t.tick(130.2, stamp);
+  await expect(label).toContainText(/Developing\s+1/);
+  t.tick(130.34, stamp + 1);
+  await expect(label).toContainText(/Developing\s+2/);
+  t.tick(130.5, stamp + 2);
+  await expect(label).toContainText(/Developing\s+3/);
+  expect(t.errors).toEqual([]);
+});
+
+test("Pine marker-only overlays draw to the chart canvas and detach cleanly", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => {
+    const native = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, width) {
+      if (text === "Marker test label") this.canvas.dataset.marker = "shown";
+      if (width === undefined) native.call(this, text, x, y);
+      else native.call(this, text, x, y, width);
+    };
+  });
+  const t = await fixture(page, "approved", "closed");
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Script and strategy tools").click();
+  const lab = page.locator(".lab");
+  await lab.locator(".cm-content").click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.insertText(`//@version=6
+indicator("Marker events", overlay=true)
+plotshape(barstate.islast, "Hit", shape.triangleup, location.belowbar, color.silver, text="Marker test label")
+plotchar(barstate.islast, char="X", location=location.top)`);
+  await lab.getByText("Add to chart", { exact: true }).click();
+  await expect(page.locator(".customPlot")).toContainText("Marker events");
+  await expect(
+    page.locator('canvas[data-marker="shown"]').first(),
+  ).toBeVisible();
+  await lab.getByText(/^Detach /).click();
+  await expect(page.locator(".customPlot")).toHaveCount(0);
+  expect(t.errors).toEqual([]);
+});
+test("Pine broken lines and conditional fills render while hidden plot references stay out of Inspect", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => {
+    const stroke = CanvasRenderingContext2D.prototype.stroke;
+    const fill = CanvasRenderingContext2D.prototype.fill;
+    CanvasRenderingContext2D.prototype.stroke = function (...args: unknown[]) {
+      if (this.strokeStyle === "#454545")
+        this.canvas.dataset.brokenLine = "visible";
+      Reflect.apply(stroke, this, args);
+    };
+    CanvasRenderingContext2D.prototype.fill = function (...args: unknown[]) {
+      if (this.fillStyle === "#5c5c5c") this.canvas.dataset.band = "visible";
+      Reflect.apply(fill, this, args);
+    };
+  });
+  const t = await fixture(page, "approved", "closed");
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Script and strategy tools").click();
+  const lab = page.locator(".lab");
+  await lab.locator(".cm-content").click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.insertText(`//@version=6
+indicator("Alternating", overlay=true)
+const string section = "Appearance"
+const color pen = #454545
+enabled = input.bool(true, "Active", group=section)
+ok = enabled and bar_index % 4 != 0
+a = plot(ok ? high : na, "Upper line", color=pen, style=plot.style_linebr)
+b = plot(low, "Hidden helper", display=display.none, editable=false)
+fill(a,b,color=ok ? #5c5c5c : na)`);
+  await lab.getByRole("button", { name: "Inspect", exact: true }).click();
+  const status = lab.locator(".labNotice");
+  await expect(status).toContainText("Upper line");
+  await expect(status).toContainText("Appearance");
+  await expect(status).not.toContainText("Hidden helper");
+  await lab.getByText("Add to chart", { exact: true }).click();
+  await expect(
+    page.locator('canvas[data-broken-line="visible"]').first(),
+  ).toBeVisible();
+  await expect(
+    page.locator('canvas[data-band="visible"]').first(),
+  ).toBeVisible();
   expect(t.errors).toEqual([]);
 });
