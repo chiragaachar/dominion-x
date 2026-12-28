@@ -7,6 +7,7 @@ import {
 } from "./appearance";
 import {
   defaults,
+  tools,
   style,
   validTemplate,
   validStudies,
@@ -71,6 +72,14 @@ export function upgrade(body?: Partial<Pref>): Pref {
     body.favFrames?.join(",") === "1m,5m,15m,1h,4h,1d"
   )
     p.favFrames = defaults.favFrames;
+  p.toolStyles = Object.fromEntries(
+    Object.entries(p.toolStyles ?? {}).filter(
+      ([key, setting]) =>
+        tools.includes(key) &&
+        validTemplate({ kind: "drawing", title: key, body: setting }) &&
+        (!setting.frame || validFrame(setting.frame)),
+    ),
+  );
   p.schemaVersion = 2;
   p.cells = expand(p.cells);
   if (!grids.includes(p.count)) p.count = 1;

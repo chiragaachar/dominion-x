@@ -1,3 +1,4 @@
+import { PhoneSheet, PhoneDrawings, Scrubber, usePhone } from "./Mobile";
 import { toolIcon } from "./ToolIcons";
 import { toolGroups } from "./toolkit";
 import { Colour } from "./Colour";
@@ -7,7 +8,7 @@ import { initialPaper } from "./lab/simulation";
 import type { Feed as LabFeed } from "./lab/model";
 import { SquareCode, Wallet } from "lucide-react";
 const Workbench = lazy(() => import("./lab/Workbench"));
-import { positionStyle } from "./drawing";
+import { positionStyle, drawingSettings } from "./drawing";
 import { Floating, DrawingEditor } from "./Studio";
 import { Screener, type DailyMetrics } from "./Screener";
 import { ObjectTree, AnchorEditor } from "./ObjectTree";
@@ -20,6 +21,11 @@ import { applyLook, upgrade, layoutPatch, recentList } from "./workspace";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
   Star,
+  BringToFront,
+  SendToBack,
+  Bookmark,
+  Compass,
+  Share2,
   PaintBucket,
   Type,
   PencilLine,
@@ -92,6 +98,7 @@ import {
 } from "./Panels";
 import {
   defaults,
+  frames,
   groups,
   names,
   Pref,
@@ -367,6 +374,8 @@ export default function Terminal({
   user: User;
   logout: () => void;
 }) {
+  const phone = usePhone();
+  const [hub, setHub] = useState(false);
   const [launched, launch] = useState(false),
     [openProgram, requestProgram] = useState<{ id: string }>(),
     [dock, setDock] = useState(false),
@@ -414,6 +423,13 @@ export default function Terminal({
     [events, inbox] = useState<AlertEvent[]>([]),
     [custom, input] = useState(""),
     [day, date] = useState("");
+  useEffect(() => {
+    if (!phone) {
+      setHub(false);
+      showTools(false);
+    }
+    setFly(-1);
+  }, [phone]);
   const lastReplay = useRef(0);
   useEffect(() => {
     const end = replay?.end ?? 0;
@@ -449,7 +465,7 @@ export default function Terminal({
   const copied = useRef<{ item: Shape; symbol: string } | null>(null);
   const past = useRef<Record<string, Shape[][]>>({}),
     future = useRef<Record<string, Shape[][]>>({}),
-    shots = useRef<Record<number, () => void>>({});
+    shots = useRef<Record<number, (action?: "copy" | "share") => void>>({});
   const ranges = useRef<Record<number, (days: number) => boolean>>({});
   useEffect(() => {
     if (fly < 0) return;
@@ -501,7 +517,30 @@ export default function Terminal({
       ];
       future.current[symbol] = [];
     }
+    const edited = push && active && next.find((s) => s.id === active.id);
+    let remembered: Pref["toolStyles"] | undefined;
+    if (edited && active && edited !== active) {
+      const settings = drawingSettings(edited, edited.tool);
+      if (!sameValue(settings, drawingSettings(active, active.tool)))
+        remembered = { ...p.toolStyles, [edited.tool]: settings };
+      // The existing explicit position preset also applies to the other
+      // direction, even if it already has its own remembered appearance.
+      if (style?.detail?.position && edited.tool.endsWith("position")) {
+        const other =
+          edited.tool === "Long position" ? "Short position" : "Long position";
+        const target = p.toolStyles[other];
+        if (target)
+          remembered = {
+            ...(remembered ?? p.toolStyles),
+            [other]: {
+              ...target,
+              detail: { ...target.detail, position: style.detail.position },
+            },
+          };
+      }
+    }
     update({
+      ...(remembered ? { toolStyles: remembered } : {}),
       draw: { ...p.draw, [symbol]: next },
       ...(style ? { style } : {}),
     });
@@ -1061,6 +1100,15 @@ export default function Terminal({
                       <b>
                         <Coin symbol={s} />
                         {s}
+                        {phone && (
+                          <small>
+                            {price
+                              ? names[symbols.indexOf(s)]
+                              : replay
+                                ? "Replay"
+                                : state(s)}
+                          </small>
+                        )}
                       </b>
                       <span>{price ? compactQuote(price.price, s) : "—"}</span>
                       {quotesView ? (
@@ -1233,6 +1281,17 @@ export default function Terminal({
                 }
               />
             )}
+            {active && p.toolStyles[active.tool] && (
+              <button
+                onClick={() => {
+                  const toolStyles = { ...p.toolStyles };
+                  delete toolStyles[active.tool];
+                  update({ toolStyles });
+                }}
+              >
+                Forget saved style for {active.tool}
+              </button>
+            )}
             <h3>
               {symbol} · {visibleShapes.length} drawings
             </h3>
@@ -1396,120 +1455,313 @@ export default function Terminal({
       </div>
     </>
   );
+  function fullscreen() {
+    showMore(false);
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else if (document.documentElement.requestFullscreen)
+      void document.documentElement
+        .requestFullscreen()
+        .catch(() => notice("Use Add to Home Screen for full-screen viewing"));
+    else notice("Use Add to Home Screen for full-screen viewing");
+  }
+  const backToChart = () => {
+    open("");
+    sidebar(false);
+    setDock(false);
+    setHub(false);
+    showTools(false);
+  };
+  const openHub = () => {
+    backToChart();
+    setHub(true);
+  };
+  const hubAction = (title: string, icon: typeof Bell, fn?: () => void) =>
+    entry(title, icon, () => {
+      setHub(false);
+      if (fn) fn();
+      else open(title);
+    });
+  const pickStyle = () => {
+    browse("chart");
+    open("Templates");
+  };
+  const capture = () => shots.current[index]?.();
   return (
     <main className={"terminal " + (design.theme === "Light" ? "light" : "")}>
-      <header>
-        <div className="word" title="Dominion X">
-          <img src="/mark.svg" width="26" alt="" />
-          DOMINION <em>X</em>
-        </div>
-        <button
-          className="symbol"
-          title="Symbol search"
-          onClick={() => symbolSearch()}
-        >
-          <Search />
-          {symbol}
-          <ChevronDown />
-        </button>
-        <div className="favs">
-          {p.favFrames.map((f) => (
+      {phone ? (
+        <>
+          <header className="chartActions" aria-label="Chart actions">
+            <Scrubber
+              symbol
+              title="Symbol search"
+              value={symbol}
+              items={customList?.items.length ? customList.items : symbols}
+              choose={(symbol) => setCell({ symbol })}
+              open={() => symbolSearch()}
+            />
+            <Scrubber
+              title="Intervals"
+              value={cell.frame}
+              items={p.favFrames.length ? p.favFrames : frames}
+              choose={(frame) => setCell({ frame })}
+              open={() => toggle("Intervals")}
+            />
             <button
-              key={f}
-              className={f === cell.frame ? "on" : ""}
-              onClick={() => setCell({ frame: f })}
+              title="Drawing tools"
+              aria-label="Drawing tools"
+              aria-expanded={mobileTools}
+              className={tool !== "Cursor" ? "on" : ""}
+              onClick={() => {
+                backToChart();
+                showTools(true);
+              }}
             >
-              {({ "1d": "D", "1w": "W", "1M": "M" } as Record<string, string>)[
-                f
-              ] ?? f}
+              <PencilLine />
             </button>
-          ))}
-        </div>
-        <button title="Intervals" onClick={() => toggle("Intervals")}>
-          <span
-            className={
-              p.favFrames.includes(cell.frame)
-                ? "duplicateFrame"
-                : "uniqueFrame"
-            }
+            {entry("Indicators", ChartNoAxesCombined, () => showStudies())}
+            {entry("More tools", Ellipsis, openHub)}
+            <div className="phoneHistory">
+              {entry("Undo", Undo2, () => undo())}
+              {entry("Redo", Redo2, () => undo(true))}
+              {entry("Fullscreen", Maximize, fullscreen)}
+              {entry("Image options", Share2, () => {
+                backToChart();
+                open("Image options");
+              })}
+            </div>
+          </header>
+          <nav className="rail phoneTabs" aria-label="Workspace">
+            {entry(
+              "Watchlist",
+              Bookmark,
+              () => {
+                backToChart();
+                sidebar(!watch);
+              },
+              watch,
+            )}
+            {entry(
+              "Chart",
+              ChartCandlestick,
+              backToChart,
+              !watch && !panel && !dock && !hub,
+            )}
+            {entry("Explore", Compass, openHub, hub)}
+            <button
+              title="Script and strategy tools"
+              aria-label="Script and strategy tools"
+              className={dock ? "on" : ""}
+              onClick={() => {
+                backToChart();
+                if (!dock) showLab("Pine editor");
+              }}
+            >
+              <SquareCode />
+              Scripts
+            </button>
+            {entry("Profile", UserRound, () => {
+              backToChart();
+              if (panel !== "Profile") open("Profile");
+            })}
+          </nav>
+          {hub && (
+            <PhoneSheet title="Analysis hub" close={() => setHub(false)}>
+              <div className="sheetBody">
+                <div className="tileGrid hubGrid">
+                  {!replay && !pick && hubAction("Layout", Grid2x2)}
+                  {hubAction("Save layout", Save, () => {
+                    browse("layout");
+                    open("Templates");
+                  })}
+                  {hubAction("Chart settings", Gear, () => open("Settings"))}
+                  {hubAction("Templates", LibraryBig, pickStyle)}
+                  {hubAction("Screenshot", Camera, capture)}
+                  {hubAction("Full screen", Maximize, fullscreen)}
+                </div>
+                <h3>Tools</h3>
+                <div className="tileGrid hubGrid">
+                  {hubAction("Add indicators", ChartNoAxesCombined, () =>
+                    showStudies(),
+                  )}
+                  {user.can_alert && hubAction("Alerts", Bell)}
+                  {!replay && !pick && hubAction("Replay", Rewind)}
+                  <label className="typeTile">
+                    <ChartCandlestick />
+                    Chart type
+                    <select
+                      title="Chart type"
+                      value={cell.type}
+                      onChange={(e) => {
+                        setCell({ type: e.target.value });
+                        setHub(false);
+                      }}
+                    >
+                      <Options items={chartTypes} />
+                    </select>
+                  </label>
+                  {hubAction("Object tree", Layers3, () => open("Drawings"))}
+                  {hubAction("Go to date", CalendarDays)}
+                  {hubAction("Data window", Table2, () =>
+                    inspectData(!inspect),
+                  )}
+                  {hubAction("Paper trading", Wallet, () =>
+                    showLab("Paper trading"),
+                  )}
+                  {hubAction("Pine editor", SquareCode, () =>
+                    showLab("Pine editor"),
+                  )}
+                </div>
+                <h3>Markets</h3>
+                <div className="tileGrid hubGrid">
+                  {!replay && !pick && hubAction("Screener", Filter)}
+                  {hubAction("Calendar", CalendarDays)}
+                  {hubAction("News", Newspaper)}
+                  {hubAction("Sessions", Clock3)}
+                  {hubAction("Shortcuts", Keyboard)}
+                  {user.role === "admin" && hubAction("Administration", Users)}
+                </div>
+                <p className="syncInfo">
+                  {status} · {p.zone}
+                </p>
+              </div>
+            </PhoneSheet>
+          )}
+          {mobileTools && (
+            <PhoneDrawings
+              {...{ p, update, tool, locked, hidden }}
+              choose={selectTool}
+              close={() => showTools(false)}
+              toggleLock={() => {
+                selectTool("Cursor");
+                lock(!locked);
+              }}
+              toggleHidden={() => {
+                selectTool("Cursor");
+                hide(!hidden);
+              }}
+              tree={() => {
+                showTools(false);
+                open("Drawings");
+              }}
+              remove={
+                active && !active.locked && !locked
+                  ? () => {
+                      showTools(false);
+                      remove();
+                    }
+                  : undefined
+              }
+            />
+          )}
+        </>
+      ) : (
+        <header>
+          <div className="word" title="Dominion X">
+            <img src="/mark.svg" width="26" alt="" />
+            DOMINION <em>X</em>
+          </div>
+          <button
+            className="symbol"
+            title="Symbol search"
+            onClick={() => symbolSearch()}
           >
-            {cell.frame}
-          </span>
-          <ChevronDown />
-        </button>
-        <label className="chartType">
-          <ChartCandlestick />
-          <select
-            title="Chart type"
-            value={cell.type}
-            onChange={(e) => setCell({ type: e.target.value })}
+            <Search />
+            {symbol}
+            <ChevronDown />
+          </button>
+          <div className="favs">
+            {p.favFrames.map((f) => (
+              <button
+                key={f}
+                className={f === cell.frame ? "on" : ""}
+                onClick={() => setCell({ frame: f })}
+              >
+                {(
+                  { "1d": "D", "1w": "W", "1M": "M" } as Record<string, string>
+                )[f] ?? f}
+              </button>
+            ))}
+          </div>
+          <button title="Intervals" onClick={() => toggle("Intervals")}>
+            <span
+              className={
+                p.favFrames.includes(cell.frame)
+                  ? "duplicateFrame"
+                  : "uniqueFrame"
+              }
+            >
+              {cell.frame}
+            </span>
+            <ChevronDown />
+          </button>
+          <label className="chartType">
+            <ChartCandlestick />
+            <select
+              title="Chart type"
+              value={cell.type}
+              onChange={(e) => setCell({ type: e.target.value })}
+            >
+              <Options items={chartTypes} />
+            </select>
+          </label>
+          <button title="Indicators" onClick={() => showStudies()}>
+            <ChartNoAxesCombined />
+            <span>Indicators</span>
+          </button>
+          {user.can_alert && (
+            <button className="topAlert" onClick={() => toggle("Alerts")}>
+              <AlarmClockPlus />
+              Alert
+            </button>
+          )}
+          {!replay && (
+            <button title="Replay" onClick={() => toggle("Replay")}>
+              <Rewind />
+              <span>Replay</span>
+            </button>
+          )}
+          <div className="historyTools">
+            {entry("Undo", Undo2, () => undo())}
+            {entry("Redo", Redo2, () => undo(true))}
+          </div>
+          <div className="spacer" />
+          {!replay && entry("Layout", Grid2x2)}
+          <button
+            title="More tools"
+            aria-label="More tools"
+            aria-expanded={more}
+            className="moreTools"
+            onClick={() => showMore(!more)}
           >
-            <Options items={chartTypes} />
-          </select>
-        </label>
-        <button title="Indicators" onClick={() => showStudies()}>
-          <ChartNoAxesCombined />
-          <span>Indicators</span>
-        </button>
-        {user.can_alert && (
-          <button className="topAlert" onClick={() => toggle("Alerts")}>
-            <AlarmClockPlus />
-            Alert
+            <Ellipsis />
           </button>
-        )}
-        {!replay && (
-          <button title="Replay" onClick={() => toggle("Replay")}>
-            <Rewind />
-            <span>Replay</span>
-          </button>
-        )}
-        <div className="historyTools">
-          {entry("Undo", Undo2, () => undo())}
-          {entry("Redo", Redo2, () => undo(true))}
-        </div>
-        <div className="spacer" />
-        {!replay && entry("Layout", Grid2x2)}
-        <button
-          title="More tools"
-          aria-label="More tools"
-          aria-expanded={more}
-          className="moreTools"
-          onClick={() => showMore(!more)}
-        >
-          <Ellipsis />
-        </button>
-        <div className={"extraTools" + (more ? " expanded" : "")}>
-          {entry("Shortcuts", Keyboard, () => {
-            showMore(false);
-            toggle("Shortcuts");
-          })}
-          {entry("Chart settings", Gear, () => {
-            showMore(false);
-            toggle("Settings");
-          })}
-          {entry("Save layout", Save, () => {
-            browse("layout");
-            open("Templates");
-            showMore(false);
-          })}
-          {entry("Templates", LibraryBig, () => {
-            browse("chart");
-            showMore(false);
-            toggle("Templates");
-          })}
-          {entry("Screenshot", Camera, () => {
-            showMore(false);
-            shots.current[index]?.();
-          })}
-          {entry("Fullscreen", Maximize, () => {
-            showMore(false);
-            if (document.fullscreenElement) void document.exitFullscreen();
-            else if (document.documentElement.requestFullscreen)
-              void document.documentElement.requestFullscreen();
-            else notice("Use Add to Home Screen for full-screen viewing");
-          })}
-        </div>
-      </header>
+          <div className={"extraTools" + (more ? " expanded" : "")}>
+            {entry("Shortcuts", Keyboard, () => {
+              showMore(false);
+              toggle("Shortcuts");
+            })}
+            {entry("Chart settings", Gear, () => {
+              showMore(false);
+              toggle("Settings");
+            })}
+            {entry("Save layout", Save, () => {
+              browse("layout");
+              open("Templates");
+              showMore(false);
+            })}
+            {entry("Templates", LibraryBig, () => {
+              browse("chart");
+              showMore(false);
+              toggle("Templates");
+            })}
+            {entry("Screenshot", Camera, () => {
+              showMore(false);
+              shots.current[index]?.();
+            })}
+            {entry("Fullscreen", Maximize, fullscreen)}
+          </div>
+        </header>
+      )}
       {(replay || pick) && (
         <div className="playback">
           {replay ? (
@@ -1569,97 +1821,96 @@ export default function Terminal({
         </div>
       )}
       <div className="workspace">
-        <nav
-          aria-label="Drawing toolbar"
-          className={"tools" + (mobileTools ? " shown" : "")}
-        >
-          {toolSets.map((ids, k) => {
-            const j = ids.includes(tool) ? tool : ids[0];
-            return (
-              <div className="toolset" key={k}>
-                {entry(j, toolIcon(j), () => selectTool(j), tool === j)}
-                {ids.length > 1 && (
-                  <button
-                    className="expandTools"
-                    aria-label={toolGroups[k].name + " tools"}
-                    aria-expanded={fly === k}
-                    onClick={() => setFly(fly === k ? -1 : k)}
-                  >
-                    <ChevronDown />
-                  </button>
-                )}
-              </div>
-            );
-          })}
-          <hr />
-          {entry(
-            "Measure",
-            Ruler,
-            () => selectTool("Measure"),
-            tool === "Measure",
-          )}
-          <div className="toolset">
+        {!phone && (
+          <nav aria-label="Drawing toolbar" className="tools">
+            {toolSets.map((ids, k) => {
+              const j = ids.includes(tool) ? tool : ids[0];
+              return (
+                <div className="toolset" key={k}>
+                  {entry(j, toolIcon(j), () => selectTool(j), tool === j)}
+                  {ids.length > 1 && (
+                    <button
+                      className="expandTools"
+                      aria-label={toolGroups[k].name + " tools"}
+                      aria-expanded={fly === k}
+                      onClick={() => setFly(fly === k ? -1 : k)}
+                    >
+                      <ChevronDown />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            <hr />
             {entry(
-              "Magnet",
-              Magnet,
-              () => update({ magnetMode: magnet ? "Off" : "Weak" }),
-              magnet,
+              "Measure",
+              Ruler,
+              () => selectTool("Measure"),
+              tool === "Measure",
             )}
+            <div className="toolset">
+              {entry(
+                "Magnet",
+                Magnet,
+                () => update({ magnetMode: magnet ? "Off" : "Weak" }),
+                magnet,
+              )}
+              <button
+                className="expandTools"
+                aria-label="Magnet options"
+                aria-expanded={fly === 8}
+                onClick={() => setFly(fly === 8 ? -1 : 8)}
+              >
+                <ChevronDown />
+              </button>
+            </div>
+            {entry(
+              "Stay in drawing mode",
+              Repeat2,
+              () => update({ keepDrawing: !p.keepDrawing }),
+              p.keepDrawing,
+            )}
+            {entry(
+              "Lock all",
+              locked ? Unlock : Lock,
+              () => {
+                selectTool("Cursor");
+                lock(!locked);
+              },
+              locked,
+            )}
+            {entry(
+              "Hide drawings",
+              hidden ? EyeOff : Eye,
+              () => {
+                selectTool("Cursor");
+                hide(!hidden);
+              },
+              hidden,
+            )}
+            {entry("Drawings", SlidersHorizontal)}
             <button
-              className="expandTools"
-              aria-label="Magnet options"
-              aria-expanded={fly === 8}
-              onClick={() => setFly(fly === 8 ? -1 : 8)}
+              title="Remove selection"
+              disabled={!active || active.locked || locked}
+              onClick={remove}
             >
-              <ChevronDown />
+              <Trash2 />
             </button>
-          </div>
-          {entry(
-            "Stay in drawing mode",
-            Repeat2,
-            () => update({ keepDrawing: !p.keepDrawing }),
-            p.keepDrawing,
-          )}
-          {entry(
-            "Lock all",
-            locked ? Unlock : Lock,
-            () => {
-              selectTool("Cursor");
-              lock(!locked);
-            },
-            locked,
-          )}
-          {entry(
-            "Hide drawings",
-            hidden ? EyeOff : Eye,
-            () => {
-              selectTool("Cursor");
-              hide(!hidden);
-            },
-            hidden,
-          )}
-          {entry("Drawings", SlidersHorizontal)}
-          <button
-            title="Remove selection"
-            disabled={!active || active.locked || locked}
-            onClick={remove}
-          >
-            <Trash2 />
-          </button>
-          <div className="starToggle">
-            {entry(
-              "Show favorite tools",
-              Star,
-              () => update({ showFavorites: !p.showFavorites }),
-              p.showFavorites,
-            )}
-          </div>
-          <div className="mobileHistory">
-            {entry("Undo drawing", Undo2, () => undo())}
-            {entry("Redo drawing", Redo2, () => undo(true))}
-          </div>
-        </nav>
-        {fly >= 0 && (
+            <div className="starToggle">
+              {entry(
+                "Show favorite tools",
+                Star,
+                () => update({ showFavorites: !p.showFavorites }),
+                p.showFavorites,
+              )}
+            </div>
+            <div className="mobileHistory">
+              {entry("Undo drawing", Undo2, () => undo())}
+              {entry("Redo drawing", Redo2, () => undo(true))}
+            </div>
+          </nav>
+        )}
+        {!phone && fly >= 0 && (
           <div
             className="toolMenu"
             style={{
@@ -1731,25 +1982,37 @@ export default function Terminal({
                 })}
           </div>
         )}
-        {p.showFavorites && !panel && !pick && !hidden && !locked && (
-          <Floating
-            name="Favorite drawing tools"
-            spot={p.favoriteSpot}
-            save={(favoriteSpot) => update({ favoriteSpot })}
-          >
-            {["Cursor", ...p.favoriteTools]
-              .filter((v) => allTools.includes(v) || v === "Measure")
-              .map((v) =>
-                entry(
-                  "Favorite tool · " + v,
-                  v === "Measure" ? Ruler : toolIcon(v),
-                  () => selectTool(v),
-                  tool === v,
-                ),
-              )}
-          </Floating>
-        )}
+        {p.showFavorites &&
+          !(phone && watch) &&
+          !panel &&
+          !pick &&
+          !hidden &&
+          !locked && (
+            <Floating
+              name="Favorite drawing tools"
+              spot={phone ? p.phoneFavoriteSpot : p.favoriteSpot}
+              save={(favoriteSpot) =>
+                update(
+                  phone
+                    ? { phoneFavoriteSpot: favoriteSpot }
+                    : { favoriteSpot },
+                )
+              }
+            >
+              {["Cursor", ...p.favoriteTools]
+                .filter((v) => allTools.includes(v) || v === "Measure")
+                .map((v) =>
+                  entry(
+                    "Favorite tool · " + v,
+                    v === "Measure" ? Ruler : toolIcon(v),
+                    () => selectTool(v),
+                    tool === v,
+                  ),
+                )}
+            </Floating>
+          )}
         {active &&
+          !(phone && watch) &&
           !active.hidden &&
           (!active.frame || active.frame === cell.frame) &&
           !hidden &&
@@ -1758,8 +2021,10 @@ export default function Terminal({
             <Floating
               name="Selected drawing"
               editor
-              spot={p.editorSpot}
-              save={(editorSpot) => update({ editorSpot })}
+              spot={phone ? p.phoneEditorSpot : p.editorSpot}
+              save={(editorSpot) =>
+                update(phone ? { phoneEditorSpot: editorSpot } : { editorSpot })
+              }
             >
               {entry("Drawing templates", Layers3, () => {
                 browse("drawing");
@@ -1899,7 +2164,11 @@ export default function Terminal({
               >
                 <Trash2 />
               </button>
-              {entry("Duplicate drawing", Copy, () => duplicate(active))}
+              {phone
+                ? entry("Drawing actions", Ellipsis, () =>
+                    open("Drawing actions"),
+                  )
+                : entry("Duplicate drawing", Copy, () => duplicate(active))}
               {entry("Deselect drawing", X, () => selectTool("Cursor"))}
             </Floating>
           )}
@@ -1927,6 +2196,7 @@ export default function Terminal({
                     replay ? "replay" : "current",
                   ].join("-")}
                   index={j}
+                  phone={phone}
                   publish={launched && !replay ? publish : undefined}
                   openLab={() => {
                     activate(j);
@@ -2078,69 +2348,193 @@ export default function Terminal({
             </section>
           </aside>
         )}
-        <nav className="rail">
-          <button
-            title="Drawing tools"
-            aria-expanded={mobileTools}
-            className={
-              "phoneDraw" + (mobileTools || tool !== "Cursor" ? " on" : "")
-            }
-            onClick={() => {
-              open("");
-              sidebar(false);
-              showTools(!mobileTools);
-            }}
-          >
-            <Ruler />
-          </button>
-          {entry(
-            "Watchlist",
-            PanelsTopLeft,
-            () => {
-              open("");
-              sidebar(!watch);
-            },
-            watch,
-          )}
-          {entry(
-            "Script and strategy tools",
-            SquareCode,
-            () =>
-              dock && tab !== "Paper trading"
-                ? setDock(false)
-                : showLab("Pine editor"),
-            dock && tab !== "Paper trading",
-          )}
-          {entry(
-            "Paper trading",
-            Wallet,
-            () =>
-              dock && tab === "Paper trading"
-                ? setDock(false)
-                : showLab("Paper trading"),
-            dock && tab === "Paper trading",
-          )}
-          {user.can_alert && entry("Alerts", Bell)}
-          {!replay && !pick && entry("Screener", Filter)}
-          {entry("Calendar", CalendarDays)}
-          {entry("News", Newspaper)}
-          {entry("Sessions", Clock3)}
-          {entry(
-            "Data window",
-            Table2,
-            () => {
-              open("");
-              sidebar(false);
-              inspectData(!inspect);
-            },
-            inspect,
-          )}
-          {entry("Drawings", Layers3)}
-          {entry("Settings", Settings2)}
-          {user.role === "admin" && entry("Administration", Users)}
-          {entry("Profile", UserRound)}
-        </nav>
-        {panel === "Go to date" ? (
+        {!phone && (
+          <nav className="rail">
+            {entry(
+              "Watchlist",
+              PanelsTopLeft,
+              () => {
+                open("");
+                sidebar(!watch);
+              },
+              watch,
+            )}
+            {entry(
+              "Script and strategy tools",
+              SquareCode,
+              () =>
+                dock && tab !== "Paper trading"
+                  ? setDock(false)
+                  : showLab("Pine editor"),
+              dock && tab !== "Paper trading",
+            )}
+            {entry(
+              "Paper trading",
+              Wallet,
+              () =>
+                dock && tab === "Paper trading"
+                  ? setDock(false)
+                  : showLab("Paper trading"),
+              dock && tab === "Paper trading",
+            )}
+            {user.can_alert && entry("Alerts", Bell)}
+            {!replay && !pick && entry("Screener", Filter)}
+            {entry("Calendar", CalendarDays)}
+            {entry("News", Newspaper)}
+            {entry("Sessions", Clock3)}
+            {entry(
+              "Data window",
+              Table2,
+              () => {
+                open("");
+                sidebar(false);
+                inspectData(!inspect);
+              },
+              inspect,
+            )}
+            {entry("Drawings", Layers3)}
+            {entry("Settings", Settings2)}
+            {user.role === "admin" && entry("Administration", Users)}
+            {entry("Profile", UserRound)}
+          </nav>
+        )}
+        {panel === "Drawing actions" && active ? (
+          <PhoneSheet title={active.name || active.tool} close={() => open("")}>
+            <div className="sheetBody imageChoices">
+              <button
+                onClick={() => {
+                  browse("drawing");
+                  open("Templates");
+                }}
+              >
+                <LibraryBig />
+                Drawing templates
+              </button>
+              <button onClick={() => open("Drawings")}>
+                <Layers3 />
+                Object tree
+              </button>
+              {!locked && (
+                <>
+                  {!active.locked && (
+                    <>
+                      <button onClick={() => open("Object settings")}>
+                        <Gear />
+                        Settings and visibility
+                      </button>
+                      {shapes.at(-1) !== active && (
+                        <button
+                          onClick={() => {
+                            save([
+                              ...shapes.filter((d) => d !== active),
+                              active,
+                            ]);
+                            open("");
+                          }}
+                        >
+                          <BringToFront />
+                          Bring to front
+                        </button>
+                      )}
+                      {shapes[0] !== active && (
+                        <button
+                          onClick={() => {
+                            save([
+                              active,
+                              ...shapes.filter((d) => d !== active),
+                            ]);
+                            open("");
+                          }}
+                        >
+                          <SendToBack />
+                          Send to back
+                        </button>
+                      )}
+                    </>
+                  )}
+                  <button
+                    onClick={() => {
+                      duplicate(active);
+                      open("");
+                    }}
+                  >
+                    <Copy />
+                    Duplicate drawing
+                  </button>
+                  <button
+                    onClick={() => {
+                      amend({ locked: !active.locked });
+                      open("");
+                    }}
+                  >
+                    {active.locked ? <Unlock /> : <Lock />}
+                    {active.locked ? "Unlock" : "Lock"}
+                  </button>
+                  {!active.locked && (
+                    <>
+                      <button
+                        onClick={() => {
+                          amend({ hidden: true });
+                          selectTool("Cursor");
+                          open("");
+                        }}
+                      >
+                        <EyeOff />
+                        Hide drawing
+                      </button>
+                      <button
+                        onClick={() => {
+                          remove();
+                          open("");
+                        }}
+                      >
+                        <Trash2 />
+                        Remove drawing
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+          </PhoneSheet>
+        ) : panel === "Image options" ? (
+          <PhoneSheet title="Chart image" close={() => open("")}>
+            <div className="sheetBody imageChoices">
+              <button
+                onClick={() => {
+                  open("");
+                  capture();
+                }}
+              >
+                <Camera />
+                Save chart image
+              </button>
+              {typeof ClipboardItem !== "undefined" &&
+                typeof navigator.clipboard?.write === "function" && (
+                  <button
+                    onClick={() => {
+                      open("");
+                      shots.current[index]?.("copy");
+                    }}
+                  >
+                    <Copy />
+                    Copy chart image
+                  </button>
+                )}
+              {typeof navigator.share === "function" && (
+                <button
+                  onClick={() => {
+                    open("");
+                    shots.current[index]?.("share");
+                  }}
+                >
+                  <Share2 />
+                  Share chart image
+                </button>
+              )}
+            </div>
+          </PhoneSheet>
+        ) : panel === "Go to date" ? (
           <Picker title="Go to date" close={() => open("")}>
             <form
               className="jumpForm"
@@ -2300,7 +2694,7 @@ export default function Terminal({
           </Suspense>
         </div>
       )}
-      <footer>
+      <footer className={review || status.includes("fail") ? "attention" : ""}>
         <div className="ranges">
           {[1, 5, 30, 90, 180, -1, 365, 1825, 0].map((d, k) => (
             <button

@@ -77,6 +77,7 @@ import {
   drawing,
   dist,
   newDrawing,
+  styleForTool,
   snap,
   stretch,
   XY,
@@ -98,6 +99,7 @@ export type Replay = {
   speed: number;
 };
 type Props = {
+  phone: boolean;
   book?: Book;
   openTree: () => void;
   openTemplates: () => void;
@@ -134,7 +136,7 @@ type Props = {
   publish?: (data: Feed) => void;
   openLab: () => void;
   bindRange: (fn: (days: number) => boolean) => void;
-  register: (fn: () => void) => void;
+  register: (fn: (action?: "copy" | "share") => void) => void;
 };
 const ts = (t: number) => t as UTCTimestamp;
 const bus = typeof window !== "undefined" ? new EventTarget() : null;
@@ -153,7 +155,8 @@ export default function Chart(props: Props) {
     [hover, setHover] = useState<Bar>(),
     [ready, setReady] = useState(0),
     [issue, setIssue] = useState("");
-  const [collapsed, collapse] = useState(false);
+  const [folded, collapse] = useState<boolean>();
+  const collapsed = folded ?? props.phone;
   const [context, menu] = useState<{
     x: number;
     y: number;
@@ -211,7 +214,7 @@ export default function Chart(props: Props) {
     levels = useRef<HTMLDivElement>(null),
     timerLabel = useRef<HTMLElement>(null);
   const ruler = useRef<Shape | null>(null);
-  const screenshot = useRef(() => {});
+  const screenshot = useRef<(action?: "copy" | "share") => void>(() => {});
   const [digits, setDigits] = useState(5);
   const bars = useMemo(
     () => (replay ? replay.bars.slice(0, replay.end) : history),
@@ -238,6 +241,7 @@ export default function Chart(props: Props) {
       s: Shape;
       from: Point;
       handle: number;
+      pointerId: number;
       create: boolean;
       start: XY;
       awaiting?: boolean;
@@ -1017,6 +1021,17 @@ export default function Chart(props: Props) {
         });
     });
     const track = () => redraw();
+    // Pointer capture alone does not retarget TouchEvents. In particular,
+    // a touch that began on the chart surface still sends touchstart there.
+    const claimTouch = (e: TouchEvent) => {
+      if (!drag.current || drag.current.awaiting) return;
+      e.stopPropagation();
+      if (e.cancelable) e.preventDefault();
+    };
+    node.addEventListener("touchstart", claimTouch, {
+      capture: true,
+      passive: false,
+    });
     node.addEventListener("pointermove", track);
     node.addEventListener("wheel", track);
     live.current.bindRange((days) => {
@@ -1047,7 +1062,7 @@ export default function Chart(props: Props) {
       });
       return true;
     });
-    screenshot.current = () => {
+    screenshot.current = (action) => {
       paint();
       const shot = ch.takeScreenshot();
       const ctx = shot.getContext("2d")!;
@@ -1061,8 +1076,34 @@ export default function Chart(props: Props) {
         ctx.font = "bold 18px sans-serif";
         ctx.fillText("Dominion X · " + symbol + " · " + frame, 20, 30);
       }
+      const filename = symbol + "-" + frame + ".png";
+      if (action) {
+        const report = live.current.notify;
+        shot.toBlob(async (blob) => {
+          if (!blob) return report("Could not create chart image");
+          try {
+            if (action === "copy") {
+              await navigator.clipboard.write([
+                new ClipboardItem({ "image/png": blob }),
+              ]);
+              report("Chart image copied");
+            } else {
+              const files = [new File([blob], filename, { type: "image/png" })];
+              if (!navigator.canShare?.({ files }))
+                return report(
+                  "File sharing unavailable · save the image instead",
+                );
+              await navigator.share({ files });
+            }
+          } catch (error) {
+            if (!(error instanceof DOMException && error.name === "AbortError"))
+              report("Image access denied · save the image instead");
+          }
+        }, "image/png");
+        return;
+      }
       const link = document.createElement("a");
-      link.download = symbol + "-" + frame + ".png";
+      link.download = filename;
       link.href = shot.toDataURL();
       link.click();
     };
@@ -1070,6 +1111,7 @@ export default function Chart(props: Props) {
     return () => {
       cancelAnimationFrame(raf);
       observer.disconnect();
+      node.removeEventListener("touchstart", claimTouch, true);
       node.removeEventListener("pointermove", track);
       node.removeEventListener("wheel", track);
       bus?.removeEventListener("range", sync);
@@ -1544,6 +1586,7 @@ export default function Chart(props: Props) {
   useEffect(() => {
     repaint.current();
   }, [
+    p.draw,
     props.selected,
     props.hidden,
     active,
@@ -1574,11 +1617,6 @@ export default function Chart(props: Props) {
   function pos(e: React.PointerEvent) {
     const b = canvas.current!.getBoundingClientRect();
     return { x: e.clientX - b.left, y: e.clientY - b.top };
-  }
-  function styleForTool() {
-    return p.style.color === "#a0a0a0" && ["#ffffff", "#b7b7b7"].includes(p.bg)
-      ? { ...p.style, color: "#222222" }
-      : p.style;
   }
   function hoveredPlan(v: XY) {
     return shapes.findLast(
@@ -1645,13 +1683,13 @@ export default function Chart(props: Props) {
     if (draft.current.points.length < 2) draft.current = null;
     finish();
   }
-  function down(e: React.PointerEvent) {
+  function down(e: React.PointerEvent, hit?: Shape) {
     props.activate();
     if (e.button !== 0) return;
     if (!bars.length || props.locked || props.hidden || props.pick) return;
     const v = pos(e),
       q = point(v, props.magnet);
-    if (drag.current && !drag.current.awaiting) return;
+    if (!e.isPrimary || (drag.current && !drag.current.awaiting)) return;
     if (drag.current?.awaiting) {
       if (
         freePaths.includes(tool) &&
@@ -1681,11 +1719,15 @@ export default function Chart(props: Props) {
     }
     let s: Shape | undefined;
     if (tool === "Select" || (tool === "Cursor" && !measuring)) {
-      s = tool === "Cursor" ? hoveredPlan(v) : findDrawing(v);
+      s = hit ?? findDrawing(v);
       props.select(s?.id || "");
       if (!s || s.locked) return;
     } else {
-      s = newDrawing(measuring ? "Measure" : tool, q, styleForTool());
+      s = newDrawing(
+        measuring ? "Measure" : tool,
+        q,
+        styleForTool(p, measuring ? "Measure" : tool, frame),
+      );
       if (notes.includes(tool) && !s.label) {
         s.label =
           prompt(
@@ -1698,8 +1740,9 @@ export default function Chart(props: Props) {
         if (!s.label) return;
       }
     }
-    e.currentTarget.setPointerCapture(e.pointerId);
+    canvas.current!.setPointerCapture(e.pointerId);
     drag.current = {
+      pointerId: e.pointerId,
       s,
       from: q,
       anchor: 1,
@@ -1719,7 +1762,8 @@ export default function Chart(props: Props) {
   }
   function move(e: React.PointerEvent) {
     const d = drag.current;
-    if (!d || !draft.current) return;
+    if (!d || !draft.current || (!d.awaiting && d.pointerId !== e.pointerId))
+      return;
     const v = pos(e),
       q = point(v, props.magnet);
     if (
@@ -1773,7 +1817,8 @@ export default function Chart(props: Props) {
   }
   function end(e: React.PointerEvent) {
     const session = drag.current;
-    if (!session || session.awaiting) return;
+    if (!session || session.awaiting || session.pointerId !== e.pointerId)
+      return;
     if (
       session.create &&
       (session.s.points.length > 2 || freePaths.includes(tool)) &&
@@ -1890,7 +1935,11 @@ export default function Chart(props: Props) {
       .applyOptions({ autoScale: true });
   }
   function horizontal(at: Point) {
-    const line = newDrawing("Horizontal line", at, styleForTool());
+    const line = newDrawing(
+      "Horizontal line",
+      at,
+      styleForTool(p, "Horizontal line", frame),
+    );
     props.save([...shapes, line]);
     props.select(line.id);
   }
@@ -2159,13 +2208,21 @@ export default function Chart(props: Props) {
             !(e.target as Element).closest(".surface")
           )
             return;
-          const hit = hoveredPlan(pos(e));
+          // Claim the gesture before the chart's native listeners start a pan.
+          const point = pos(e);
+          const pane = chart.current!.paneSize();
+          if (
+            point.x < 0 ||
+            point.y < 0 ||
+            point.x >= pane.width ||
+            point.y >= pane.height
+          )
+            return;
+          const hit = findDrawing(point);
           if (!hit || hit.locked) return;
           e.stopPropagation();
           e.preventDefault();
-          down(e);
-          // The selection state enables the ink layer on the next render.
-          canvas.current!.setPointerCapture(e.pointerId);
+          down(e, hit);
         }}
         onPointerLeave={() => {
           if (plus.current) plus.current.style.visibility = "hidden";
@@ -2492,10 +2549,11 @@ export default function Chart(props: Props) {
                 ? "auto"
                 : "none",
           }}
-          onPointerDown={down}
+          onPointerDown={(e) => down(e)}
           onPointerMove={move}
           onPointerUp={end}
-          onPointerCancel={() => {
+          onPointerCancel={(e) => {
+            if (drag.current && drag.current.pointerId !== e.pointerId) return;
             markStep(0);
             drag.current = null;
             measure(false);
@@ -2615,7 +2673,7 @@ export default function Chart(props: Props) {
                 {collapsed ? (
                   <>
                     <ChevronDown />
-                    {cell.studies.length}
+                    {cell.studies.length + Number(!!custom.program)}
                   </>
                 ) : (
                   <ChevronUp />

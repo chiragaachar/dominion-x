@@ -44,3 +44,13 @@ Open the code icon on the rail or choose **Pine editor** in the desktop footer. 
 4. The floating strip has controls for line, text, target and stop colours. Click a swatch or type a six-digit hex code. Use **+** to keep a swatch in that open editor. Choose **Done** to close the panel.
 5. Open **Drawing settings → Style** and select **Graphite / pink** for a dark target and pink stop, or keep **Monochrome**. Set the account size and risk on **Inputs**. Tick **Use these colours and risk settings for new positions** and press **OK** to reuse them. **Always show statistics** keeps the measurements visible after deselecting. Choose **Coordinates** to enter the exact prices and timestamps.
 6. For a grey chart, choose **Chart settings → Canvas → Studio grey**, then return to **Symbol** to choose candle body, border and wick colours and opacity. Confirm with **OK**. The interface stays monochrome.
+
+## Phone chart and drawing settings · 28 December 2026
+
+- Tap the symbol or interval beneath the chart to search. Slide vertically on either control to preview the active watchlist or favorite intervals, then lift to switch. Swipe the action row sideways for undo, redo, fullscreen and image actions.
+- Tap the pencil to search the drawing categories. Stars manage favorites. The switch at the bottom toggles their chart toolbar. Pull up on the sheet header to expand it, or pull down to dismiss it. The Tools category contains the magnet, continuous drawing, lock and visibility controls.
+- Drag either floating bar by its dotted handle. Double-tap the handle to reset it. Phone and desktop bar locations are separate. Expand the study count below the symbol to manage studies.
+- Tap a drawing to edit it. Drag the body to translate it or a handle to resize. Tap clear space to deselect and drag the background to pan. The drawing actions menu has layer ordering, duplication and the object tree.
+- After changing appearance from the floating toolbar, or confirming the settings dialog, new drawings of that tool reuse the settings. Each tool has its own entry. An explicit shared position preset can still update both directions. To return a tool to the workspace default, select a drawing, open Object tree and use Forget saved style. Previously saved drawings stay intact.
+- Visibility restricted to one interval follows the current interval for a new drawing. Notes prompt for new content. Locks, hidden state, names, groups, coordinates and actual price levels stay with the original object.
+- Explore opens the analysis hub. The Scripts tab opens the existing workspace for scripts and simulations. Chart image sharing and clipboard actions depend on browser support and permission. Images are generated on the device.

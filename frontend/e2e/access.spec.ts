@@ -516,6 +516,7 @@ test("administrator can inspect availability and manage only member profiles", a
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const t = await fixture(page, "approved", "admin");
+  await page.getByTitle("More tools").click();
   await page.getByTitle("Administration", { exact: true }).click();
   const panel = page.locator(".panel");
   await expect(panel.locator(".monitor")).toContainText("Community data Off");
@@ -2200,4 +2201,182 @@ test("Minute tuple study loads earlier pages and draws time-anchored zones", asy
   ).toBeVisible();
   expect(t.sourceReads()).toBeGreaterThan(3);
   expect(t.errors).toEqual([]);
+});
+
+test("moving an unselected drawing keeps the panned candle viewport fixed", async ({
+  page,
+}) => {
+  const t = await fixture(page, "approved", "closed");
+  await expect(page.locator(".ohlc")).toBeVisible();
+  const box = (await page.locator(".ink").boundingBox())!;
+  const drag = async (x: number, y: number, dx: number, dy: number) => {
+    await page.mouse.move(box.x + x, box.y + y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + x + dx, box.y + y + dy, { steps: 8 });
+    await page.mouse.up();
+  };
+  const drawings = () =>
+    (t.body()?.draw as Record<string, import("../src/domain").Shape[]>)
+      ?.XAUUSD ?? [];
+  await drag(240, 250, 150, 0);
+  await page.getByTitle("Favorite tool · Rectangle").click();
+  await drag(120, 170, 180, 140);
+  await expect.poll(() => drawings().length).toBe(1);
+  await page.getByTitle("Deselect drawing").click();
+  const before = drawings()[0].points;
+  const surface = page.locator(".surface canvas").first();
+  const pixels = () =>
+    surface.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+  const original = await pixels();
+  await drag(210, 240, 70, 40);
+  await page.mouse.move(5, 5);
+  await expect
+    .poll(async () => (await pixels()) === original, { timeout: 3000 })
+    .toBe(true);
+  await expect
+    .poll(() => drawings()[0].points, { timeout: 3500 })
+    .not.toEqual(before);
+  expect(t.errors).toEqual([]);
+});
+
+test("last applied drawing settings survive a reload and stay independent by tool", async ({
+  page,
+}) => {
+  const t = await fixture(page, "approved", "closed");
+  await expect(page.locator(".ohlc")).toBeVisible();
+  const shapes = () =>
+    (t.body()?.draw as Record<string, import("../src/domain").Shape[]>)
+      ?.XAUUSD ?? [];
+  const place = async (name: string, x: number) => {
+    await page.getByTitle("Favorite tool · " + name).click();
+    const ink = page.locator(".ink");
+    await ink.click({ position: { x, y: 220 } });
+    await ink.click({ position: { x: x + 130, y: 370 } });
+    await expect(page.getByTitle("Drawing settings")).toBeVisible();
+  };
+  await place("Rectangle", 130);
+  await page.getByLabel("Drawing colour", { exact: true }).fill("#814267");
+  await page.getByLabel("Drawing thickness").selectOption("4");
+  await page.getByLabel("Drawing line style").selectOption("Dashed");
+  await page.getByTitle("Drawing settings").click();
+  await page.getByLabel("Middle line").uncheck();
+  await page.getByLabel("Background colour", { exact: true }).fill("#923871");
+  await page
+    .locator(".objectEditor input[type=range]")
+    .first()
+    .press("ArrowRight");
+  await page.getByRole("button", { name: "OK", exact: true }).click();
+  await expect.poll(() => shapes()[0]?.detail?.fill).toBe(18);
+  await place("Trend line", 290);
+  await expect(
+    page.getByLabel("Drawing colour", { exact: true }),
+  ).not.toHaveValue("#814267");
+  await page.getByLabel("Drawing colour", { exact: true }).fill("#efe109");
+  await expect.poll(() => shapes()[1]?.color).toBe("#efe109");
+  await page.reload();
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await place("Rectangle", 470);
+  await expect.poll(() => shapes()[2]?.color).toBe("#814267");
+  expect(shapes()[2]).toMatchObject({
+    width: 4,
+    dash: "Dashed",
+    detail: { midline: false, fill: 18, fillColor: "#923871" },
+  });
+  expect(shapes()[2].points).not.toEqual(shapes()[0].points);
+  await place("Trend line", 200);
+  await expect(page.getByLabel("Drawing colour", { exact: true })).toHaveValue(
+    "#efe109",
+  );
+  expect(t.errors).toEqual([]);
+});
+
+test.describe("phone touch gestures", () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 390, height: 844 },
+  });
+  test("touch drag moves the drawing without scrolling candles, and blank space pans", async ({
+    page,
+  }) => {
+    const t = await fixture(page, "approved", "closed");
+    await expect(page.locator(".ohlc")).toBeVisible();
+    const shapes = () =>
+      (t.body()?.draw as Record<string, import("../src/domain").Shape[]>)
+        ?.XAUUSD ?? [];
+    const client = await page.context().newCDPSession(page);
+    const swipe = async (x: number, y: number, dx: number, dy: number) => {
+      await client.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x, y }],
+      });
+      for (let i = 1; i <= 10; i++)
+        await client.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x: x + (dx * i) / 10, y: y + (dy * i) / 10 }],
+        });
+      await client.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
+      });
+    };
+    const b = (await page.locator(".ink").boundingBox())!;
+    await page.getByTitle("Favorite tool · Rectangle").tap();
+    await page.touchscreen.tap(b.x + 60, b.y + 210);
+    await page.touchscreen.tap(b.x + 220, b.y + 350);
+    await expect.poll(() => shapes().length).toBe(1);
+    if (process.env.DX_SHOTS)
+      await page.screenshot({ path: "/tmp/dx-selected.png" });
+    await page.getByTitle("Drawing actions").tap();
+    await expect(
+      page.getByText("Duplicate drawing", { exact: true }),
+    ).toBeVisible();
+    await page.getByLabel("Close Rectangle", { exact: true }).tap();
+    await page.touchscreen.tap(b.x + 60, b.y + 470);
+    await expect(page.locator(".drawingBar")).toHaveCount(0);
+    const before = shapes()[0].points;
+    const pixels = () =>
+      page
+        .locator(".surface canvas")
+        .first()
+        .evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+    const original = await pixels();
+    await swipe(b.x + 140, b.y + 280, 50, 50);
+    await expect
+      .poll(() => shapes()[0].points, { timeout: 4000 })
+      .not.toEqual(before);
+    expect((await pixels()) === original).toBe(true);
+    await page.touchscreen.tap(b.x + 60, b.y + 470);
+    await swipe(b.x + 70, b.y + 430, 120, 0);
+    await expect.poll(async () => (await pixels()) !== original).toBe(true);
+    const grip = page.getByLabel("Move favorites toolbar");
+    const g = (await grip.boundingBox())!;
+    await swipe(g.x + 8, g.y + 13, 2, 105);
+    await expect.poll(() => t.body()?.phoneFavoriteSpot).toBeTruthy();
+    await page.getByTitle("Drawing tools", { exact: true }).tap();
+    await page.getByLabel("Expand sheet", { exact: true }).tap();
+    await expect(
+      page.getByLabel("Reduce sheet", { exact: true }),
+    ).toBeVisible();
+    await page.getByLabel("Search drawings").fill("parallel");
+    await page
+      .getByRole("button", { name: "Parallel channel", exact: true })
+      .tap();
+    await expect(page.locator(".phoneSheet")).toHaveCount(0);
+    await page.getByTitle("More tools").tap();
+    if (process.env.DX_SHOTS)
+      await page.screenshot({ path: "/tmp/dx-hub.png" });
+    await page.getByTitle("Chart settings").tap();
+    await expect(page.getByLabel("Bullish body")).toBeVisible();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    for (const title of ["Intervals", "Symbol search"]) {
+      const picker = page.getByTitle(title, { exact: true });
+      const v = await picker.innerText();
+      const r = (await picker.boundingBox())!;
+      await swipe(r.x + 18, r.y + 20, 0, -32);
+      await expect(picker).not.toHaveText(v);
+      await expect(page.locator(".wheelPreview")).toHaveCount(0);
+    }
+    expect(t.errors).toEqual([]);
+  });
 });

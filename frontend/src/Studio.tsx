@@ -56,10 +56,13 @@ export function Floating({
   function limit(s: Spot) {
     return {
       x: Math.max(0, Math.min(s.x, box.screen - box.width)),
-      y: Math.max(0, Math.min(s.y, box.tall - box.height)),
+      y: Math.max(
+        0,
+        Math.min(s.y, box.tall - box.height - (box.screen <= 700 ? 108 : 0)),
+      ),
     };
   }
-  const place = loc && box.screen > 700 ? limit(loc) : null;
+  const place = loc ? limit(loc) : null;
   return (
     <div
       ref={ref}

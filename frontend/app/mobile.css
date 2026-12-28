@@ -1,0 +1,705 @@
+/* Phone workspace: chart, horizontal action strip, persistent destinations. */
+@media (max-width: 700px) {
+  .terminal {
+    --tab-height: calc(56px + env(safe-area-inset-bottom, 0px));
+  }
+  .terminal .workspace {
+    padding-bottom: 0;
+    min-width: 0;
+  }
+  .terminal header.chartActions {
+    order: 5;
+    overflow-x: auto;
+    height: 46px;
+    padding: 0 5px;
+    background: var(--inverse);
+    border-block: 1px solid var(--edge);
+    gap: 2px;
+    scrollbar-width: none;
+    overscroll-behavior: contain;
+  }
+  .terminal header.chartActions button {
+    flex-shrink: 0;
+    justify-content: center;
+    height: 40px;
+    min-width: 40px;
+    padding: 0 8px;
+    gap: 0;
+    font-size: 13px;
+    color: var(--text);
+    font-weight: 500;
+  }
+  .terminal header.chartActions .scrub {
+    touch-action: pan-x;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .terminal header.chartActions .scrub span {
+    display: inline;
+  }
+  .terminal header.chartActions .instrumentPick {
+    font-weight: 650;
+    min-width: 76px;
+  }
+  .terminal header.chartActions .intervalPick {
+    min-width: 46px;
+  }
+  .terminal header.chartActions svg {
+    width: 20px;
+    height: 20px;
+    stroke-width: 1.6;
+  }
+  .terminal .phoneHistory {
+    display: flex;
+    align-items: center;
+    padding-left: 4px;
+    border-left: 1px solid var(--edge);
+  }
+  .terminal .rail.phoneTabs {
+    order: 6;
+    position: static;
+    display: grid;
+    flex: none;
+    grid-template-columns: repeat(5, 1fr);
+    align-items: start;
+    padding: 0 0 env(safe-area-inset-bottom, 0px);
+    height: var(--tab-height);
+    background: var(--inverse);
+    border: 0;
+    overflow: visible;
+  }
+  .terminal .rail.phoneTabs button {
+    display: flex;
+    align-items: center;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 52px;
+    color: var(--muted);
+    background: none;
+    font-size: 10px;
+    line-height: 1.2;
+    padding: 2px 0;
+    gap: 4px;
+    font-weight: 500;
+    border: 0;
+    margin: 0;
+  }
+  .phoneTabs button:not([title="Script and strategy tools"])::after,
+  .hubGrid button::after {
+    content: attr(title);
+  }
+  .terminal .rail.phoneTabs button.on {
+    color: var(--text);
+    font-weight: 650;
+  }
+  .terminal .rail.phoneTabs svg {
+    height: 23px;
+    width: 23px;
+    stroke-width: 1.5;
+    padding: 1px;
+  }
+  .terminal .rail.phoneTabs button.on svg {
+    background: var(--text);
+    color: var(--inverse);
+    border-radius: 5px;
+    padding: 3px;
+  }
+  .terminal footer:not(.attention) {
+    display: none;
+  }
+  .terminal footer.attention {
+    display: flex;
+    overflow-x: auto;
+  }
+  .terminal footer.attention .ranges,
+  .terminal footer.attention .labLinks {
+    display: none;
+  }
+  .terminal .workspace .watch,
+  .terminal .workspace .panel:not(.layoutPicker, .intervalPicker) {
+    inset: 0;
+    width: 100%;
+    border: 0;
+    background: var(--inverse);
+  }
+  .terminal .workspace .watch {
+    position: fixed;
+    bottom: var(--tab-height);
+    height: auto;
+    z-index: 12;
+  }
+  .terminal .workspace .panel.intervalPicker,
+  .terminal .workspace .panel.layoutPicker {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
+    max-height: min(80dvh, 100%);
+    border-radius: 14px 14px 0 0;
+  }
+  .terminal .workspace .watch .panelTitle {
+    height: 52px;
+    background: var(--inverse);
+    font-size: 17px;
+    padding-left: 15px;
+  }
+  .terminal .workspace .watch .instrument {
+    min-height: 58px;
+    align-items: center;
+    padding: 0 8px 0 4px;
+  }
+  .terminal .workspace .watch .instrument > button:last-child {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-rows: 1fr 1fr;
+    gap: 1px 7px;
+    height: 56px;
+    flex: 1;
+    align-items: center;
+    font-size: 12px;
+    line-height: 1.25;
+    padding: 6px 2px;
+  }
+  .terminal .workspace .watch .instrument > button:last-child > b {
+    grid-row: span 2;
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr);
+    text-align: left;
+    gap: 2px 8px;
+    font-size: 14px;
+    white-space: nowrap;
+    align-items: center;
+  }
+  .terminal .workspace .watch .instrument b small {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--muted);
+    font-weight: 400;
+    font-size: 11px;
+    grid-column: 2;
+  }
+  .terminal .workspace .watch .instrument b .coin {
+    grid-row: span 2;
+    display: flex;
+    width: 32px;
+    height: 32px;
+    font-size: 13px;
+  }
+  .terminal
+    .workspace
+    .watch
+    .instrument
+    > button:last-child
+    > span:first-of-type {
+    grid-column: 2/4;
+    justify-self: end;
+    font-weight: 600;
+    font-size: 15px;
+  }
+  .terminal .watch .instrument.chosen {
+    background: var(--raised);
+    outline: 0;
+  }
+  .terminal .workspace .watch .instrument > button:first-child {
+    width: 28px;
+    min-width: 28px;
+    padding: 5px;
+  }
+  .terminal .workspace .watch .watchHead {
+    padding-inline: 18px 10px;
+  }
+  .terminal .watchRows {
+    padding-bottom: 10px;
+  }
+  .terminal .workspace .floating {
+    display: flex;
+    max-width: calc(100vw - 16px);
+    padding: 3px;
+    gap: 1px;
+    scrollbar-width: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior: contain;
+  }
+  .terminal .workspace .floating .grip {
+    display: flex;
+    min-width: 20px;
+    position: sticky;
+    left: -3px;
+    z-index: 2;
+    background: var(--paper);
+  }
+  .terminal .workspace .favoriteTools {
+    top: 76px;
+    bottom: auto;
+    left: 50%;
+  }
+  .terminal .workspace .drawingBar {
+    top: 121px;
+    bottom: auto;
+    left: 50%;
+  }
+  .terminal .workspace:not(:has(.favoriteTools)) .drawingBar {
+    top: 76px;
+  }
+  .terminal .workspace .floating button {
+    height: 34px;
+    min-width: 32px;
+    flex: none;
+    justify-content: center;
+    align-items: center;
+  }
+  .terminal .workspace .floating label,
+  .terminal .workspace .floating select {
+    flex: none;
+  }
+  .terminal .workspace .floating .grip svg {
+    width: 16px;
+  }
+  .terminal .chart .legend {
+    display: flex;
+    flex-wrap: wrap;
+    padding: 3px 7px;
+    gap: 2px 6px;
+  }
+  .terminal .chart .legend .legendName {
+    padding: 0;
+    min-height: 21px;
+  }
+  .terminal .chart .legend .coin {
+    display: flex;
+  }
+  .terminal .legend .feedState {
+    font-size: 11px;
+  }
+  .terminal .chart .legend .ohlc {
+    order: 5;
+    flex-basis: 100%;
+    overflow: hidden;
+    font-size: 10px;
+    gap: 6px;
+  }
+  .terminal .chart .legend .ohlc > span {
+    white-space: nowrap;
+  }
+  .terminal .wheelPreview {
+    position: fixed;
+    z-index: 25;
+    top: 48%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: var(--paper);
+    color: var(--muted);
+    border: 1px solid var(--edge);
+    box-shadow: 0 8px 28px #0005;
+    padding: 10px;
+    border-radius: 10px;
+    min-width: 162px;
+    pointer-events: none;
+  }
+  .wheelPreview div {
+    display: flex;
+    height: 32px;
+    align-items: center;
+    gap: 9px;
+    padding: 0 10px;
+    font-size: 14px;
+  }
+  .wheelPreview div:first-child,
+  .wheelPreview div:last-child {
+    opacity: 0.55;
+  }
+  .wheelPreview div.here {
+    background: var(--hover);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .terminal .wheelPreview .coin {
+    display: flex;
+  }
+}
+
+.terminal .phoneSheet {
+  margin: auto auto 0;
+  padding: 0 14px env(safe-area-inset-bottom, 0px);
+  max-width: 100vw;
+  width: 100%;
+  max-height: 75dvh;
+  background: var(--raised);
+  color: var(--text);
+  border: 1px solid var(--edge);
+  border-bottom: 0;
+  border-radius: 17px 17px 0 0;
+  overflow: hidden;
+  box-shadow: 0 -4px 16px #0002;
+}
+.terminal .phoneSheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+.terminal .phoneSheet[aria-label="Drawings"] {
+  height: 75dvh;
+}
+.terminal .phoneSheet.tall {
+  height: 96dvh;
+  max-height: 96dvh;
+}
+.phoneSheet::backdrop {
+  background: #0003;
+}
+.phoneSheet .sheetHead {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 17px;
+  min-height: 62px;
+  flex: none;
+  touch-action: none;
+  user-select: none;
+}
+.phoneSheet .sheetHead h2 {
+  font-size: 18px;
+  letter-spacing: -0.35px;
+  font-weight: 600;
+  margin: 0;
+}
+.terminal .phoneSheet .sheetHead .sheetGrip {
+  position: absolute;
+  top: 0;
+  left: calc(50% - 45px);
+  width: 90px;
+  height: 22px;
+  justify-content: center;
+  touch-action: none;
+}
+.sheetGrip::before {
+  content: "";
+  width: 36px;
+  height: 4px;
+  background: var(--subtle);
+  border-radius: 4px;
+}
+.terminal .phoneSheet .sheetHead button:not(.sheetGrip) {
+  width: 36px;
+  height: 36px;
+  justify-content: center;
+}
+.sheetSearch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--edge);
+  border-radius: 8px;
+  height: 41px;
+  padding: 0 10px;
+  flex: none;
+}
+.terminal .sheetSearch input {
+  width: 100%;
+  padding: 0;
+  font: inherit;
+  font-size: 16px;
+  border: 0;
+  background: none;
+  min-width: 0;
+}
+.terminal .phoneSheet .sheetTabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 9px 0 3px;
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.terminal .phoneSheet .sheetTabs button {
+  min-height: 34px;
+  flex: none;
+  font-size: 12px;
+  padding: 6px 9px;
+  color: var(--muted);
+  border-radius: 5px;
+}
+.terminal .phoneSheet .sheetTabs button[aria-pressed="true"] {
+  background: var(--edge);
+  color: var(--text);
+}
+.terminal .phoneSheet .sheetBody {
+  display: block;
+  position: static;
+  flex: 1;
+  min-height: 0;
+  max-width: none;
+  width: 100%;
+  max-height: none;
+  overflow-y: auto;
+  padding: 4px 0 12px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+.phoneSheet .sheetBody h3 {
+  font-size: 10px;
+  letter-spacing: 0.65px;
+  line-height: 16px;
+  text-transform: uppercase;
+  font-weight: 550;
+  color: var(--muted);
+  margin: 10px 0 6px;
+}
+.tileGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.tileGrid .toolTile {
+  position: relative;
+  display: flex;
+}
+.terminal .phoneSheet .tileGrid button,
+.terminal .phoneSheet .typeTile {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  font-weight: 480;
+  line-height: 1.2;
+  gap: 7px;
+  padding: 10px 4px 7px;
+  min-height: 73px;
+  background: var(--edge);
+  color: var(--text);
+  border-radius: 7px;
+}
+.terminal .phoneSheet .tileGrid button[aria-pressed="true"] {
+  background: var(--text);
+  color: var(--inverse);
+}
+.terminal .phoneSheet .tileGrid button:active {
+  opacity: 0.72;
+}
+.terminal .phoneSheet .tileGrid svg {
+  height: 24px;
+  width: 24px;
+  stroke-width: 1.45;
+  flex-shrink: 0;
+}
+.terminal .phoneSheet .toolTile button + button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 4px;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  background: none;
+  color: var(--muted);
+}
+.terminal .phoneSheet .toolTile button + button.gold {
+  color: var(--text);
+}
+.terminal .phoneSheet .toolTile [aria-pressed="true"] + button {
+  color: var(--inverse);
+}
+.terminal .phoneSheet .toolTile button + button svg {
+  height: 14px;
+  width: 14px;
+}
+.terminal .phoneSheet .typeTile select {
+  opacity: 0;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.terminal .phoneSheet .hubGrid button,
+.terminal .phoneSheet .typeTile {
+  font-size: 12px;
+  gap: 8px;
+}
+.phoneSheet .sheetFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  gap: 12px;
+  font-size: 13px;
+  height: 56px;
+  border-top: 1px solid var(--edge);
+}
+.terminal .phoneSheet .sheetFoot input {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  width: 46px;
+  height: 26px;
+  border-radius: 20px;
+  background: var(--subtle);
+  border: 0;
+  padding: 3px;
+}
+.terminal .phoneSheet .sheetFoot input:checked {
+  background: var(--text);
+  justify-content: end;
+}
+.sheetFoot input::before {
+  content: "";
+  width: 20px;
+  height: 20px;
+  background: var(--inverse);
+  border-radius: 50%;
+}
+.terminal .imageChoices button {
+  display: flex;
+  gap: 14px;
+  width: 100%;
+  min-height: 49px;
+  align-items: center;
+  font-size: 14px;
+}
+.syncInfo {
+  color: var(--muted);
+  text-align: center;
+}
+@media (max-height: 500px) {
+  .terminal .phoneSheet[open] {
+    height: 100dvh;
+    max-height: 100dvh;
+  }
+  .terminal .phoneSheet .sheetHead {
+    min-height: 48px;
+    padding-top: 10px;
+  }
+  .terminal .phoneSheet .sheetFoot {
+    height: 42px;
+  }
+  .tileGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .terminal .workspace .watch .symbolDetail {
+    display: block;
+    padding: 0 14px;
+    flex: none;
+    border-top: 1px solid var(--edge);
+  }
+  .terminal .workspace .watch .symbolDetail > .detailToggle {
+    display: flex;
+    width: 100%;
+    min-height: 44px;
+    gap: 8px;
+    justify-content: flex-start;
+  }
+  .symbolDetail .detailToggle svg {
+    margin-left: auto;
+  }
+  .symbolDetail.expanded .detailToggle svg {
+    transform: rotate(180deg);
+  }
+  .terminal
+    .workspace
+    .watch
+    .symbolDetail:not(.expanded)
+    > :not(.detailToggle),
+  .terminal .workspace .watch .symbolDetail > b {
+    display: none;
+  }
+  .terminal .workspace .watch .symbolDetail.expanded {
+    padding-bottom: 12px;
+  }
+  .terminal .chart .plotNote:has(.studyChip) {
+    z-index: 8;
+    background: var(--chart-bg);
+    color: var(--chart-fg);
+    max-width: calc(100% - 62px);
+    pointer-events: auto;
+  }
+  .terminal .plotNote .studyChip {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .terminal .plotNote .chipActions {
+    visibility: visible;
+  }
+  .terminal .plotNote .foldStudies {
+    min-height: 23px;
+    padding-inline: 6px;
+  }
+  .terminal .workspace .chart:has(.synthetic) .venue {
+    display: none;
+  }
+  .terminal .workspace .charts.n1 .legend .fullTitle {
+    display: inline;
+    max-width: 39vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .terminal .workspace .charts.n1 .legend b.compactSymbol {
+    display: none;
+  }
+  .terminal .workspace .chart .legend .legendName {
+    min-width: 0;
+  }
+  .terminal .workspace .chart .legend .venue {
+    font-size: 11px;
+  }
+  .terminal .workspace .chart .legend .feedState {
+    font-size: 10px;
+  }
+  .terminal .workspace .chart .legend .ohlc {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .terminal .workspace .chart .legend .ohlc span {
+    flex-shrink: 0;
+  }
+  .terminal .workspace .chart .legend .ohlc .barMove {
+    display: none;
+  }
+  .terminal .workspace .chart .anchorHint {
+    position: absolute;
+    top: 0;
+    bottom: auto;
+    width: calc(100% - 14px);
+    justify-content: space-between;
+    min-height: 37px;
+    z-index: 10;
+  }
+  .terminal .workspace .chart .anchorHint button {
+    margin-left: auto;
+  }
+  .terminal .workspace:has(.withQuotes) .favoriteTools {
+    top: 110px;
+  }
+  .terminal .workspace:has(.withQuotes) .drawingBar {
+    top: 155px;
+  }
+  .terminal .workspace .floating select,
+  .terminal .workspace .floating button {
+    font-size: 12px;
+  }
+  .terminal .workspace .floating .grip {
+    flex-shrink: 0;
+  }
+  .terminal .workspace .floating .inkPicker {
+    min-width: 29px;
+  }
+  .terminal .workspace .chart .zoomBar {
+    display: none;
+  }
+}

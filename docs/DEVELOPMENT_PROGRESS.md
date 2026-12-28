@@ -89,3 +89,11 @@ A second comparison pass exposed discrepancies on sparse series. Added isolated 
 External corpus testing prompted a fix for zero-argument map operations and new shape and character rendering, including marker-only overlays. The [external source acceptance table](PINE_COMPATIBILITY.md#unmodified-external-source-acceptance) is the baseline for the next pass. Prioritize the unsupported syntax in real v6 scripts and preserve explicit errors and execution budgets. Never suppress option errors to inflate acceptance.
 
 Added typed constants, input group diagnostics, conditional plot and fill colors, line breaks, hidden helper plots and scoped ticker and exchange alert tokens. Three original v6 community scripts now execute unchanged on the offline fixture. The next target is a reference-checked set of v6 built-ins, more supported input types and explicit session rules. Keep oversized source budgets enforced until measured safely.
+
+## 28 December 2026 · Mobile workspace and drawing gestures
+
+Reviewed the 99-second portrait reference across watchlist, chart, editing, vertical selectors, tool categories, analysis hub, export and study controls. The phone shell reuses the existing chart, watchlists, indicators, scripting tools and account panels. Desktop retains its toolbar layout.
+
+The cursor path previously intercepted position plans only, so a drag starting on an unselected rectangle panned the chart. The surface now hit-tests visible drawings before native chart panning starts. The ink layer captures the active pointer and isolates the corresponding touch start. New drawings use the last confirmed settings for that tool. Additive workspace fields store those styles and separate phone toolbar locations. Concurrent edits on different tool types merge independently.
+
+Frontend release through develop, preview and main. No database migrations, credentials, trading or market feed changes. Physical-device acceptance should cover mobile Safari, Android Chrome, network reconnect, system clipboard and the native share sheet.
