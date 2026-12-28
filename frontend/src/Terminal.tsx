@@ -416,6 +416,10 @@ export default function Terminal({
     [locked, lock] = useState(false),
     [hidden, hide] = useState(false),
     [selected, select] = useState(""),
+    [drawingPreview, previewDrawing] = useState<{
+      symbol: string;
+      shape: Shape;
+    } | null>(null),
     [now, time] = useState(Date.now()),
     [note, notice] = useState(""),
     [replay, play] = useState<Replay | null>(null),
@@ -463,6 +467,27 @@ export default function Terminal({
         )
       : shapes,
     active = visibleShapes.find((x) => x.id === selected);
+  const preview =
+    panel === "Object settings" &&
+    drawingPreview?.symbol === symbol &&
+    drawingPreview.shape.id === active?.id
+      ? drawingPreview.shape
+      : null;
+  const chartDesign = useMemo(
+    () =>
+      preview
+        ? {
+            ...design,
+            draw: {
+              ...design.draw,
+              [symbol]: (design.draw[symbol] || []).map((shape) =>
+                shape.id === preview.id ? preview : shape,
+              ),
+            },
+          }
+        : design,
+    [design, preview, symbol],
+  );
   const copied = useRef<{ item: Shape; symbol: string } | null>(null);
   const past = useRef<Record<string, Shape[][]>>({}),
     future = useRef<Record<string, Shape[][]>>({}),
@@ -477,6 +502,10 @@ export default function Terminal({
     return () => document.removeEventListener("pointerdown", close);
   }, [fly]);
   const toggle = (x: string) => open((v) => (v === x ? "" : x));
+  function openDrawingSettings() {
+    previewDrawing(null);
+    open("Object settings");
+  }
   function symbolSearch(initial = "") {
     if (replay || pick) return notice("Exit replay to change instruments");
     setSymbolQuery(initial);
@@ -2146,7 +2175,7 @@ export default function Terminal({
               <button
                 title="Drawing settings"
                 disabled={locked || active.locked}
-                onClick={() => open("Object settings")}
+                onClick={openDrawingSettings}
               >
                 <Gear />
               </button>
@@ -2210,7 +2239,7 @@ export default function Terminal({
                       activate(j);
                     }
                   }}
-                  p={design}
+                  p={chartDesign}
                   previous={prev[c.symbol]}
                   inspect={inspect}
                   dismissInspector={() => inspectData(false)}
@@ -2244,7 +2273,7 @@ export default function Terminal({
                   editObject={(id) => {
                     select(id);
                     draw("Select");
-                    open("Object settings");
+                    openDrawingSettings();
                   }}
                   openTemplates={() => {
                     browse("chart");
@@ -2418,7 +2447,7 @@ export default function Terminal({
                 <>
                   {!active.locked && (
                     <>
-                      <button onClick={() => open("Object settings")}>
+                      <button onClick={openDrawingSettings}>
                         <Gear />
                         Settings and visibility
                       </button>
@@ -2565,6 +2594,7 @@ export default function Terminal({
             digits={priceDigits(symbol)}
             key={active.id}
             item={active}
+            preview={(shape) => previewDrawing({ symbol, shape })}
             maxTime={replay ? replay.bars[replay.end - 1].time : Infinity}
             save={(item, asDefault) =>
               save(
@@ -2581,7 +2611,10 @@ export default function Terminal({
                   : undefined,
               )
             }
-            close={() => open("")}
+            close={() => {
+              previewDrawing(null);
+              open("");
+            }}
             templates={p.templates}
             manage={() => {
               browse("drawing");

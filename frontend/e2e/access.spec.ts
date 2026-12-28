@@ -2587,3 +2587,66 @@ test("switching symbols resets price digits on the chart and watchlist", async (
   }
   expect(t.errors).toEqual([]);
 });
+
+test("drawing settings preview instantly, cancel restores, and OK persists", async ({
+  page,
+}) => {
+  const t = await fixture(page, "approved", "closed");
+  await expect(page.locator(".ohlc")).toBeVisible();
+  const shapes = () =>
+    (t.body()?.draw as Record<string, import("../src/domain").Shape[]>)
+      ?.XAUUSD ?? [];
+  await page.getByTitle("Favorite tool · Rectangle").click();
+  const ink = page.locator(".ink");
+  await ink.click({ position: { x: 140, y: 160 } });
+  await ink.click({ position: { x: 380, y: 300 } });
+  await expect.poll(() => shapes().length).toBe(1);
+  const original = shapes()[0];
+  const pixels = () =>
+    ink.evaluate((canvas: HTMLCanvasElement) => {
+      const { data } = canvas
+        .getContext("2d")!
+        .getImageData(0, 0, canvas.width, canvas.height);
+      let total = 0;
+      for (let i = 0; i < data.length; i += 4)
+        if (
+          data[i] > 210 &&
+          data[i + 1] < 40 &&
+          data[i + 2] < 40 &&
+          data[i + 3] > 100
+        )
+          total++;
+      return total;
+    });
+  await page.getByTitle("Drawing settings").click();
+  const dialog = page.getByRole("dialog", { name: "Rectangle" });
+  await dialog.getByLabel("Colour", { exact: true }).fill("#ff0000");
+  await expect.poll(pixels).toBeGreaterThan(30);
+  const before = await pixels();
+  await dialog.getByLabel("Width", { exact: true }).fill("8");
+  await expect.poll(pixels).toBeGreaterThan(before * 2);
+  expect(shapes()[0]).toEqual(original);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect.poll(pixels).toBe(0);
+  expect(shapes()[0]).toEqual(original);
+  await page.getByTitle("Drawing settings").click();
+  await dialog.getByLabel("Colour", { exact: true }).fill("#ff0000");
+  await dialog.getByRole("button", { name: "OK", exact: true }).click();
+  await expect.poll(() => shapes()[0].color).toBe("#ff0000");
+  expect(t.errors).toEqual([]);
+});
+
+test("live candle price and countdown share a single scale label", async ({
+  page,
+}) => {
+  const t = await fixture(page, "approved", "delayed");
+  await expect(page.locator(".ohlc")).toContainText("144.33");
+  t.resume();
+  const label = page.getByLabel("Current price and candle close countdown");
+  await expect(label).toBeVisible();
+  await expect(label.locator("span").first()).toHaveText("144.330");
+  await expect(label.locator("span").last()).toHaveText(/^\d{2}:\d{2}$/);
+  const before = await label.locator("span").last().textContent();
+  await expect(label.locator("span").last()).not.toHaveText(before!);
+  expect(t.errors).toEqual([]);
+});

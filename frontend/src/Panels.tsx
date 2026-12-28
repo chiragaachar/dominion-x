@@ -73,6 +73,7 @@ export function Numeric({
   min = 2,
   max = 500,
   step = 1,
+  live = false,
 }: {
   label: string;
   v: number;
@@ -80,17 +81,33 @@ export function Numeric({
   min?: number;
   max?: number;
   step?: number;
+  live?: boolean;
 }) {
+  const [draft, setDraft] = useState<string | null>(null);
   return (
     <label>
       {label}
       <input
         type="number"
-        defaultValue={v}
+        defaultValue={live ? undefined : v}
+        value={live ? (draft ?? String(v)) : undefined}
         min={min}
         max={max}
         step={step}
+        onChange={
+          live
+            ? (e) => {
+                const a = e.target;
+                setDraft(a.value);
+                if (a.value && a.checkValidity()) change(+a.value);
+              }
+            : undefined
+        }
         onBlur={(e) => {
+          if (live) {
+            setDraft(null);
+            return;
+          }
           const a = e.target;
           if (a.value && a.checkValidity()) change(+a.value);
           else a.value = String(v);
@@ -553,10 +570,12 @@ export function Indicators({
 }
 export function DrawingStyle({
   levels = true,
+  live = false,
   s,
   update,
 }: {
   levels?: boolean;
+  live?: boolean;
   s: Style;
   update: (x: Partial<Style>) => void;
 }) {
@@ -582,6 +601,7 @@ export function DrawingStyle({
         </select>
       </label>
       <Numeric
+        live={live}
         label="Width"
         min={1}
         max={12}
@@ -589,6 +609,7 @@ export function DrawingStyle({
         change={(width) => update({ width })}
       />
       <Numeric
+        live={live}
         label="Opacity %"
         min={1}
         max={100}
@@ -596,6 +617,7 @@ export function DrawingStyle({
         change={(opacity) => update({ opacity })}
       />
       <Numeric
+        live={live}
         label="Text size"
         min={8}
         max={48}

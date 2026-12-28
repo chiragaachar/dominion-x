@@ -322,6 +322,27 @@ export default function Chart(props: Props) {
   ]);
   const bands = useRef<Band[]>([]);
   const isLive = state === "Live";
+  const lastBar = view.at(-1);
+  const count =
+    lastBar && !replay && isLive
+      ? Math.max(0, Math.ceil(closeAt(lastBar.time, frame) - now / 1000))
+      : 0;
+  const showCountdown =
+    p.countdown && p.priceLabels && p.scaleVisible && count > 0;
+  const countdownText =
+    count < 3600 ? duration(count).slice(3) : duration(count);
+  const priceLabelWidth =
+    showCountdown && lastBar
+      ? Math.ceil(
+          Math.max(
+            axisPrice(lastBar.close, precision).length,
+            countdownText.length,
+          ) *
+            p.axisSize *
+            0.65 +
+            12,
+        )
+      : 0;
   const [appliedStamp, markApplied] = useState<number>();
   const lastUpdate = useRef<Quote | undefined>(undefined),
     refresh = useRef(() => {}),
@@ -722,9 +743,16 @@ export default function Chart(props: Props) {
         timerLabel.current.hidden = y === null || y < 0 || y > h;
         const side = v.p.scaleSide.toLowerCase();
         const width = ch.priceScale(side).width();
-        timerLabel.current.style.width = width + "px";
-        timerLabel.current.style.top =
-          Math.max(0, Math.min(h - 32, (y ?? 0) - 9)) + "px";
+        const label = timerLabel.current;
+        label.style.width = width + "px";
+        const firstRow =
+          label.firstElementChild?.getBoundingClientRect().height ??
+          v.p.axisSize + 2;
+        label.style.top =
+          Math.max(
+            0,
+            Math.min(h - label.offsetHeight, (y ?? 0) - 2 - firstRow / 2),
+          ) + "px";
       }
       if (pinned.current) {
         const x = xy(pinned.current).x;
@@ -1199,6 +1227,7 @@ export default function Chart(props: Props) {
       ...(ch.priceScale(p.scaleSide.toLowerCase()).options().mode !== mode
         ? { mode }
         : {}),
+      minimumWidth: priceLabelWidth,
       invertScale: p.invert,
       scaleMargins: { top: p.marginTop / 100, bottom: p.marginBottom / 100 },
     };
@@ -1287,7 +1316,7 @@ export default function Chart(props: Props) {
         minMove: 10 ** -precision,
         formatter: (n: number) => axisPrice(n, precision),
       },
-      lastValueVisible: p.priceLabels && (playing || isLive),
+      lastValueVisible: p.priceLabels && (playing || isLive) && !showCountdown,
       priceLineVisible: p.lastPrice && (playing || isLive),
       priceLineColor: p.lineColor,
       priceLineWidth: p.priceWidth as 1 | 2 | 3 | 4,
@@ -1328,6 +1357,8 @@ export default function Chart(props: Props) {
     p.marginTop,
     p.mode,
     p.priceLabels,
+    showCountdown,
+    priceLabelWidth,
     p.priceStyle,
     p.priceWidth,
     p.scaleBorder,
@@ -2179,10 +2210,6 @@ export default function Chart(props: Props) {
       !d.locked &&
       (!replay || d.points.every((pt) => pt.t <= bars.at(-1)!.time)),
   );
-  const count =
-    b && !replay && isLive
-      ? Math.max(0, closeAt(view.at(-1)!.time, frame) - now / 1000)
-      : 0;
   return (
     <div
       onPointerDownCapture={props.activate}
@@ -2879,7 +2906,7 @@ export default function Chart(props: Props) {
             )}
           </small>
         )}
-        {p.countdown && p.priceLabels && p.scaleVisible && !!count && (
+        {showCountdown && lastBar && (
           <small
             ref={timerLabel}
             className={"count " + p.scaleSide}
@@ -2893,20 +2920,22 @@ export default function Chart(props: Props) {
               background: p.theme === "Light" ? "#111111" : "#eeeeee",
               color: p.theme === "Light" ? "#ffffff" : "#111111",
               borderRadius: 2,
-              padding: "2px 1px",
+              padding: "2px 5px",
               fontFamily: "IBM Plex Mono",
               fontSize: p.axisSize,
-              lineHeight: "14px",
-              textAlign: "center",
+              lineHeight: `${p.axisSize + 3}px`,
+              textAlign: p.scaleSide === "Right" ? "left" : "right",
               whiteSpace: "nowrap",
               pointerEvents: "none",
               zIndex: 6,
             }}
           >
             <span style={{ display: "block" }}>
-              {axisPrice(view.at(-1)!.close, precision)}
+              {axisPrice(lastBar.close, precision)}
             </span>
-            <span style={{ display: "block" }}>{duration(count)}</span>
+            <span style={{ display: "block", opacity: 0.8 }}>
+              {countdownText}
+            </span>
           </small>
         )}
       </div>

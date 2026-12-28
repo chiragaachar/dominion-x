@@ -138,6 +138,7 @@ export function DrawingEditor({
   digits,
   item,
   save,
+  preview,
   close,
   maxTime,
   templates,
@@ -146,6 +147,7 @@ export function DrawingEditor({
   digits: number;
   item: Shape;
   save: (d: Shape, asDefault: boolean) => void;
+  preview: (d: Shape) => void;
   close: () => void;
   maxTime: number;
   templates: Template[];
@@ -165,28 +167,30 @@ export function DrawingEditor({
     levels = d.levels.split(","),
     disabled = opt.disabled ?? [];
   const edit = (patch: Partial<Shape>) => {
-    set({ ...d, ...patch });
+    const next = { ...d, ...patch };
+    set(next);
+    if (!validation(next)) preview(next);
     warn("");
   };
   const change = (patch: Detail) => edit({ detail: { ...opt, ...patch } });
   const positionChange = (patch: Partial<PositionStyle>) =>
     change({ position: { ...cfg, ...opt.position, ...patch } });
-  function apply() {
+  function validation(shape: Shape): string {
+    const detail = shape.detail ?? {};
+    const values = shape.levels.split(",");
     if (
       fib &&
-      (levels.length > 35 ||
-        d.levels.length > 255 ||
-        levels.some(
+      (values.length > 35 ||
+        shape.levels.length > 255 ||
+        values.some(
           (k) =>
             !k.trim() || !Number.isFinite(Number(k)) || Math.abs(+k) > 10000,
         ) ||
-        levels.every((_, i) => disabled.includes(i)))
+        values.every((_, i) => detail.disabled?.includes(i)))
     )
-      return warn(
-        "Enter up to 35 valid levels and leave at least one visible.",
-      );
+      return "Enter up to 35 valid levels and leave at least one visible.";
     if (
-      d.points.some(
+      shape.points.some(
         (p) =>
           !Number.isFinite(p.p) ||
           !Number.isFinite(p.t) ||
@@ -195,17 +199,27 @@ export function DrawingEditor({
           p.p <= 0,
       )
     )
-      return warn("Check each timestamp and positive price.");
-    if (d.tool.endsWith("position")) {
-      const [a, b, c] = d.points,
-        dir = d.tool === "Long position" ? 1 : -1;
-      if (opt.position && !validPositionStyle(opt.position))
-        return warn(
-          "Enter a positive account size (up to 1 trillion) and risk between 0 and 100%.",
-        );
-      if ((a.p - b.p) * dir <= 0 || (c.p - a.p) * dir <= 0 || !metrics)
-        return warn("Check the stop and target against entry.");
+      return "Check each timestamp and positive price.";
+    if (position) {
+      const [a, b, c] = shape.points,
+        dir = shape.tool === "Long position" ? 1 : -1;
+      if (detail.position && !validPositionStyle(detail.position))
+        return "Enter a positive account size (up to 1 trillion) and risk between 0 and 100%.";
+      if (
+        !a ||
+        !b ||
+        !c ||
+        (a.p - b.p) * dir <= 0 ||
+        (c.p - a.p) * dir <= 0 ||
+        !positionMetrics(shape)
+      )
+        return "Check the stop and target against entry.";
     }
+    return "";
+  }
+  function apply() {
+    const issue = validation(d);
+    if (issue) return warn(issue);
     save(d, asDefault);
     close();
     return true;
@@ -523,6 +537,7 @@ export function DrawingEditor({
               </>
             )}
             <DrawingStyle
+              live
               s={d}
               update={edit}
               levels={d.tool.startsWith("Fib") && !fib}
