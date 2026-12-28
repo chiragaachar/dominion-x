@@ -1,4 +1,5 @@
-import { freePaths, notes, strokes } from "./toolkit";
+import { zoomPriceAxis } from "./priceWheel";
+import { anchorCount, freePaths, notes, strokes } from "./toolkit";
 import { useProgram } from "./lab/useProgram";
 import type { Feed } from "./lab/model";
 import { AlertLine, BarTable, type Book } from "./ChartLayers";
@@ -235,6 +236,24 @@ export default function Chart(props: Props) {
   raw.current = bars;
   shown.current = view;
   const [step, markStep] = useState(0);
+  const aiming =
+    props.phone &&
+    navigator.maxTouchPoints > 0 &&
+    active &&
+    !!bars.length &&
+    !props.hidden &&
+    !props.locked &&
+    !props.pick &&
+    !["Cursor", "Select", "Eraser", ...strokes].includes(tool);
+  const aimLayer = useRef<HTMLDivElement>(null);
+  const aimAt = useRef<XY | null>(null);
+  const aimingFinger = useRef<{
+    id: number;
+    start: XY;
+    origin: XY;
+    moved: boolean;
+  } | null>(null);
+  const [armed, arm] = useState(false);
   const draft = useRef<Shape | null>(null),
     drag = useRef<{
       s: Shape;
@@ -567,27 +586,31 @@ export default function Chart(props: Props) {
     },
     [xy],
   );
-  function point(a: XY, magnet = false) {
-    const u = chart.current!.timeScale().coordinateToLogical(a.x) ?? 0,
-      i = Math.round(u),
-      b = raw.current,
-      bar = b[i],
-      price = main.current!.coordinateToPrice(a.y) ?? 0;
-    const closest = bar && magnet ? snap(price, bar) : Number(price);
-    const weak = live.current.p.magnetMode === "Weak";
-    return {
-      t:
-        bar?.time ??
-        ((i < 0 ? b[0]?.time : b.at(-1)?.time) || 0) +
-          (i < 0 ? i : i - b.length + 1) * period(frame),
-      p:
-        weak &&
-        Math.abs((main.current!.priceToCoordinate(closest) ?? Infinity) - a.y) >
-          10
-          ? Number(price)
-          : closest,
-    };
-  }
+  const point = useCallback(
+    (a: XY, magnet = false) => {
+      const u = chart.current!.timeScale().coordinateToLogical(a.x) ?? 0,
+        i = Math.round(u),
+        b = raw.current,
+        bar = b[i],
+        price = main.current!.coordinateToPrice(a.y) ?? 0;
+      const closest = bar && magnet ? snap(price, bar) : Number(price);
+      const weak = live.current.p.magnetMode === "Weak";
+      return {
+        t:
+          bar?.time ??
+          ((i < 0 ? b[0]?.time : b.at(-1)?.time) || 0) +
+            (i < 0 ? i : i - b.length + 1) * period(frame),
+        p:
+          weak &&
+          Math.abs(
+            (main.current!.priceToCoordinate(closest) ?? Infinity) - a.y,
+          ) > 10
+            ? Number(price)
+            : closest,
+      };
+    },
+    [frame],
+  );
   useEffect(() => {
     const node = host.current!,
       overlay = canvas.current!;
@@ -669,6 +692,37 @@ export default function Chart(props: Props) {
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.clearRect(0, 0, w, h);
       const v = live.current;
+      const reticle = aimLayer.current;
+      if (reticle && raw.current.length) {
+        const at = aimAt.current ?? { x: w / 2, y: h / 2 };
+        aimAt.current = {
+          x: Math.max(0, Math.min(w - 1, at.x)),
+          y: Math.max(0, Math.min(h - 1, at.y)),
+        };
+        const target = point(aimAt.current, v.magnet);
+        const { x, y } = xy(target);
+        if (Number.isFinite(x + y)) {
+          reticle.style.left = left + "px";
+          reticle.style.width = w + "px";
+          reticle.style.height = h + "px";
+          reticle.style.setProperty(
+            "--aim-x",
+            Math.max(0, Math.min(w - 1, x)) + "px",
+          );
+          reticle.style.setProperty(
+            "--aim-y",
+            Math.max(0, Math.min(h - 1, y)) + "px",
+          );
+          reticle.querySelector("output")!.textContent = target.p.toFixed(
+            precisionRef.current,
+          );
+          reticle.querySelector("time")!.textContent = stamp(
+            target.t,
+            v.p.zone,
+            true,
+          );
+        }
+      }
       const visible = ch.timeScale().getVisibleLogicalRange();
       node.parentElement?.style.setProperty("--paneWidth", w + "px");
       if (levels.current) {
@@ -1032,6 +1086,11 @@ export default function Chart(props: Props) {
       passive: false,
     });
     node.addEventListener("pointermove", track);
+    const plot = node.parentElement!;
+    const wheel = (event: WheelEvent) => {
+      if (zoomPriceAxis(ch, node, event, live.current.p.scaleLock)) redraw();
+    };
+    plot.addEventListener("wheel", wheel, { capture: true, passive: false });
     node.addEventListener("wheel", track);
     live.current.bindRange((days) => {
       const a = raw.current;
@@ -1112,6 +1171,7 @@ export default function Chart(props: Props) {
       observer.disconnect();
       node.removeEventListener("touchstart", claimTouch, true);
       node.removeEventListener("pointermove", track);
+      plot.removeEventListener("wheel", wheel, true);
       node.removeEventListener("wheel", track);
       bus?.removeEventListener("range", sync);
       bus?.removeEventListener("cross", sync);
@@ -1133,6 +1193,7 @@ export default function Chart(props: Props) {
     p.lineColor,
     xy,
     findDrawing,
+    point,
   ]);
   useEffect(() => {
     const ch = chart.current!,
@@ -1149,7 +1210,10 @@ export default function Chart(props: Props) {
             : PriceScaleMode.Normal;
     const price = {
       ...axis,
-      mode,
+      // Applying even an unchanged mode invalidates manual ranges.
+      ...(ch.priceScale(p.scaleSide.toLowerCase()).options().mode !== mode
+        ? { mode }
+        : {}),
       invertScale: p.invert,
       scaleMargins: { top: p.marginTop / 100, bottom: p.marginBottom / 100 },
     };
@@ -1238,14 +1302,59 @@ export default function Chart(props: Props) {
         minMove: 10 ** -Math.min(3, precision),
         formatter: (n: number) => axisPrice(n, precision),
       },
-      lastValueVisible: p.priceLabels && (!!replay || isLive),
-      priceLineVisible: p.lastPrice && (!!replay || isLive),
+      lastValueVisible: p.priceLabels && (playing || isLive),
+      priceLineVisible: p.lastPrice && (playing || isLive),
       priceLineColor: p.lineColor,
       priceLineWidth: p.priceWidth as 1 | 2 | 3 | 4,
       priceLineStyle: lineStyle(p.priceStyle),
     });
     repaint.current();
-  }, [p, precision, ready, frame, replay, isLive, type, candleInk]);
+  }, [
+    precision,
+    ready,
+    frame,
+    playing,
+    isLive,
+    type,
+    candleInk,
+    p.axisBorder,
+    p.axisColor,
+    p.axisSize,
+    p.bg,
+    p.bodies,
+    p.borders,
+    p.crossColor,
+    p.crossLabels,
+    p.crossStyle,
+    p.crossWidth,
+    p.crosshair,
+    p.customBorder,
+    p.customWick,
+    p.grid,
+    p.gridColor,
+    p.gridHorizontal,
+    p.gridVertical,
+    p.invert,
+    p.lastPrice,
+    p.lineColor,
+    p.lineStyle,
+    p.lineWidth,
+    p.marginBottom,
+    p.marginTop,
+    p.mode,
+    p.priceLabels,
+    p.priceStyle,
+    p.priceWidth,
+    p.scaleBorder,
+    p.scaleLock,
+    p.scaleSide,
+    p.scaleVisible,
+    p.showSeconds,
+    p.showTime,
+    p.theme,
+    p.wicks,
+    p.zone,
+  ]);
   useEffect(() => {
     const s = main.current!,
       active = !replay && isLive && p.showQuotes;
@@ -1608,11 +1717,15 @@ export default function Chart(props: Props) {
     draft.current = null;
     drag.current = null;
     markStep(0);
+    aimAt.current = null;
+    aimingFinger.current = null;
+    arm(false);
+    if (aiming) chart.current?.clearCrosshairPosition();
     overPosition.current = "";
     if (canvas.current) canvas.current.style.cursor = "";
     if (tool !== "Cursor") ruler.current = null;
     repaint.current();
-  }, [tool, props.locked, props.hidden, active, props.pick]);
+  }, [tool, props.locked, props.hidden, active, props.pick, aiming]);
   function pos(e: React.PointerEvent) {
     const b = canvas.current!.getBoundingClientRect();
     return { x: e.clientX - b.left, y: e.clientY - b.top };
@@ -1682,11 +1795,61 @@ export default function Chart(props: Props) {
     if (draft.current.points.length < 2) draft.current = null;
     finish();
   }
-  function down(e: React.PointerEvent, hit?: Shape) {
+  // On touch, the finger acts as a trackpad. A separate tap confirms
+  // the crosshair position; neither touch-down nor lifting a drag saves a point.
+  function startAim(e: React.PointerEvent) {
+    if (!aiming || e.pointerType !== "touch") return down(e);
+    if (!e.isPrimary || aimingFinger.current) return;
+    e.preventDefault();
+    const { width, height } = chart.current!.paneSize();
+    aimingFinger.current = {
+      id: e.pointerId,
+      start: pos(e),
+      origin: aimAt.current ?? { x: width / 2, y: height / 2 },
+      moved: false,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+  function positionAim(e: React.PointerEvent, at: XY) {
+    const { width, height } = chart.current!.paneSize();
+    aimAt.current = {
+      x: Math.max(0, Math.min(width - 1, at.x)),
+      y: Math.max(0, Math.min(height - 1, at.y)),
+    };
+    arm(true);
+    if (drag.current?.awaiting) move(e, aimAt.current);
+    repaint.current();
+  }
+  function moveAim(e: React.PointerEvent) {
+    if (!aiming || e.pointerType !== "touch") return move(e);
+    const a = aimingFinger.current;
+    if (!a || a.id !== e.pointerId) return;
+    const v = pos(e);
+    if (!a.moved && dist(v, a.start) < 5) return;
+    a.moved = true;
+    positionAim(e, {
+      x: a.origin.x + v.x - a.start.x,
+      y: a.origin.y + v.y - a.start.y,
+    });
+  }
+  function releaseAim(e: React.PointerEvent) {
+    if (!aiming || e.pointerType !== "touch") return end(e);
+    const a = aimingFinger.current;
+    if (!a || a.id !== e.pointerId) return;
+    moveAim(e);
+    aimingFinger.current = null;
+    if (a.moved) return;
+    if (!armed || !aimAt.current) return positionAim(e, pos(e));
+    const target = aimAt.current;
+    arm(false);
+    down(e, undefined, target);
+    end(e, target);
+  }
+  function down(e: React.PointerEvent, hit?: Shape, at?: XY) {
     props.activate();
     if (e.button !== 0) return;
     if (!bars.length || props.locked || props.hidden || props.pick) return;
-    const v = pos(e),
+    const v = at ?? pos(e),
       q = point(v, props.magnet);
     if (!e.isPrimary || (drag.current && !drag.current.awaiting)) return;
     if (drag.current?.awaiting) {
@@ -1699,7 +1862,7 @@ export default function Chart(props: Props) {
         finishPath();
         return;
       }
-      move(e);
+      move(e, at);
       advance();
       return;
     }
@@ -1739,7 +1902,7 @@ export default function Chart(props: Props) {
         if (!s.label) return;
       }
     }
-    canvas.current!.setPointerCapture(e.pointerId);
+    if (!at) canvas.current!.setPointerCapture(e.pointerId);
     drag.current = {
       pointerId: e.pointerId,
       s,
@@ -1759,11 +1922,11 @@ export default function Chart(props: Props) {
     draft.current = s;
     repaint.current();
   }
-  function move(e: React.PointerEvent) {
+  function move(e: React.PointerEvent, at?: XY) {
     const d = drag.current;
     if (!d || !draft.current || (!d.awaiting && d.pointerId !== e.pointerId))
       return;
-    const v = pos(e),
+    const v = at ?? pos(e),
       q = point(v, props.magnet);
     if (
       d.create &&
@@ -1814,7 +1977,7 @@ export default function Chart(props: Props) {
     }
     repaint.current();
   }
-  function end(e: React.PointerEvent) {
+  function end(e: React.PointerEvent, at?: XY) {
     const session = drag.current;
     if (!session || session.awaiting || session.pointerId !== e.pointerId)
       return;
@@ -1822,16 +1985,16 @@ export default function Chart(props: Props) {
       session.create &&
       (session.s.points.length > 2 || freePaths.includes(tool)) &&
       !tool.endsWith("position") &&
-      dist(session.start, pos(e)) >= 4
+      dist(session.start, at ?? pos(e)) >= 4
     ) {
-      move(e);
+      move(e, at);
       advance();
       return;
     }
     if (
       session.create &&
       session.s.points.length > 1 &&
-      dist(session.start, pos(e)) < 4
+      dist(session.start, at ?? pos(e)) < 4
     ) {
       if (session.s.tool.endsWith("position")) {
         const { x, y } = session.start,
@@ -2194,6 +2357,33 @@ export default function Chart(props: Props) {
           )}
         </div>
       )}
+      {aiming && (
+        <div className="aimHint" role="status">
+          <span>
+            {freePaths.includes(tool)
+              ? step + " points"
+              : step +
+                1 +
+                " / " +
+                (tool.endsWith("position") ? 1 : anchorCount(tool))}
+          </span>
+          {armed
+            ? step === 0
+              ? "Tap to set first point"
+              : step + 1 === anchorCount(tool) && !freePaths.includes(tool)
+                ? "Tap to finish"
+                : "Tap to set next point"
+            : step
+              ? "Move to next point"
+              : "Move cursor to start point"}
+          {freePaths.includes(tool) && step > 1 && (
+            <button onClick={finishPath}>Finish</button>
+          )}
+          <button aria-label="Cancel drawing" onClick={() => props.select("")}>
+            <X />
+          </button>
+        </div>
+      )}
       <div
         className="plot"
         onPointerMoveCapture={trackPosition}
@@ -2233,7 +2423,7 @@ export default function Chart(props: Props) {
           repaint.current();
         }}
         onDoubleClick={(e) => {
-          if (drag.current || freePaths.includes(tool)) return;
+          if (aiming || drag.current || freePaths.includes(tool)) return;
           if (
             !canvas.current ||
             !bars.length ||
@@ -2252,7 +2442,7 @@ export default function Chart(props: Props) {
           if (!canvas.current || !bars.length || props.pick) return;
           e.preventDefault();
           const r = canvas.current.getBoundingClientRect();
-          showMenu({ x: e.clientX - r.x, y: e.clientY - r.y });
+          if (!aiming) showMenu({ x: e.clientX - r.x, y: e.clientY - r.y });
         }}
       >
         {table && (
@@ -2502,7 +2692,20 @@ export default function Chart(props: Props) {
             ))}
           </div>
         )}
-        {step > 0 && (
+        {aiming && (
+          <>
+            <div
+              ref={aimLayer}
+              className={"drawingAim " + p.scaleSide}
+              aria-label="Drawing crosshair"
+            >
+              <i />
+              <output />
+              <time />
+            </div>
+          </>
+        )}
+        {!aiming && step > 0 && (
           <div className="anchorHint" role="status">
             {tool} ·{" "}
             {freePaths.includes(tool)
@@ -2551,10 +2754,15 @@ export default function Chart(props: Props) {
                 ? "auto"
                 : "none",
           }}
-          onPointerDown={(e) => down(e)}
-          onPointerMove={move}
-          onPointerUp={end}
+          onPointerDown={startAim}
+          onPointerMove={moveAim}
+          onPointerUp={releaseAim}
           onPointerCancel={(e) => {
+            if (aiming && e.pointerType === "touch") {
+              if (aimingFinger.current?.id === e.pointerId)
+                aimingFinger.current = null;
+              return;
+            }
             if (drag.current && drag.current.pointerId !== e.pointerId) return;
             markStep(0);
             drag.current = null;

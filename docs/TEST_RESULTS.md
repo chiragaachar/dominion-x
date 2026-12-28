@@ -162,3 +162,9 @@ The targeted browser check passed on the optimized build. In an extra prefix che
 - Data and account responses in browser tests are isolated fixtures. These tests do not establish live market delivery, real member sync or native Android and iOS behavior. The full checks and release status are recorded in GitHub Actions and Vercel.
 
 The first full local browser run passed 46 of 47 tests. The new compact phone study list hid the script name when leaving the editor. The follow-up keeps attached scripts and diagnostics visible by default and respects manual collapse. Rerun the original Pine compiler test together with the new gesture and persistence tests, then use the full workflow result on the revised commit for promotion.
+
+## 28 December 2026 · Manual scales and phone gestures
+
+- On the source tree deployed as `88d70b5`, placing a rectangle reset the manually adjusted scale and a wheel gesture over the price axis changed the time axis. Both regression tests now pass. The first compares underlying candle pixels through placement, translation and style editing. The second checks both price-axis and plot-area wheel gestures.
+- The local production build passed lint, TypeScript, 113 unit tests and six focused Chromium tests. Additional checks cover inverted left log scale and lock, phone layout, drawing tools, a 390 × 844 touch screen with crosshair placement and cancellation, and the vertical watchlist wheel. The wheel test checks both directions across the wrap boundary, row alignment and the unchanged symbol before release.
+- Browser tests use isolated market and authentication fixtures. Touch input was emulated in Chromium. Physical-device testing and actual account access are outside these results.
