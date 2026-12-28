@@ -383,7 +383,12 @@ export function drawing(
               .slice(0, 35)
               .map(Number)
               .filter(Number.isFinite);
-      if (opt.trend !== false) line(a.x, a.y, b.x, b.y);
+      if (opt.trend !== false) {
+        ctx.save();
+        ctx.setLineDash([5, 5]);
+        line(a.x, a.y, b.x, b.y);
+        ctx.restore();
+      }
       let lastY: number | undefined;
       const horizontal = t === "Fib retracement" || t === "Fib extension";
       const ordered = levels
@@ -428,7 +433,6 @@ export function drawing(
             ctx.restore();
           }
           lastY = y;
-          line(left, y, right, y);
           const level = opt.percent
             ? Number((k * 100).toFixed(6)) + "%"
             : String(k);
@@ -438,21 +442,29 @@ export function drawing(
           ]
             .filter(Boolean)
             .join(" ");
-          ctx.textAlign =
-            opt.align === "Right"
-              ? "right"
-              : opt.align === "Center"
-                ? "center"
-                : "left";
-          ctx.fillText(
-            text,
-            opt.align === "Right"
-              ? right - 4
-              : opt.align === "Center"
-                ? (left + right) / 2
-                : left + 4,
-            y - 4,
-          );
+          const width = ctx.measureText(text).width;
+          const gap = 6;
+          const center = (left + right) / 2;
+          ctx.save();
+          ctx.textBaseline = "middle";
+          if (!text) line(left, y, right, y);
+          else if (opt.align === "Center") {
+            if (center - width / 2 - gap > left) line(left, y, center - width / 2 - gap, y);
+            if (center + width / 2 + gap < right) line(center + width / 2 + gap, y, right, y);
+            ctx.textAlign = "center";
+            ctx.fillText(text, center, y);
+          } else if (opt.align === "Right") {
+            const x = Math.min(right + gap, w - width - gap);
+            line(left, y, Math.min(right, x - gap), y);
+            ctx.textAlign = "left";
+            ctx.fillText(text, x, y);
+          } else {
+            const x = Math.max(left - gap, width + gap);
+            line(Math.max(left, x + gap), y, right, y);
+            ctx.textAlign = "right";
+            ctx.fillText(text, x, y);
+          }
+          ctx.restore();
         }
       }
     } else if (t.endsWith("position")) {
