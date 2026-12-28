@@ -156,7 +156,6 @@ export default function Chart(props: Props) {
     [ready, setReady] = useState(0),
     [issue, setIssue] = useState("");
   const [folded, collapse] = useState<boolean>();
-  const collapsed = folded ?? props.phone;
   const [context, menu] = useState<{
     x: number;
     y: number;
@@ -1928,6 +1927,9 @@ export default function Chart(props: Props) {
     !playing && isLive ? appliedStamp : undefined,
     props.notify,
   );
+  // Keep the attached script and its diagnostics visible after returning
+  // from the phone editor. Manual expand/collapse always takes precedence.
+  const collapsed = folded ?? (props.phone && !custom.program && !issue);
   function resetView() {
     chart.current?.timeScale().resetTimeScale();
     chart.current
