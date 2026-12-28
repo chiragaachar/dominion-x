@@ -597,6 +597,7 @@ export default function Chart(props: Props) {
     const ch = createChart(node, {
       autoSize: true,
       layout: {
+        attributionLogo: false,
         background: { type: ColorType.Solid, color: p.bg },
         textColor: "#a0a0a0",
         fontFamily: "IBM Plex Mono",
