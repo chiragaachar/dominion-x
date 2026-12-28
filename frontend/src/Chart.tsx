@@ -720,7 +720,11 @@ export default function Chart(props: Props) {
       if (timerLabel.current && shown.current.length) {
         const y = series.priceToCoordinate(shown.current.at(-1)!.close);
         timerLabel.current.hidden = y === null || y < 0 || y > h;
-        timerLabel.current.style.top = Math.min(h - 17, (y ?? 0) + 9) + "px";
+        const side = v.p.scaleSide.toLowerCase();
+        const width = ch.priceScale(side).width();
+        timerLabel.current.style.width = width + "px";
+        timerLabel.current.style.top =
+          Math.max(0, Math.min(h - 32, (y ?? 0) - 9)) + "px";
       }
       if (pinned.current) {
         const x = xy(pinned.current).x;
@@ -2875,9 +2879,34 @@ export default function Chart(props: Props) {
             )}
           </small>
         )}
-        {p.countdown && !!count && (
-          <small ref={timerLabel} className={"count " + p.scaleSide}>
-            {duration(count)}
+        {p.countdown && p.priceLabels && p.scaleVisible && !!count && (
+          <small
+            ref={timerLabel}
+            className={"count " + p.scaleSide}
+            aria-label="Current price and candle close countdown"
+            style={{
+              position: "absolute",
+              left: p.scaleSide === "Left" ? 0 : "auto",
+              right: p.scaleSide === "Right" ? 0 : "auto",
+              transform: "none",
+              boxSizing: "border-box",
+              background: p.theme === "Light" ? "#111111" : "#eeeeee",
+              color: p.theme === "Light" ? "#ffffff" : "#111111",
+              borderRadius: 2,
+              padding: "2px 1px",
+              fontFamily: "IBM Plex Mono",
+              fontSize: p.axisSize,
+              lineHeight: "14px",
+              textAlign: "center",
+              whiteSpace: "nowrap",
+              pointerEvents: "none",
+              zIndex: 6,
+            }}
+          >
+            <span style={{ display: "block" }}>
+              {axisPrice(view.at(-1)!.close, precision)}
+            </span>
+            <span style={{ display: "block" }}>{duration(count)}</span>
           </small>
         )}
       </div>
