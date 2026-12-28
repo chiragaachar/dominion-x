@@ -1,3 +1,4 @@
+import { priceText, alertText } from "./prices";
 import { Colour } from "./Colour";
 import { studyGuide } from "./studyGuide";
 import { sources, lines } from "./appearance";
@@ -784,7 +785,13 @@ export function Alerts({
               type="number"
               required
               step="any"
-              value={r.level}
+              value={
+                r.source === "Price" ? priceText(r.symbol, r.level) : r.level
+              }
+              onBlur={(e) => {
+                if (r.source === "Price")
+                  e.currentTarget.value = priceText(r.symbol, r.level);
+              }}
               onChange={(e) => edit({ ...r, level: +e.target.value })}
             />
           </label>
@@ -820,7 +827,8 @@ export function Alerts({
             onChange={() => save({ ...x, enabled: !x.enabled })}
           />
           <button onClick={() => edit(x)}>
-            {x.symbol} · {x.source} {x.direction} {x.level}
+            {x.symbol} · {x.source} {x.direction}{" "}
+            {x.source === "Price" ? priceText(x.symbol, x.level) : x.level}
           </button>
           <button title="Delete alert" onClick={() => save(x, true)}>
             <Trash2 />
@@ -831,7 +839,7 @@ export function Alerts({
       {!events.length && <p>No notifications.</p>}
       {events.map((e) => (
         <section key={e.id}>
-          {e.message}
+          {alertText(e.message)}
           <small>{stamp(Date.parse(e.created) / 1000, zone, true)}</small>
         </section>
       ))}

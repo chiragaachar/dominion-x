@@ -1,3 +1,4 @@
+import { priceText } from "../prices";
 import { useEffectEvent, useEffect, useRef, useState } from "react";
 import {
   Play,
@@ -201,7 +202,7 @@ export default function Workbench({
         }
         if (action === "inspect") {
           const value = (v: number) =>
-            Number.isFinite(v) ? String(Number(v.toPrecision(8))) : "na";
+            Number.isFinite(v) ? priceText(cell.symbol, v) : "na";
           const readings = r.plots
             .filter((p) => !p.hidden)
             .map(
@@ -699,6 +700,7 @@ export default function Workbench({
               : ""}
           </div>
           <Tester
+            symbol={cell.symbol}
             settings={settings}
             change={(v) => {
               cancel();

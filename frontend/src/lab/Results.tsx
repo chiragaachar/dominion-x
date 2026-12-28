@@ -1,3 +1,4 @@
+import { priceText } from "../prices";
 import { useState } from "react";
 import { stamp, type Quote, type Bar } from "../domain";
 import {
@@ -14,7 +15,7 @@ const format = (n: number, d = 2) =>
     maximumFractionDigits: d,
     minimumFractionDigits: Math.min(2, d),
   });
-function Blotter({ fills }: { fills: Fill[] }) {
+function Blotter({ fills, symbol }: { fills: Fill[]; symbol: string }) {
   const [page, set] = useState(0),
     index = Math.max(0, Math.min(page, Math.ceil(fills.length / 50) - 1));
   if (!fills.length) return <p>No completed trades.</p>;
@@ -45,8 +46,8 @@ function Blotter({ fills }: { fills: Fill[] }) {
                 <td>{stamp(f.closed, "UTC", true)}</td>
                 <td>{f.side > 0 ? "Long" : "Short"}</td>
                 <td>{f.units}</td>
-                <td>{format(f.entry, 8)}</td>
-                <td>{format(f.exit, 8)}</td>
+                <td>{priceText(symbol, f.entry)}</td>
+                <td>{priceText(symbol, f.exit)}</td>
                 <td>
                   {f.net > 0 ? "+" : ""}
                   {format(f.net)}
@@ -75,6 +76,7 @@ function Blotter({ fills }: { fills: Fill[] }) {
   );
 }
 export function Tester({
+  symbol,
   report,
   settings,
   change,
@@ -82,6 +84,7 @@ export function Tester({
   busy,
   currency,
 }: {
+  symbol: string;
   report?: Report;
   settings: Settings;
   change: (v: Settings) => void;
@@ -130,7 +133,20 @@ export function Tester({
                   required
                   step="any"
                   min={0}
-                  value={Number.isFinite(v) ? v : ""}
+                  value={
+                    Number.isFinite(v)
+                      ? key === "spread" || key === "slippage"
+                        ? priceText(symbol, v)
+                        : v
+                      : ""
+                  }
+                  onBlur={(e) => {
+                    if (
+                      Number.isFinite(v) &&
+                      (key === "spread" || key === "slippage")
+                    )
+                      e.currentTarget.value = priceText(symbol, v);
+                  }}
                   onChange={(e) =>
                     change({ ...settings, [key]: e.target.valueAsNumber })
                   }
@@ -197,11 +213,12 @@ export function Tester({
             {report.open && (
               <p>
                 Open {report.open.side > 0 ? "long" : "short"} ·{" "}
-                {report.open.units} units at {format(report.open.entry, 8)} ·
-                Floating {format(report.unrealized)} {currency}
+                {report.open.units} units at{" "}
+                {priceText(symbol, report.open.entry)} · Floating{" "}
+                {format(report.unrealized)} {currency}
               </p>
             )}
-            <Blotter fills={report.fills} />
+            <Blotter symbol={symbol} fills={report.fills} />
           </>
         ) : (
           <p>
@@ -268,9 +285,9 @@ export function PaperPanel({
             " " +
             symbol +
             " at " +
-            format(
+            priceText(
+              symbol,
               side > 0 || (!side && p?.side === -1) ? market.ask : market.bid,
-              8,
             ) +
             "?",
         )
@@ -328,7 +345,7 @@ export function PaperPanel({
               ? (p.side > 0 ? "Long " : "Short ") +
                 p.units +
                 " @ " +
-                format(p.entry, 8)
+                priceText(symbol, p.entry)
               : "Flat"}
           </b>
         </div>
@@ -341,7 +358,11 @@ export function PaperPanel({
               type="number"
               step="any"
               min={0}
-              value={Number.isFinite(spread) ? spread : ""}
+              value={Number.isFinite(spread) ? priceText(symbol, spread) : ""}
+              onBlur={(e) => {
+                if (Number.isFinite(spread))
+                  e.currentTarget.value = priceText(symbol, spread);
+              }}
               onChange={(e) => setSpread(e.target.valueAsNumber)}
             />
           </label>
@@ -366,14 +387,14 @@ export function PaperPanel({
         ) : (
           <>
             <button disabled={!market} onClick={() => transact(-1)}>
-              Sell {market && format(market.bid, 8)}
+              Sell {market && priceText(symbol, market.bid)}
             </button>
             <button
               className="primary"
               disabled={!market}
               onClick={() => transact(1)}
             >
-              Buy {market && format(market.ask, 8)}
+              Buy {market && priceText(symbol, market.ask)}
             </button>
           </>
         )}
@@ -392,7 +413,7 @@ export function PaperPanel({
           ? "Replay uses the selected bar’s close and your spread. Rewinding resets this isolated account."
           : "Market fills use the displayed bid and ask. The last 100 closes sync privately."}
       </p>
-      <Blotter fills={account.fills} />
+      <Blotter symbol={symbol} fills={account.fills} />
     </div>
   );
 }

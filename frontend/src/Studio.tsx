@@ -135,6 +135,7 @@ export function Floating({
   );
 }
 export function DrawingEditor({
+  digits,
   item,
   save,
   close,
@@ -142,6 +143,7 @@ export function DrawingEditor({
   templates,
   manage,
 }: {
+  digits: number;
   item: Shape;
   save: (d: Shape, asDefault: boolean) => void;
   close: () => void;
@@ -598,7 +600,11 @@ export function DrawingEditor({
                 <input
                   type="number"
                   step="any"
-                  value={Number.isFinite(p) ? p : ""}
+                  defaultValue={Number.isFinite(p) ? p.toFixed(digits) : ""}
+                  onBlur={(e) => {
+                    if (Number.isFinite(p))
+                      e.currentTarget.value = p.toFixed(digits);
+                  }}
                   onChange={(e) =>
                     edit({
                       points: d.points.map((q, j) =>

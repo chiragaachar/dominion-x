@@ -339,7 +339,7 @@ export function drawing(
           ? ((Math.atan2(a.y - b.y, b.x - a.x) * 180) / Math.PI).toFixed(1) +
             "°"
           : (change > 0 ? "+" : "") +
-            Number(change.toPrecision(6)) +
+            change.toFixed(priceDigits) +
             (first.p
               ? " (" + ((change / first.p) * 100).toFixed(2) + "%)"
               : "") +
@@ -434,7 +434,7 @@ export function drawing(
             : String(k);
           const text = [
             opt.labels !== false ? level : "",
-            opt.prices ? "(" + Number(price.toPrecision(8)) + ")" : "",
+            opt.prices ? "(" + price.toFixed(priceDigits) + ")" : "",
           ]
             .filter(Boolean)
             .join(" ");
@@ -478,7 +478,7 @@ export function drawing(
         right > 0 &&
         left < w
       ) {
-        const fmt = (n: number) => positionNumber(n, priceDigits);
+        const fmt = (n: number) => n.toFixed(priceDigits);
         const amount = (n: number) => positionNumber(n, 2);
         const result = positionOutcome(d, bars);
         const center = (Math.max(0, left) + Math.min(w, right)) / 2;
@@ -629,7 +629,7 @@ export function drawing(
     } else {
       const label =
         t === "Price range"
-          ? (d.points[1].p - d.points[0].p).toPrecision(6) +
+          ? (d.points[1].p - d.points[0].p).toFixed(priceDigits) +
             " · " +
             ((d.points[1].p / d.points[0].p - 1) * 100).toFixed(2) +
             "%"

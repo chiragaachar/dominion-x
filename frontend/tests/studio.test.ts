@@ -12,12 +12,12 @@ import {
   resizePosition,
 } from "../src/drawing";
 
-test("axis drops padding after two digits and keeps significant third digit", () => {
+test("axis retains symbol precision and trailing zeros", () => {
   for (const [value, digits, expected] of [
-    [3600, 5, "3600.00"],
-    [3600.12, 5, "3600.12"],
-    [1.05234, 5, "1.052"],
-    [149.9999, 5, "150.00"],
+    [3600, 5, "3600.00000"],
+    [3600.12, 5, "3600.12000"],
+    [1.05234, 5, "1.05234"],
+    [149.9999, 5, "149.99990"],
     [1.004, 3, "1.004"],
     [13.52, 2, "13.52"],
   ] as const)

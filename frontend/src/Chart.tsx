@@ -1,3 +1,4 @@
+import { priceDigits } from "./prices";
 import { zoomPriceAxis } from "./priceWheel";
 import { anchorCount, freePaths, notes, strokes } from "./toolkit";
 import { useProgram } from "./lab/useProgram";
@@ -215,7 +216,7 @@ export default function Chart(props: Props) {
     timerLabel = useRef<HTMLElement>(null);
   const ruler = useRef<Shape | null>(null);
   const screenshot = useRef<(action?: "copy" | "share") => void>(() => {});
-  const [digits, setDigits] = useState(5);
+
   const bars = useMemo(
     () => (replay ? replay.bars.slice(0, replay.end) : history),
     [replay, history],
@@ -286,15 +287,7 @@ export default function Chart(props: Props) {
       .sort()
       .join(",");
   const playing = !!replay;
-  const displayDigits = /^(BTC|ETH)/.test(symbol)
-    ? 2
-    : /^(XAU|XAG)|JPY$/.test(symbol)
-      ? 3
-      : 5;
-  const precision =
-    p.pricePrecision < 0
-      ? Math.min(replay?.digits ?? quote?.digits ?? digits, displayDigits)
-      : p.pricePrecision;
+  const precision = priceDigits(symbol);
   const precisionRef = useRef(precision);
   precisionRef.current = precision;
   const candleInk = useMemo(() => {
@@ -372,7 +365,7 @@ export default function Chart(props: Props) {
         const a: Bar[] = res.bars.filter(
           (b: Bar) => !before || b.time < before,
         );
-        if (res.digits != null) setDigits(res.digits);
+
         clearTimeout(timer);
         failures = 0;
         if (a.length) setMessage("");
@@ -384,19 +377,6 @@ export default function Chart(props: Props) {
           const liveFrom = duringLoad.current;
           setHistory((v) => mergeHistory(v, a, liveFrom));
           setMessage(a.length ? "" : "No history for this interval");
-          if (!live.current.quote && res.digits == null && a.length)
-            setDigits(
-              Math.min(
-                10,
-                Math.max(
-                  ...a.flatMap((b) =>
-                    [b.open, b.high, b.low, b.close].map(
-                      (v) => String(v).split(".")[1]?.length || 0,
-                    ),
-                  ),
-                ),
-              ),
-            );
         }
       } catch (e) {
         if (!stop && failures < 4) {
@@ -1299,7 +1279,7 @@ export default function Chart(props: Props) {
       wickDownColor: p.customWick ? candleInk.downWick : candleInk.down,
       priceFormat: {
         type: "custom",
-        minMove: 10 ** -Math.min(3, precision),
+        minMove: 10 ** -precision,
         formatter: (n: number) => axisPrice(n, precision),
       },
       lastValueVisible: p.priceLabels && (playing || isLive),
@@ -1604,6 +1584,11 @@ export default function Chart(props: Props) {
           if (!plot) {
             const color = [s.color, p.axisColor, "#737373", p.lineColor][j % 4];
             const base = {
+              priceFormat: {
+                type: "price" as const,
+                precision,
+                minMove: 10 ** -precision,
+              },
               color,
               priceScaleId: p.scaleSide.toLowerCase(),
               lastValueVisible: p.studyLabels,
@@ -1654,6 +1639,7 @@ export default function Chart(props: Props) {
       plots.current = [];
     };
   }, [
+    precision,
     ready,
     studyKey,
     playing,
@@ -2074,9 +2060,7 @@ export default function Chart(props: Props) {
     }));
   };
   const format = (value: number) =>
-    Number.isFinite(value)
-      ? Number(value.toFixed(Math.max(2, precision))).toString()
-      : "—";
+    Number.isFinite(value) ? value.toFixed(precision) : "—";
   const previous = b ? view[view.lastIndexOf(b) - 1]?.close : undefined;
   const change = b && previous ? b.close - previous : undefined;
   const custom = useProgram(
@@ -2110,7 +2094,7 @@ export default function Chart(props: Props) {
   }
   async function quickAlert(at: Point) {
     if (!props.book || !Number.isFinite(at.p) || at.p <= 0) return;
-    const level = +at.p.toFixed(quote?.digits ?? digits);
+    const level = +at.p.toFixed(precision);
     if (
       level > 0 &&
       (await props.book.change({
@@ -2184,9 +2168,7 @@ export default function Chart(props: Props) {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });
-  const fullPrecision = quote?.digits ?? replay?.digits ?? digits;
-  const quotePrecision = Math.min(fullPrecision, displayDigits);
-  const priceText = context?.point.p.toFixed(fullPrecision);
+  const priceText = context?.point.p.toFixed(precision);
   const removable = shapes.filter(
     (d) =>
       !d.locked &&
@@ -2449,7 +2431,7 @@ export default function Chart(props: Props) {
           <BarTable
             bars={bars}
             symbol={symbol}
-            digits={fullPrecision}
+            digits={precision}
             zone={p.zone}
             close={() => showTable(false)}
           />
@@ -2621,7 +2603,7 @@ export default function Chart(props: Props) {
                 <AlertLine
                   key={rule.id}
                   rule={rule}
-                  digits={fullPrecision}
+                  digits={precision}
                   notice={props.notify}
                   book={props.book!}
                   repaint={() => repaint.current()}
@@ -2637,16 +2619,16 @@ export default function Chart(props: Props) {
         {p.statusLine && p.bidCards && isLive && !replay && quote && (
           <div className="bidCards">
             <span>
-              {quote.price.toFixed(quotePrecision)}
+              {quote.price.toFixed(precision)}
               <small>BID</small>
             </span>
             {quote.ask != null && (
               <>
                 <small title="Spread">
-                  {(quote.ask - quote.price).toFixed(quotePrecision)}
+                  {(quote.ask - quote.price).toFixed(precision)}
                 </small>
                 <span>
-                  {quote.ask.toFixed(quotePrecision)}
+                  {quote.ask.toFixed(precision)}
                   <small>ASK</small>
                 </span>
               </>

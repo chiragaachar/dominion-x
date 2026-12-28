@@ -417,10 +417,10 @@ test("live quote survives a slower historical response", async ({ page }) => {
   await expect(page.locator(".ohlc")).toContainText("144.33");
   t.resume();
   await expect(page.locator(".ohlc strong")).toHaveText([
-    "111.00",
-    "160.70",
-    "101.00",
-    "144.33",
+    "111.000",
+    "160.700",
+    "101.000",
+    "144.330",
   ]);
   await expect(page.locator(".legend")).toContainText("Live");
   expect(t.errors).toEqual([]);
@@ -759,12 +759,12 @@ test("watchlist shows all 12 quote precisions and resizes without clipping", asy
     "112345.67+2345.67+2.13%",
   );
   await expect(rows.filter({ hasText: "EURUSD" })).toContainText(
-    "1.05234+0.002+0.19%",
+    "1.05234+0.00200+0.19%",
   );
-  await expect(page.locator(".symbolDetail")).toContainText("121.03");
+  await expect(page.locator(".symbolDetail")).toContainText("121.030");
   await rows.filter({ hasText: "XAUUSD247" }).click();
   await expect(page.locator(".legend b")).toHaveText("XAUUSD247");
-  await expect(page.locator(".symbolDetail")).toContainText("122.45");
+  await expect(page.locator(".symbolDetail")).toContainText("122.450");
   await page.getByTitle("Symbol search", { exact: true }).click();
   await page
     .getByRole("searchbox", { name: "Search symbols" })
@@ -942,7 +942,7 @@ test("named lists keep order and columns in an independent browser and reject fo
   await page.getByLabel("Watchlist columns").selectOption("Quotes");
   const rows = page.locator(".instrument");
   await expect(rows).toHaveCount(2);
-  await expect(rows.first()).toContainText("121.03121.050.02");
+  await expect(rows.first()).toContainText("121.030121.0500.020");
   await page.getByText("Manual order").click();
   await page.getByTitle("Move up XAGUSD").click();
   await expect(rows.first()).toContainText("XAGUSD");
@@ -1306,9 +1306,9 @@ test("price-axis menu creates moves and confirms removal of private price alerts
     () => (window as Window & { prices?: string[] }).prices ?? [],
   );
   expect(prices.length).toBeGreaterThan(0);
-  expect(prices.every((n) => n.split(".")[1].length <= 3)).toBe(true);
+  expect(prices.every((n) => n.split(".")[1].length === 3)).toBe(true);
   const readout = await page.getByTitle("Drag alert price").textContent();
-  expect(readout).toContain(before.toFixed(5));
+  expect(readout).toContain(before.toFixed(3));
   const r = (await page.getByTitle("Drag alert price").boundingBox())!;
   await page.mouse.move(r.x + 40, r.y + 10);
   await page.mouse.down();
@@ -2553,5 +2553,37 @@ test("left log price scale supports inverted wheel zoom and honors the lock", as
   );
   const final = await capture();
   expect(final[0] === locked[0] && final[1] === locked[1]).toBe(true);
+  expect(t.errors).toEqual([]);
+});
+
+test("switching symbols resets price digits on the chart and watchlist", async ({
+  page,
+}) => {
+  const t = await fixture(page, "approved", "watch", {
+    rev: 1,
+    body: { pricePrecision: 1 },
+  });
+  const rows = page.locator(".watch .instrument");
+  await expect(rows).toHaveCount(12);
+  for (const [symbol, n] of [
+    ["EURUSD", 5],
+    ["USDJPY", 3],
+    ["BTCUSD", 2],
+    ["XAGUSD", 3],
+    ["GBPUSD", 5],
+    ["XAUUSD247", 3],
+  ] as const) {
+    const row = rows.filter({ hasText: symbol });
+    const pattern = new RegExp("^\\d+\\.\\d{" + n + "}$");
+    await expect(row.locator("button > span").first()).toHaveText(pattern);
+    await row.click();
+    await expect(page.locator(".legend b")).toHaveText(symbol);
+    await expect(page.locator(".ohlc strong")).toHaveText([
+      pattern,
+      pattern,
+      pattern,
+      pattern,
+    ]);
+  }
   expect(t.errors).toEqual([]);
 });

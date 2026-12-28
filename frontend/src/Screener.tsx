@@ -1,3 +1,4 @@
+import { priceDigits } from "./prices";
 import { useState } from "react";
 import { ChevronLeft, ChevronRight, Save, Trash2 } from "lucide-react";
 import {
@@ -96,7 +97,7 @@ export function Screener({
     return {
       symbol,
       state: status,
-      digits: quotes[symbol]?.digits ?? 5,
+      digits: priceDigits(symbol),
       values: {
         ...day,
         price,

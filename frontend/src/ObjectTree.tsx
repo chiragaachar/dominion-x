@@ -17,10 +17,12 @@ import { frames, type Shape, type Study } from "./domain";
 import { rr } from "./drawing";
 
 export function AnchorEditor({
+  digits,
   s,
   edit,
   maxTime,
 }: {
+  digits: number;
   s: Shape;
   edit: (x: Partial<Shape>) => void;
   maxTime: number;
@@ -41,7 +43,10 @@ export function AnchorEditor({
           const data = new FormData(event.currentTarget);
           const points = s.points.map((_, i) => ({
             t: new Date(String(data.get("t" + i)) + "Z").valueOf() / 1000,
-            p: Number(data.get("p" + i)),
+            p:
+              data.get("p" + i) === s.points[i].p.toFixed(digits)
+                ? s.points[i].p
+                : Number(data.get("p" + i)),
           }));
           if (
             points.some(
@@ -75,7 +80,7 @@ export function AnchorEditor({
                 name={"p" + i}
                 type="number"
                 step="any"
-                defaultValue={p.p}
+                defaultValue={p.p.toFixed(digits)}
               />
             </label>
             <label>
