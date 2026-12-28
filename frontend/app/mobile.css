@@ -284,40 +284,53 @@
   .terminal .chart .legend .ohlc > span {
     white-space: nowrap;
   }
+  .terminal header.chartActions .scrub .rollingValue {
+    display: grid;
+    align-items: center;
+    height: 38px;
+    overflow: hidden;
+    mask-image: linear-gradient(transparent, black 25%, black 75%, transparent);
+  }
+  .rollingValue b {
+    grid-area: 1/1;
+    font-weight: inherit;
+    white-space: nowrap;
+  }
   .terminal .wheelPreview {
     position: fixed;
     z-index: 25;
-    top: 48%;
+    top: 43%;
     left: 50%;
     transform: translate(-50%, -50%);
     background: var(--paper);
-    color: var(--muted);
+    color: var(--text);
     border: 1px solid var(--edge);
-    box-shadow: 0 8px 28px #0005;
-    padding: 10px;
-    border-radius: 10px;
-    min-width: 162px;
+    box-shadow: 0 6px 20px #0004;
+    border-radius: 9px;
+    width: 172px;
+    height: 208px;
+    overflow: hidden;
     pointer-events: none;
   }
   .wheelPreview div {
+    position: absolute;
+    top: calc(50% - 16px);
+    left: 12px;
+    right: 8px;
     display: flex;
     height: 32px;
     align-items: center;
-    gap: 9px;
-    padding: 0 10px;
-    font-size: 14px;
-  }
-  .wheelPreview div:first-child,
-  .wheelPreview div:last-child {
-    opacity: 0.55;
+    gap: 8px;
+    font-size: 15px;
+    transform-origin: left center;
   }
   .wheelPreview div.here {
-    background: var(--hover);
-    color: var(--text);
-    font-weight: 600;
+    font-weight: 650;
   }
   .terminal .wheelPreview .coin {
     display: flex;
+    width: 24px;
+    height: 24px;
   }
 }
 
@@ -702,4 +715,102 @@
   .terminal .workspace .chart .zoomBar {
     display: none;
   }
+}
+
+.drawingAim {
+  position: absolute;
+  top: 0;
+  pointer-events: none;
+  z-index: 5;
+  color: var(--chart-fg);
+  --aim-x: 50%;
+  --aim-y: 50%;
+}
+.drawingAim::before,
+.drawingAim::after {
+  content: "";
+  position: absolute;
+  opacity: 0.8;
+}
+.drawingAim::before {
+  top: 0;
+  height: 100%;
+  left: var(--aim-x);
+  border-left: 1px dashed currentColor;
+}
+.drawingAim::after {
+  left: 0;
+  width: 100%;
+  top: var(--aim-y);
+  border-top: 1px dashed currentColor;
+}
+.drawingAim i {
+  position: absolute;
+  left: var(--aim-x);
+  top: var(--aim-y);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--chart-fg);
+  border: 2px solid var(--chart-bg);
+  box-shadow: 0 0 0 1px var(--chart-fg);
+  transform: translate(-50%, -50%);
+  z-index: 1;
+}
+.drawingAim output,
+.drawingAim time {
+  position: absolute;
+  z-index: 1;
+  color: var(--inverse);
+  background: var(--text);
+  padding: 3px 5px;
+  border-radius: 3px;
+  font: 10px var(--mono);
+  white-space: nowrap;
+}
+.drawingAim output {
+  top: clamp(10px, var(--aim-y), calc(100% - 10px));
+  right: 0;
+  transform: translateY(-50%);
+}
+.drawingAim.Left output {
+  left: 0;
+  right: auto;
+}
+.drawingAim time {
+  bottom: 1px;
+  left: clamp(65px, var(--aim-x), calc(100% - 65px));
+  transform: translateX(-50%);
+}
+.terminal .chart .aimHint {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px;
+  justify-content: space-between;
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  top: 1px;
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12px;
+  z-index: 9;
+}
+.terminal .chart .aimHint span {
+  background: var(--edge);
+  font-size: 11px;
+  padding: 4px 6px;
+  border-radius: 4px;
+}
+.terminal .chart .aimHint button {
+  min-height: 32px;
+  min-width: 32px;
+  justify-content: center;
+}
+.terminal .plot:has(.drawingAim) .plotNote,
+.terminal .plot:has(.drawingAim) .bidCards {
+  visibility: hidden;
 }

@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   Eye,
   EyeOff,
@@ -31,8 +37,35 @@ export function usePhone() {
   return phone;
 }
 
-// A tap opens the searchable picker. Scrubbing vertically previews choices
-// without firing history requests for every instrument crossed.
+type WheelState = { items: string[]; position: number };
+type WheelDrag = WheelState & {
+  id: number;
+  initial: number;
+  y: number;
+  prev: number;
+  time: number;
+  speed: number;
+  moved: boolean;
+};
+function wheelItem(values: string[], index: number) {
+  return values[((index % values.length) + values.length) % values.length];
+}
+function intervalName(value: string) {
+  const n = parseInt(value);
+  const units: Record<string, string> = {
+    s: "second",
+    m: "minute",
+    h: "hour",
+    d: "day",
+    w: "week",
+    M: "month",
+  };
+  const unit = units[value.slice(-1)];
+  return unit ? n + " " + unit + (n === 1 ? "" : "s") : value;
+}
+
+// Snapshot watchlist order for the gesture. A moving live sort must not
+// change the symbol under the selection line while the finger is down.
 export function Scrubber({
   title,
   items,
@@ -48,12 +81,87 @@ export function Scrubber({
   open: () => void;
   symbol?: boolean;
 }) {
-  const start = useRef<{ y: number; idx: number; moved: boolean } | null>(null);
-  const [preview, show] = useState<number | null>(null);
-  const values = Array.from(
-    new Set([...(items.includes(value) ? [] : [value]), ...items]),
-  );
+  const drag = useRef<WheelDrag | null>(null);
+  const [preview, show] = useState<WheelState | null>(null);
+  const animation = useRef(0);
+  const hide = useRef<number | undefined>(undefined);
   const suppress = useRef(false);
+  const commit = useRef(choose);
+  commit.current = choose;
+  const stop = useCallback(() => {
+    cancelAnimationFrame(animation.current);
+    window.clearTimeout(hide.current);
+  }, []);
+  const cancel = useCallback(() => {
+    stop();
+    drag.current = null;
+    show(null);
+  }, [stop]);
+  useEffect(() => {
+    window.addEventListener("blur", cancel);
+    return () => {
+      window.removeEventListener("blur", cancel);
+      stop();
+    };
+  }, [cancel, stop]);
+  function track(e: React.PointerEvent) {
+    const a = drag.current;
+    if (!a || a.id !== e.pointerId) return;
+    const delta = a.y - e.clientY;
+    if (!a.moved && Math.abs(delta) < 8) return;
+    a.moved = true;
+    const elapsed = Math.max(1, e.timeStamp - a.time);
+    if (a.prev !== e.clientY) {
+      a.speed =
+        elapsed > 100
+          ? 0
+          : a.speed * 0.55 + ((a.prev - e.clientY) / elapsed) * 0.45;
+      a.time = e.timeStamp;
+      a.prev = e.clientY;
+    }
+    a.position = a.initial + delta / 32;
+    show({ items: a.items, position: a.position });
+  }
+  function settle(e: React.PointerEvent) {
+    const a = drag.current;
+    if (!a || a.id !== e.pointerId) return;
+    track(e);
+    drag.current = null;
+    suppress.current = a.moved;
+    if (!a.moved) {
+      show(null);
+      return;
+    }
+    const momentum =
+      e.timeStamp - a.time < 75 && Math.abs(a.y - e.clientY) > 45
+        ? Math.sign(a.speed) *
+          Math.min(3, Math.max(0, Math.abs(a.speed) - 0.35) * 1.6)
+        : 0;
+    const target = Math.round(a.position + momentum);
+    const started = performance.now();
+    const duration = matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? 0
+      : 120 + Math.abs(momentum) * 60;
+    const tick = (now: number) => {
+      const t = duration
+        ? Math.max(0, Math.min(1, (now - started) / duration))
+        : 1;
+      show({
+        items: a.items,
+        position: target + (a.position - target) * (1 - t) ** 3,
+      });
+      if (t < 1) {
+        animation.current = requestAnimationFrame(tick);
+        return;
+      }
+      const next = wheelItem(a.items, target);
+      if (next !== value) commit.current(next);
+      hide.current = window.setTimeout(() => show(null), 360);
+    };
+    animation.current = requestAnimationFrame(tick);
+  }
+  const row = preview ? Math.round(preview.position) : 0;
+  const offset = preview ? row - preview.position : 0;
   return (
     <>
       <button
@@ -62,53 +170,88 @@ export function Scrubber({
         aria-label={title}
         onPointerDown={(e) => {
           if (!e.isPrimary || e.button !== 0) return;
+          stop();
           suppress.current = false;
-          start.current = {
+          const list =
+            preview?.items ??
+            Array.from(
+              new Set(items.includes(value) ? items : [value, ...items]),
+            );
+          const initial = preview?.position ?? list.indexOf(value);
+          drag.current = {
+            items: list,
+            initial,
+            position: initial,
+            id: e.pointerId,
             y: e.clientY,
-            idx: values.indexOf(value),
+            prev: e.clientY,
+            time: e.timeStamp,
+            speed: 0,
             moved: false,
           };
           e.currentTarget.setPointerCapture(e.pointerId);
         }}
-        onPointerMove={(e) => {
-          const a = start.current;
-          if (!a || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
-          const delta = a.y - e.clientY;
-          if (!a.moved && Math.abs(delta) < 10) return;
-          a.moved = true;
-          show(
-            Math.min(
-              values.length - 1,
-              Math.max(0, a.idx + Math.round(delta / 30)),
-            ),
-          );
-        }}
-        onPointerCancel={() => {
-          start.current = null;
-          show(null);
-        }}
-        onPointerUp={() => {
-          suppress.current = !!start.current?.moved;
-          if (preview !== null && values[preview] !== value)
-            choose(values[preview]);
-          start.current = null;
-          show(null);
+        onPointerMove={track}
+        onPointerUp={settle}
+        onPointerCancel={cancel}
+        onLostPointerCapture={(e) => {
+          if (drag.current?.id === e.pointerId) cancel();
         }}
         onClick={(e) => {
-          if (!suppress.current || !e.detail) open();
+          if (!suppress.current || !e.detail) {
+            cancel();
+            open();
+          }
           suppress.current = false;
         }}
       >
-        <span>{value}</span>
+        {preview ? (
+          <span className="rollingValue" aria-hidden="true">
+            {[-1, 0, 1].map((i) => (
+              <b
+                key={row + i}
+                style={{ transform: "translateY(" + (i + offset) * 22 + "px)" }}
+              >
+                {wheelItem(preview.items, row + i)}
+              </b>
+            ))}
+          </span>
+        ) : (
+          <span>{value}</span>
+        )}
       </button>
-      {preview !== null && (
-        <div className="wheelPreview" role="status">
-          {[-2, -1, 0, 1, 2].map((offset) => {
-            const v = values[preview + offset];
+      {preview && (
+        <div
+          className="wheelPreview"
+          role="status"
+          aria-label={wheelItem(preview.items, row)}
+        >
+          {[-4, -3, -2, -1, 0, 1, 2, 3, 4].map((i) => {
+            const v = wheelItem(preview.items, row + i);
+            const d = i + offset;
             return (
-              <div key={offset} className={offset === 0 ? "here" : ""}>
-                {v && symbol && <Coin symbol={v} />}
-                {v}
+              <div
+                key={row + i}
+                className={i === 0 ? "here" : ""}
+                aria-hidden="true"
+                style={{
+                  transform:
+                    "translateY(" +
+                    32 * d +
+                    "px) scale(" +
+                    (1 - Math.min(0.17, Math.abs(d) * 0.06)) +
+                    ")",
+                  opacity: Math.max(0, 1 - Math.abs(d) * 0.29),
+                }}
+              >
+                {symbol ? (
+                  <>
+                    <Coin symbol={v} />
+                    {v}
+                  </>
+                ) : (
+                  intervalName(v)
+                )}
               </div>
             );
           })}

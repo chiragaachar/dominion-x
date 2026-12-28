@@ -1495,7 +1495,15 @@ export default function Terminal({
               symbol
               title="Symbol search"
               value={symbol}
-              items={customList?.items.length ? customList.items : symbols}
+              items={
+                customList?.items.length
+                  ? [...customList.items].sort(compare)
+                  : p.flatWatch
+                    ? [...symbols].sort(compare)
+                    : Object.values(groups).flatMap((group) =>
+                        [...group].sort(compare),
+                      )
+              }
               choose={(symbol) => setCell({ symbol })}
               open={() => symbolSearch()}
             />

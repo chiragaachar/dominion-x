@@ -2305,7 +2305,13 @@ test.describe("phone touch gestures", () => {
       (t.body()?.draw as Record<string, import("../src/domain").Shape[]>)
         ?.XAUUSD ?? [];
     const client = await page.context().newCDPSession(page);
-    const swipe = async (x: number, y: number, dx: number, dy: number) => {
+    const swipe = async (
+      x: number,
+      y: number,
+      dx: number,
+      dy: number,
+      beforeRelease?: () => Promise<void>,
+    ) => {
       await client.send("Input.dispatchTouchEvent", {
         type: "touchStart",
         touchPoints: [{ x, y }],
@@ -2315,6 +2321,7 @@ test.describe("phone touch gestures", () => {
           type: "touchMove",
           touchPoints: [{ x: x + (dx * i) / 10, y: y + (dy * i) / 10 }],
         });
+      await beforeRelease?.();
       await client.send("Input.dispatchTouchEvent", {
         type: "touchEnd",
         touchPoints: [],
@@ -2322,9 +2329,32 @@ test.describe("phone touch gestures", () => {
     };
     const b = (await page.locator(".ink").boundingBox())!;
     await page.getByTitle("Favorite tool · Rectangle").tap();
+    const guide = page.locator(".drawingAim");
+    await expect(guide.locator("output")).not.toBeEmpty();
+    await expect(guide.locator("time")).not.toBeEmpty();
+    await expect(page.locator(".aimHint")).toContainText(
+      "Move cursor to start",
+    );
+    const startPrice = await guide.locator("output").innerText();
+    // A first tap only positions the guide. Confirmation can be anywhere.
     await page.touchscreen.tap(b.x + 60, b.y + 210);
-    await page.touchscreen.tap(b.x + 220, b.y + 350);
+    await expect(page.locator(".aimHint")).toContainText("Tap to set first");
+    await expect(guide.locator("output")).not.toHaveText(startPrice);
+    const firstLabel = await guide.locator("output").innerText();
+    const firstPrice = Number(firstLabel);
+    await page.touchscreen.tap(b.x + 230, b.y + 415);
+    await expect(page.locator(".aimHint")).toContainText("Move to next");
+    await swipe(b.x + 95, b.y + 368, 160, 140);
+    await expect(page.locator(".aimHint")).toContainText("Tap to finish");
+    await expect(guide.locator("output")).not.toHaveText(firstLabel);
+    expect(shapes()).toHaveLength(0);
+    const lastPrice = Number(await guide.locator("output").innerText());
+    if (process.env.DX_SHOTS) await page.screenshot({ path: "/tmp/aim.png" });
+    await page.touchscreen.tap(b.x + 60, b.y + 480);
+    await expect(guide).toHaveCount(0);
     await expect.poll(() => shapes().length).toBe(1);
+    expect(shapes()[0].points[0].p).toBeCloseTo(firstPrice, 2);
+    expect(shapes()[0].points[1].p).toBeCloseTo(lastPrice, 2);
     if (process.env.DX_SHOTS)
       await page.screenshot({ path: "/tmp/dx-selected.png" });
     await page.getByTitle("Drawing actions").tap();
@@ -2363,12 +2393,35 @@ test.describe("phone touch gestures", () => {
       .getByRole("button", { name: "Parallel channel", exact: true })
       .tap();
     await expect(page.locator(".phoneSheet")).toHaveCount(0);
+    await expect(page.locator(".aimHint")).toContainText("1 / 3");
+    await swipe(b.x + 145, b.y + 540, -50, -90);
+    await expect(page.locator(".aimHint")).toContainText("Tap to set first");
+    await page.touchscreen.tap(b.x + 48, b.y + 580);
+    await expect(page.locator(".aimHint")).toContainText("2 / 3");
+    await page.getByLabel("Cancel drawing", { exact: true }).tap();
+    await expect(guide).toHaveCount(0);
+    expect(shapes()).toHaveLength(1);
     await page.getByTitle("More tools").tap();
     if (process.env.DX_SHOTS)
       await page.screenshot({ path: "/tmp/dx-hub.png" });
     await page.getByTitle("Chart settings").tap();
     await expect(page.getByLabel("Bullish body")).toBeVisible();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    const symbol = page.getByTitle("Symbol search", { exact: true });
+    const sym = (await symbol.boundingBox())!;
+    await swipe(sym.x + 20, sym.y + 15, 0, 32, async () => {
+      await expect(page.locator(".wheelPreview .here")).toContainText("NZDUSD");
+      await expect(page.locator(".legend b")).toHaveText("XAUUSD");
+      const labels = await symbol
+        .locator(".rollingValue b")
+        .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().y));
+      expect(labels[1] - labels[0]).toBeCloseTo(22);
+      expect(labels[2] - labels[1]).toBeCloseTo(22);
+      if (process.env.DX_SHOTS)
+        await page.screenshot({ path: "/tmp/wheel.png" });
+    });
+    await expect(symbol).toHaveText("NZDUSD");
+    await expect(page.locator(".legend b")).toHaveText("NZDUSD");
     for (const title of ["Intervals", "Symbol search"]) {
       const picker = page.getByTitle(title, { exact: true });
       const v = await picker.innerText();
@@ -2376,7 +2429,129 @@ test.describe("phone touch gestures", () => {
       await swipe(r.x + 18, r.y + 20, 0, -32);
       await expect(picker).not.toHaveText(v);
       await expect(page.locator(".wheelPreview")).toHaveCount(0);
+      await expect(picker).not.toHaveText(v);
     }
+    await expect(symbol).toHaveText("XAUUSD");
+    await symbol.tap();
+    await expect(page.getByPlaceholder("Search symbols")).toBeVisible();
     expect(t.errors).toEqual([]);
   });
+});
+
+test("manual scale holds through drawing placement, movement and edit", async ({
+  page,
+}) => {
+  const t = await fixture(page, "approved", "closed");
+  await expect(page.locator(".ohlc")).toBeVisible();
+  const b = (await page.locator(".ink").boundingBox())!;
+  const drag = async (x: number, y: number, dx: number, dy: number) => {
+    await page.mouse.move(b.x + x, b.y + y);
+    await page.mouse.down();
+    await page.mouse.move(b.x + x + dx, b.y + y + dy, { steps: 8 });
+    await page.mouse.up();
+    await page.mouse.move(5, 5);
+  };
+  const pixels = () =>
+    page
+      .locator(".surface canvas")
+      .first()
+      .evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+  const initial = await pixels();
+  await drag(b.width + 16, 170, 0, 135);
+  await expect.poll(async () => (await pixels()) !== initial).toBe(true);
+  await drag(300, 250, 50, -80);
+  await page.getByTitle("Favorite tool · Rectangle").click();
+  const manual = await pixels();
+  await drag(150, 170, 200, 120);
+  await expect(page.getByTitle("Drawing settings")).toBeVisible();
+  const first = () =>
+    (t.body()?.draw as Record<string, import("../src/domain").Shape[]>)
+      ?.XAUUSD?.[0];
+  await expect.poll(() => first()?.tool).toBe("Rectangle");
+  expect(
+    (await pixels()) === manual,
+    "placement reset manual price scale",
+  ).toBe(true);
+  const prior = first()!.points;
+  await drag(250, 230, 60, 40);
+  await expect.poll(() => first()?.points).not.toEqual(prior);
+  expect((await pixels()) === manual, "moving changed candle pixels").toBe(
+    true,
+  );
+  await page.getByLabel("Drawing thickness").selectOption("4");
+  await expect.poll(() => first()?.width).toBe(4);
+  expect((await pixels()) === manual, "style edit changed candle pixels").toBe(
+    true,
+  );
+  expect(t.errors).toEqual([]);
+});
+test("wheel on price axis zooms prices without stretching time", async ({
+  page,
+}) => {
+  const t = await fixture(page, "approved", "closed");
+  await expect(page.locator(".ohlc")).toBeVisible();
+  const b = (await page.locator(".ink").boundingBox())!;
+  const pixels = () =>
+    page.locator(".surface canvas").evaluateAll((els) =>
+      (els as HTMLCanvasElement[])
+        .filter((el) => el.width > 250)
+        .filter((_, i) => i % 2 === 0)
+        .map((el) => el.toDataURL()),
+    );
+  const [candles, time] = await pixels();
+  expect(time).toBeTruthy();
+  await page.mouse.move(b.x + b.width + 15, b.y + 210);
+  await page.mouse.wheel(0, -120);
+  await expect.poll(async () => (await pixels())[0] !== candles).toBe(true);
+  expect(
+    (await pixels())[1] === time,
+    "time axis changed during price zoom",
+  ).toBe(true);
+  await page.mouse.move(b.x + 140, b.y + 210);
+  await page.mouse.wheel(0, -120);
+  await expect.poll(async () => (await pixels())[1] !== time).toBe(true);
+  expect(t.errors).toEqual([]);
+});
+
+test("left log price scale supports inverted wheel zoom and honors the lock", async ({
+  page,
+}) => {
+  const t = await fixture(page, "approved", "closed", {
+    rev: 1,
+    body: { mode: "Log", scaleSide: "Left", invert: true },
+  });
+  await expect(page.locator(".ohlc")).toBeVisible();
+  const b = (await page.locator(".ink").boundingBox())!;
+  expect(b.x).toBeGreaterThan(60);
+  const capture = () =>
+    page.locator(".surface canvas").evaluateAll((els) =>
+      (els as HTMLCanvasElement[])
+        .filter((el) => el.width > 250)
+        .filter((_, i) => i % 2 === 0)
+        .map((el) => el.toDataURL()),
+    );
+  const initial = await capture();
+  await page.mouse.move(b.x - 18, b.y + b.height / 2);
+  await page.mouse.wheel(0, 120);
+  await expect.poll(async () => (await capture())[0] !== initial[0]).toBe(true);
+  const after = await capture();
+  expect(after[1] === initial[1]).toBe(true);
+  expect(after[0].length).toBeGreaterThan(initial[0].length * 0.6);
+  await page.getByTitle("Chart settings", { exact: true }).click();
+  await page.getByRole("button", { name: "Scales", exact: true }).click();
+  await expect(page.getByLabel("Scale", { exact: true })).toHaveValue("Log");
+  await page.getByLabel("Lock scale dragging").check();
+  await page.getByRole("button", { name: "OK", exact: true }).click();
+  await page.mouse.move(b.x - 18, b.y + b.height / 2);
+  const locked = await capture();
+  await page.mouse.wheel(0, -120);
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      ),
+  );
+  const final = await capture();
+  expect(final[0] === locked[0] && final[1] === locked[1]).toBe(true);
+  expect(t.errors).toEqual([]);
 });
