@@ -5,6 +5,7 @@ import "./workspace.css";
 import "./terminal.css";
 import "./studio.css";
 import "./lab.css";
+import "./mobile.css";
 import { connection } from "next/server";
 export const metadata = {
   title: "Dominion X · ICT Dominions",

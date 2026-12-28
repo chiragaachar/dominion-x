@@ -2,6 +2,7 @@ import { extraDrawing } from "./geometry";
 import { anchorCount, strokes, notes } from "./toolkit";
 import {
   Shape,
+  Pref,
   Point,
   Style,
   Bar,
@@ -677,6 +678,34 @@ export function drawing(
   }
   ctx.restore();
   return hit || (!!pick && knobs.some((p) => dist(p, pick) < 9));
+}
+// Store settings only. Coordinates, object identity, lock state and note text
+// belong to a single drawing. Never leak them to another chart or symbol.
+export function drawingSettings(d: Style & { frame?: string }, tool: string) {
+  const { color, width, opacity, dash, size, levels, detail, label, frame } = d;
+  return {
+    color,
+    width,
+    opacity,
+    dash,
+    size,
+    levels,
+    label: notes.includes(tool) ? "" : label,
+    ...(detail ? { detail: structuredClone(detail) } : {}),
+    ...(frame ? { frame } : {}),
+  };
+}
+export function styleForTool(p: Pref, tool: string, frame: string) {
+  const saved = p.toolStyles[tool];
+  if (saved) {
+    const next = drawingSettings(saved, tool);
+    // Never create an invisible object on a different interval.
+    if (next.frame && next.frame !== frame) next.frame = frame;
+    return next;
+  }
+  return p.style.color === "#a0a0a0" && ["#ffffff", "#b7b7b7"].includes(p.bg)
+    ? { ...p.style, color: "#222222" }
+    : p.style;
 }
 export function newDrawing(tool: string, p: Point, style: Style): Shape {
   return {

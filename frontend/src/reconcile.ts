@@ -1,4 +1,4 @@
-import { defaults, Pref, symbols } from "./domain";
+import { defaults, Pref, symbols, tools } from "./domain";
 
 // Supabase JSONB can return object keys in a different order. Arrays (chart
 // order, drawing order and templates) are intentionally order-sensitive.
@@ -57,7 +57,11 @@ const units: [string, Key[]][] = [
     ["syncSymbol", "syncTime", "syncFrame", "syncCross"],
   ],
 ];
-const assigned = new Set<Key>(["draw", ...units.flatMap(([, keys]) => keys)]);
+const assigned = new Set<Key>([
+  "draw",
+  "toolStyles",
+  ...units.flatMap(([, keys]) => keys),
+]);
 for (const key of Object.keys(defaults) as Key[]) {
   if (!assigned.has(key)) units.push([key, [key]]);
 }
@@ -69,7 +73,11 @@ export function reconcile(
   prefer: "local" | "cloud" = "local",
 ) {
   const conflicts: string[] = [];
-  const merged = { ...cloud, draw: { ...cloud.draw } };
+  const merged = {
+    ...cloud,
+    toolStyles: { ...cloud.toolStyles },
+    draw: { ...cloud.draw },
+  };
   const keepLocal = (name: string, a: unknown, b: unknown, c: unknown) => {
     if (sameValue(b, a) || sameValue(b, c)) return false;
     if (sameValue(c, a)) return true;
@@ -80,6 +88,20 @@ export function reconcile(
     const read = (p: Pref) => keys.map((k) => p[k]);
     if (keepLocal(name, read(base), read(local), read(cloud))) {
       for (const k of keys) Object.assign(merged, { [k]: local[k] });
+    }
+  }
+  for (const tool of tools) {
+    if (
+      keepLocal(
+        tool + " settings",
+        base.toolStyles[tool],
+        local.toolStyles[tool],
+        cloud.toolStyles[tool],
+      )
+    ) {
+      if (local.toolStyles[tool])
+        merged.toolStyles[tool] = local.toolStyles[tool];
+      else delete merged.toolStyles[tool];
     }
   }
   for (const symbol of symbols) {
