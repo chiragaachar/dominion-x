@@ -206,9 +206,6 @@ export const studioGray = {
   grid: true,
 };
 
-// Only shorten the visible price scale. Never quantize a tick, drawing, or alert to this string.
 export function axisPrice(price: number, precision: number) {
-  const digits = Math.max(0, Math.min(3, precision));
-  const label = price.toFixed(digits);
-  return digits === 3 && label.endsWith("0") ? label.slice(0, -1) : label;
+  return price.toFixed(Math.max(0, Math.min(10, precision)));
 }

@@ -1,3 +1,4 @@
+import { priceDigits } from "../prices";
 import { useRef, useEffect, useState, type RefObject } from "react";
 import {
   LineSeries,
@@ -102,6 +103,11 @@ export function useProgram(
             let line = lines.current[i];
             if (!line) {
               const options = {
+                priceFormat: {
+                  type: "price" as const,
+                  precision: priceDigits(symbol),
+                  minMove: 10 ** -priceDigits(symbol),
+                },
                 title: pane && !hidden ? name : "",
                 ...(hidden ? { autoscaleInfoProvider: () => null } : {}),
                 color: hidden

@@ -261,18 +261,7 @@ export function Preferences({
                   <label>
                     <span>{title}</span>
                     {k === "pricePrecision" ? (
-                      <select
-                        aria-label="Precision"
-                        value={Number(val)}
-                        onChange={(e) => change(k, +e.target.value)}
-                      >
-                        <option value={-1}>Default</option>
-                        {Array.from({ length: 11 }, (_, i) => (
-                          <option key={i} value={i}>
-                            {i} decimals
-                          </option>
-                        ))}
-                      </select>
+                      <span>Automatic by symbol</span>
                     ) : list ? (
                       <select
                         aria-label={title}

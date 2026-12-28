@@ -1,3 +1,4 @@
+import { priceDigits, priceText, alertText } from "./prices";
 import { PhoneSheet, PhoneDrawings, Scrubber, usePhone } from "./Mobile";
 import { toolIcon } from "./ToolIcons";
 import { toolGroups } from "./toolkit";
@@ -649,7 +650,7 @@ export default function Terminal({
       if (last !== undefined)
         for (const e of data)
           if (e.id > last) {
-            notice(e.message);
+            notice(alertText(e.message));
             if (
               typeof Notification !== "undefined" &&
               Notification.permission === "granted" &&
@@ -932,14 +933,6 @@ export default function Terminal({
       (typeof x === "string" ? x.localeCompare(String(y)) : x - Number(y))
     );
   }
-  function compactQuote(value: number, symbol: string) {
-    const digits = /^(BTC|ETH)/.test(symbol)
-      ? 2
-      : /^(XAU|XAG)|JPY$/.test(symbol)
-        ? 3
-        : 5;
-    return Number(value.toFixed(digits)).toString();
-  }
   function dailyChange(s: string) {
     const quote = !replay && state(s) === "Live" ? q[s] : undefined;
     if (!quote || !prev[s]) return null;
@@ -947,7 +940,7 @@ export default function Terminal({
       sign = delta > 0 ? "+" : "";
     return {
       tone: delta >= 0 ? "positive" : "negative",
-      points: sign + compactQuote(delta, s),
+      points: sign + priceText(s, delta),
       percent: sign + ((delta / prev[s]) * 100).toFixed(2) + "%",
     };
   }
@@ -1110,17 +1103,15 @@ export default function Terminal({
                           </small>
                         )}
                       </b>
-                      <span>{price ? compactQuote(price.price, s) : "—"}</span>
+                      <span>{price ? priceText(s, price.price) : "—"}</span>
                       {quotesView ? (
                         <>
                           <span>
-                            {price?.ask != null
-                              ? compactQuote(price.ask, s)
-                              : "—"}
+                            {price?.ask != null ? priceText(s, price.ask) : "—"}
                           </span>
                           <span>
                             {price?.ask != null
-                              ? compactQuote(price.ask - price.price, s)
+                              ? priceText(s, price.ask - price.price)
                               : "—"}
                           </span>
                         </>
@@ -1264,6 +1255,7 @@ export default function Terminal({
             )}
             {active && !active.locked && !locked && (
               <AnchorEditor
+                digits={priceDigits(symbol)}
                 key={active.id + JSON.stringify(active.points.slice(0, 3))}
                 s={active}
                 edit={amend}
@@ -2315,7 +2307,7 @@ export default function Terminal({
               <strong>
                 {!replay && state(symbol) === "Live"
                   ? q[symbol]
-                    ? compactQuote(q[symbol].price, symbol)
+                    ? priceText(symbol, q[symbol].price)
                     : "—"
                   : "—"}
               </strong>
@@ -2327,13 +2319,13 @@ export default function Terminal({
               {!replay && state(symbol) === "Live" && q[symbol] && (
                 <div className="quotes">
                   <span>
-                    Bid <b>{compactQuote(q[symbol].price, symbol)}</b>
+                    Bid <b>{priceText(symbol, q[symbol].price)}</b>
                   </span>
                   <span>
                     Ask{" "}
                     <b>
                       {q[symbol].ask != null
-                        ? compactQuote(q[symbol].ask!, symbol)
+                        ? priceText(symbol, q[symbol].ask!)
                         : "—"}
                     </b>
                   </span>
@@ -2341,7 +2333,7 @@ export default function Terminal({
                     Spread{" "}
                     <b>
                       {typeof q[symbol].ask === "number"
-                        ? compactQuote(q[symbol].ask! - q[symbol].price, symbol)
+                        ? priceText(symbol, q[symbol].ask! - q[symbol].price)
                         : "—"}
                     </b>
                   </span>
@@ -2570,6 +2562,7 @@ export default function Terminal({
           </Picker>
         ) : panel === "Object settings" && active ? (
           <DrawingEditor
+            digits={priceDigits(symbol)}
             key={active.id}
             item={active}
             maxTime={replay ? replay.bars[replay.end - 1].time : Infinity}
