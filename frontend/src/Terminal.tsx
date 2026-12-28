@@ -532,7 +532,6 @@ export default function Terminal({
           ? { ...c, ...patch }
           : {
               ...c,
-              ...(p.syncSymbol && patch.symbol ? { symbol: patch.symbol } : {}),
               ...(p.syncFrame && patch.frame ? { frame: patch.frame } : {}),
             },
       ),
@@ -1235,7 +1234,7 @@ export default function Terminal({
                 key={count}
                 className={p.count === count ? "on" : ""}
                 onClick={() => {
-                  update({ count });
+                  update({ count, syncSymbol: false });
                   zoomChart(false);
                   selectTool("Cursor");
                   activate(0);
@@ -2260,7 +2259,13 @@ export default function Terminal({
                   }
                   editStudy={showStudies}
                   settings={() => open("Settings")}
-                  searchSymbol={() => symbolSearch()}
+                  searchSymbol={() => {
+                    if (j !== index) {
+                      select("");
+                      activate(j);
+                    }
+                    symbolSearch();
+                  }}
                   quote={replay ? undefined : q[c.symbol]}
                   state={state(c.symbol)}
                   now={now}
