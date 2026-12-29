@@ -3020,3 +3020,39 @@ test("toolbar cycles every configured symbol, chart type and preset interval", a
   }
   expect(t.errors).toEqual([]);
 });
+
+for (const width of [390, 1920]) {
+  test.describe("Restore drawing favorites at " + width, () => {
+    test.use({ viewport: { width, height: 844 }, hasTouch: width === 390 });
+    test("hidden toolbar can be restored on chart and stays after reload", async ({
+      page,
+    }) => {
+      const t = await fixture(page, "approved", "closed", {
+        rev: 1,
+        body: {
+          schemaVersion: 2,
+          showFavorites: false,
+          favoriteTools: ["Trend line", "Rectangle"],
+        },
+      });
+      const restore = page.getByRole("button", {
+        name: "Restore favorite drawing tools",
+      });
+      const bar = page.getByRole("toolbar", { name: "Favorite drawing tools" });
+      await expect(restore).toBeVisible();
+      if (width === 390) await restore.tap();
+      else await restore.click();
+      await expect(bar).toBeVisible();
+      await expect.poll(() => t.body()?.showFavorites).toBe(true);
+      await page.reload();
+      await expect(bar).toBeVisible();
+      const chart = (await page.locator(".charts").boundingBox())!;
+      const rect = (await bar.boundingBox())!;
+      expect(rect.y).toBeGreaterThanOrEqual(chart.y);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(chart.y + chart.height);
+      await expect(bar.getByTitle("Favorite tool · Rectangle")).toBeVisible();
+      await bar.getByTitle("Favorite tool · Trend line").click();
+      expect(t.errors).toEqual([]);
+    });
+  });
+}
