@@ -7,6 +7,8 @@ import type { Rule, useRules } from "./Panels";
 export type Book = ReturnType<typeof useRules>;
 export function AlertLine({
   rule,
+  selected,
+  select,
   book,
   digits,
   price,
@@ -14,6 +16,8 @@ export function AlertLine({
   notice,
 }: {
   rule: Rule;
+  selected: boolean;
+  select: () => void;
   book: Book;
   digits: number;
   repaint: () => void;
@@ -37,61 +41,73 @@ export function AlertLine({
         data-level={rule.level}
         data-dragging={drag === null ? undefined : "yes"}
       >
-        <div className="alertTag">
-          <button
-            title="Drag alert price"
-            onPointerDown={(e) => {
-              if (e.button !== 0) return;
-              e.currentTarget.setPointerCapture(e.pointerId);
-              start.current = e.currentTarget
-                .closest(".plot")!
-                .querySelector(".ink")!
-                .getBoundingClientRect().top;
-            }}
-            onPointerMove={(e) => {
-              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                const value = at(e.clientY);
-                if (value !== null && value > 0) {
-                  move(value);
-                  e.currentTarget.closest<HTMLElement>(
-                    ".priceAlert",
-                  )!.style.top = e.clientY - start.current + "px";
+        <button
+          title="Select price alert"
+          aria-label={"Select price alert " + label}
+          className="alertHit"
+          aria-pressed={selected}
+          onClick={select}
+        />
+        {selected && (
+          <div className="alertTag">
+            <button
+              title="Drag alert price"
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                start.current = e.currentTarget
+                  .closest(".plot")!
+                  .querySelector(".ink")!
+                  .getBoundingClientRect().top;
+              }}
+              onPointerMove={(e) => {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  const value = at(e.clientY);
+                  if (value !== null && value > 0) {
+                    move(value);
+                    e.currentTarget.closest<HTMLElement>(
+                      ".priceAlert",
+                    )!.style.top = e.clientY - start.current + "px";
+                  }
                 }
-              }
-            }}
-            onPointerCancel={() => {
-              move(null);
-              repaint();
-            }}
-            onPointerUp={async (e) => {
-              if (
-                !e.currentTarget.hasPointerCapture(e.pointerId) ||
-                drag === null
-              )
-                return;
-              const value = at(e.clientY);
-              move(null);
-              repaint();
-              if (
-                value !== null &&
-                value > 0 &&
-                +value.toFixed(digits) !== rule.level
-              ) {
+              }}
+              onPointerCancel={() => {
+                move(null);
+                repaint();
+              }}
+              onPointerUp={async (e) => {
                 if (
-                  await book.change({ ...rule, level: +value.toFixed(digits) })
+                  !e.currentTarget.hasPointerCapture(e.pointerId) ||
+                  drag === null
                 )
-                  notice("Alert price updated");
-              }
-            }}
-          >
-            <Bell />
-            {label}
-            {rule.enabled ? "" : " · Paused"}
-          </button>
-          <button title="Remove price alert" onClick={() => confirm(true)}>
-            <X />
-          </button>
-        </div>
+                  return;
+                const value = at(e.clientY);
+                move(null);
+                repaint();
+                if (
+                  value !== null &&
+                  value > 0 &&
+                  +value.toFixed(digits) !== rule.level
+                ) {
+                  if (
+                    await book.change({
+                      ...rule,
+                      level: +value.toFixed(digits),
+                    })
+                  )
+                    notice("Alert price updated");
+                }
+              }}
+            >
+              <Bell />
+              {(drag ?? rule.level).toFixed(digits)}
+              {rule.enabled ? "" : " · Paused"}
+            </button>
+            <button title="Remove price alert" onClick={() => confirm(true)}>
+              <X />
+            </button>
+          </div>
+        )}
       </div>
       {remove && (
         <Picker title="Delete this alert?" close={() => confirm(false)}>

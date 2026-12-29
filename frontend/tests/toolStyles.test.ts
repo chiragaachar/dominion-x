@@ -37,24 +37,20 @@ test("every registered drawing restores its style without reusing identity, note
         JSON.stringify({ ...defaults, toolStyles: { [tool]: settings } }),
       ),
     );
-    const next = newDrawing(
-      tool,
-      { t: 123, p: 30 },
-      styleForTool(p, tool, "1h"),
-    );
+    const next = newDrawing(tool, { t: 123, p: 30 }, styleForTool(p, tool));
     assert.notEqual(next.id, first.id);
     assert.ok(next.points.every((q) => q.t === 123 && q.p === 30));
     assert.deepEqual(
       [next.locked, next.hidden, next.name, next.group],
       [false, undefined, undefined, undefined],
     );
-    assert.deepEqual(drawingSettings(next, tool), { ...settings, frame: "1h" });
+    assert.deepEqual(drawingSettings(next, tool), settings);
+    assert.equal(next.frame, undefined);
     assert.equal(next.label, notes.includes(tool) ? "" : "test");
     assert.equal(next.color, "#2299bb");
     assert.notEqual(next.detail, p.toolStyles[tool].detail);
     assert.equal(
-      styleForTool(p, tool === "Rectangle" ? "Trend line" : "Rectangle", "1h")
-        .color,
+      styleForTool(p, tool === "Rectangle" ? "Trend line" : "Rectangle").color,
       style.color,
     );
   }
@@ -82,5 +78,5 @@ test("legacy workspaces keep the fallback, invalid stored styles are skipped", (
     toolStyles: { Rectangle: { ...style, width: 111 }, Other: style },
   });
   assert.deepEqual(p.toolStyles, {});
-  assert.equal(styleForTool(p, "Rectangle", "15m").width, 4);
+  assert.equal(styleForTool(p, "Rectangle").width, 4);
 });

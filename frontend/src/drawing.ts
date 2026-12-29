@@ -449,8 +449,10 @@ export function drawing(
           ctx.textBaseline = "middle";
           if (!text) line(left, y, right, y);
           else if (opt.align === "Center") {
-            if (center - width / 2 - gap > left) line(left, y, center - width / 2 - gap, y);
-            if (center + width / 2 + gap < right) line(center + width / 2 + gap, y, right, y);
+            if (center - width / 2 - gap > left)
+              line(left, y, center - width / 2 - gap, y);
+            if (center + width / 2 + gap < right)
+              line(center + width / 2 + gap, y, right, y);
             ctx.textAlign = "center";
             ctx.fillText(text, center, y);
           } else if (opt.align === "Right") {
@@ -694,7 +696,7 @@ export function drawing(
 // Store settings only. Coordinates, object identity, lock state and note text
 // belong to a single drawing. Never leak them to another chart or symbol.
 export function drawingSettings(d: Style & { frame?: string }, tool: string) {
-  const { color, width, opacity, dash, size, levels, detail, label, frame } = d;
+  const { color, width, opacity, dash, size, levels, detail, label } = d;
   return {
     color,
     width,
@@ -704,17 +706,12 @@ export function drawingSettings(d: Style & { frame?: string }, tool: string) {
     levels,
     label: notes.includes(tool) ? "" : label,
     ...(detail ? { detail: structuredClone(detail) } : {}),
-    ...(frame ? { frame } : {}),
   };
 }
-export function styleForTool(p: Pref, tool: string, frame: string) {
+export function styleForTool(p: Pref, tool: string) {
   const saved = p.toolStyles[tool];
-  if (saved) {
-    const next = drawingSettings(saved, tool);
-    // Never create an invisible object on a different interval.
-    if (next.frame && next.frame !== frame) next.frame = frame;
-    return next;
-  }
+  // Visibility is specific to an object. Do not copy a saved interval to new drawings.
+  if (saved) return drawingSettings(saved, tool);
   return p.style.color === "#a0a0a0" && ["#ffffff", "#b7b7b7"].includes(p.bg)
     ? { ...p.style, color: "#222222" }
     : p.style;

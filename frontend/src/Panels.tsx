@@ -1,3 +1,4 @@
+import { StudyTabs } from "./ScriptSettings";
 import { priceText, alertText } from "./prices";
 import { Colour } from "./Colour";
 import { studyGuide } from "./studyGuide";
@@ -161,6 +162,7 @@ const studyTitles: Record<string, string> = {
   MFI: "Money Flow Index",
 };
 export function Indicators({
+  close,
   initialEdit,
   preferences,
   remember,
@@ -171,6 +173,7 @@ export function Indicators({
   notice,
 }: {
   initialEdit: string;
+  close: () => void;
   preferences: Record<string, Study>;
   remember: (x: Record<string, Study>) => void;
   cell: Cell;
@@ -203,7 +206,168 @@ export function Indicators({
       ? current.filter((s) => matches(s.name))
       : current.filter((s) => s.id === edit);
 
+  const [pending, editPending] = useState<Study | undefined>(() =>
+    current.find((v) => v.id === initialEdit),
+  );
+  function form(s: Study) {
+    return (
+      <div className="formGrid" key={tab + s.id}>
+        {tab === "Inputs" ? (
+          <>
+            {!fixedPeriod.includes(s.name) && (
+              <Numeric
+                live
+                label="Period"
+                v={s.n}
+                change={(n) => update(s, { n })}
+              />
+            )}
+            {[
+              "MACD",
+              "Ichimoku Cloud",
+              "PPO",
+              "True Strength Index",
+              "Chaikin Volatility",
+              "Volume Oscillator",
+            ].includes(s.name) && (
+              <Numeric
+                live
+                label="Slow"
+                v={s.slow}
+                change={(slow) => update(s, { slow })}
+              />
+            )}
+            {["MACD", "PPO", "Stochastic", "Stochastic RSI"].includes(
+              s.name,
+            ) && (
+              <Numeric
+                live
+                label="Smoothing"
+                v={s.smooth}
+                change={(smooth) => update(s, { smooth })}
+              />
+            )}
+            {[
+              "Bollinger Bands",
+              "Supertrend",
+              "Keltner Channels",
+              "Bollinger %B",
+              "Bollinger Band Width",
+              "Chandelier Exit",
+              "Moving Average Envelopes",
+            ].includes(s.name) && (
+              <Numeric
+                live
+                label="Multiplier"
+                v={s.factor}
+                min={0.1}
+                max={100}
+                step={0.1}
+                change={(factor) => update(s, { factor })}
+              />
+            )}
+            <label>
+              Interval
+              <select
+                value={s.frame}
+                onChange={(e) => update(s, { frame: e.target.value })}
+              >
+                <option value="">Chart</option>
+                <Options items={frames} />
+              </select>
+            </label>
+            {usesSource.includes(s.name) && (
+              <label>
+                Source
+                <select
+                  aria-label="Indicator source"
+                  value={s.source ?? "Close"}
+                  onChange={(e) => update(s, { source: e.target.value })}
+                >
+                  <Options items={sources} />
+                </select>
+              </label>
+            )}
+          </>
+        ) : tab === "Style" ? (
+          <>
+            <label>
+              Colour
+              <Colour
+                type="color"
+                value={s.color}
+                onChange={(e) => update(s, { color: e.target.value })}
+              />
+            </label>
+            <label>
+              Pane
+              <select
+                aria-label="Indicator pane"
+                value={s.pane ?? "Auto"}
+                onChange={(e) => update(s, { pane: e.target.value })}
+              >
+                <Options items={["Auto", "On price", "Separate"]} />
+              </select>
+            </label>
+            {![
+              "Volume",
+              "Awesome Oscillator",
+              "Accelerator Oscillator",
+              "Parabolic SAR",
+            ].includes(s.name) && (
+              <>
+                <label>
+                  Width
+                  <select
+                    aria-label="Study width"
+                    value={s.width ?? 1}
+                    onChange={(e) => update(s, { width: +e.target.value })}
+                  >
+                    <Options items={["1", "2", "3", "4"]} />
+                  </select>
+                </label>
+                <label>
+                  Line style
+                  <select
+                    value={s.dash ?? "Solid"}
+                    onChange={(e) => update(s, { dash: e.target.value })}
+                  >
+                    <Options items={lines} />
+                  </select>
+                </label>
+              </>
+            )}
+          </>
+        ) : (
+          <>
+            <label>
+              Visible on
+              <select
+                value={s.visibleFrame ?? ""}
+                onChange={(e) => update(s, { visibleFrame: e.target.value })}
+              >
+                <option value="">Every interval</option>
+                <Options items={frames} />
+              </select>
+            </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={s.show}
+                onChange={() => update(s, { show: !s.show })}
+              />
+              Show indicator
+            </label>
+          </>
+        )}
+      </div>
+    );
+  }
   function update(s: Study, a: Partial<Study>) {
+    if (pending) {
+      editPending({ ...s, ...a });
+      return;
+    }
     set(current.map((x) => (x.id === s.id ? { ...s, ...a } : x)));
   }
   function original(name: string) {
@@ -237,6 +401,57 @@ export function Indicators({
     set([...current, s]);
     choose(s.id);
   }
+  if (pending)
+    return (
+      <section className="indicatorEditor">
+        <StudyTabs tab={tab} view={view} />
+        <div className="editorScroll studyResults">
+          <h4>
+            {tab === "Inputs"
+              ? "Calculation"
+              : tab === "Style"
+                ? "Appearance"
+                : "Intervals"}
+          </h4>
+          {form(pending)}
+          {tab === "Inputs" && (
+            <p className="studyExplanation">{studyGuide[pending.name]}</p>
+          )}
+          <div className="defaultsRow">
+            <button
+              onClick={() =>
+                remember({ ...preferences, [pending.name]: pending })
+              }
+            >
+              Save as default
+            </button>
+            <button
+              onClick={() =>
+                editPending({
+                  ...(preferences[pending.name] ?? original(pending.name)),
+                  id: pending.id,
+                })
+              }
+            >
+              Reset to default
+            </button>
+          </div>
+        </div>
+        <div className="editorFooter">
+          <span className="spacer" />
+          <button onClick={close}>Cancel</button>
+          <button
+            className="primary"
+            onClick={() => {
+              set(current.map((v) => (v.id === pending.id ? pending : v)));
+              close();
+            }}
+          >
+            Ok
+          </button>
+        </div>
+      </section>
+    );
   return (
     <>
       <div className="pickerSearch">
@@ -342,180 +557,8 @@ export function Indicators({
                     {volumeStudies.includes(s.name) &&
                       "Requires reported tick volume."}
                   </p>
-                  <div className="studySwitch">
-                    {["Inputs", "Style", "Visibility"].map((v) => (
-                      <button
-                        key={v}
-                        className={tab === v ? "on" : ""}
-                        onClick={() => view(v)}
-                      >
-                        {v}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="formGrid" key={tab + s.id}>
-                    {tab === "Inputs" ? (
-                      <>
-                        {!fixedPeriod.includes(s.name) && (
-                          <Numeric
-                            label="Period"
-                            v={s.n}
-                            change={(n) => update(s, { n })}
-                          />
-                        )}
-                        {[
-                          "MACD",
-                          "Ichimoku Cloud",
-                          "PPO",
-                          "True Strength Index",
-                          "Chaikin Volatility",
-                          "Volume Oscillator",
-                        ].includes(s.name) && (
-                          <Numeric
-                            label="Slow"
-                            v={s.slow}
-                            change={(slow) => update(s, { slow })}
-                          />
-                        )}
-                        {[
-                          "MACD",
-                          "PPO",
-                          "Stochastic",
-                          "Stochastic RSI",
-                        ].includes(s.name) && (
-                          <Numeric
-                            label="Smoothing"
-                            v={s.smooth}
-                            change={(smooth) => update(s, { smooth })}
-                          />
-                        )}
-                        {[
-                          "Bollinger Bands",
-                          "Supertrend",
-                          "Keltner Channels",
-                          "Bollinger %B",
-                          "Bollinger Band Width",
-                          "Chandelier Exit",
-                          "Moving Average Envelopes",
-                        ].includes(s.name) && (
-                          <Numeric
-                            label="Multiplier"
-                            v={s.factor}
-                            min={0.1}
-                            max={100}
-                            step={0.1}
-                            change={(factor) => update(s, { factor })}
-                          />
-                        )}
-                        <label>
-                          Interval
-                          <select
-                            value={s.frame}
-                            onChange={(e) =>
-                              update(s, { frame: e.target.value })
-                            }
-                          >
-                            <option value="">Chart</option>
-                            <Options items={frames} />
-                          </select>
-                        </label>
-                        {usesSource.includes(s.name) && (
-                          <label>
-                            Source
-                            <select
-                              aria-label="Indicator source"
-                              value={s.source ?? "Close"}
-                              onChange={(e) =>
-                                update(s, { source: e.target.value })
-                              }
-                            >
-                              <Options items={sources} />
-                            </select>
-                          </label>
-                        )}
-                      </>
-                    ) : tab === "Style" ? (
-                      <>
-                        <label>
-                          Colour
-                          <Colour
-                            type="color"
-                            value={s.color}
-                            onChange={(e) =>
-                              update(s, { color: e.target.value })
-                            }
-                          />
-                        </label>
-                        <label>
-                          Pane
-                          <select
-                            aria-label="Indicator pane"
-                            value={s.pane ?? "Auto"}
-                            onChange={(e) =>
-                              update(s, { pane: e.target.value })
-                            }
-                          >
-                            <Options items={["Auto", "On price", "Separate"]} />
-                          </select>
-                        </label>
-                        {![
-                          "Volume",
-                          "Awesome Oscillator",
-                          "Accelerator Oscillator",
-                          "Parabolic SAR",
-                        ].includes(s.name) && (
-                          <>
-                            <label>
-                              Width
-                              <select
-                                aria-label="Study width"
-                                value={s.width ?? 1}
-                                onChange={(e) =>
-                                  update(s, { width: +e.target.value })
-                                }
-                              >
-                                <Options items={["1", "2", "3", "4"]} />
-                              </select>
-                            </label>
-                            <label>
-                              Line style
-                              <select
-                                value={s.dash ?? "Solid"}
-                                onChange={(e) =>
-                                  update(s, { dash: e.target.value })
-                                }
-                              >
-                                <Options items={lines} />
-                              </select>
-                            </label>
-                          </>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <label>
-                          Visible on
-                          <select
-                            value={s.visibleFrame ?? ""}
-                            onChange={(e) =>
-                              update(s, { visibleFrame: e.target.value })
-                            }
-                          >
-                            <option value="">Every interval</option>
-                            <Options items={frames} />
-                          </select>
-                        </label>
-                        <label className="check">
-                          <input
-                            type="checkbox"
-                            checked={s.show}
-                            onChange={() => update(s, { show: !s.show })}
-                          />
-                          Show indicator
-                        </label>
-                      </>
-                    )}
-                  </div>
+                  <StudyTabs tab={tab} view={view} />
+                  {form(s)}
                   <div className="row">
                     <button
                       onClick={() => remember({ ...preferences, [s.name]: s })}

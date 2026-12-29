@@ -1,3 +1,6 @@
+import { DrawingMenu } from "./DrawingMenu";
+import { ScriptSettings } from "./ScriptSettings";
+import { DraftingCompass } from "lucide-react";
 import { priceDigits, priceText, alertText } from "./prices";
 import { PhoneSheet, PhoneDrawings, Scrubber, usePhone } from "./Mobile";
 import { toolIcon } from "./ToolIcons";
@@ -415,7 +418,11 @@ export default function Terminal({
     [detailOpen, expandDetail] = useState(false),
     [locked, lock] = useState(false),
     [hidden, hide] = useState(false),
-    [selected, select] = useState(""),
+    [selected, selectOne] = useState(""),
+    [group, setGroup] = useState<string[]>([]),
+    [straight, setStraight] = useState(false),
+    [control, holdControl] = useState(false),
+    [shift, holdShift] = useState(false),
     [drawingPreview, previewDrawing] = useState<{
       symbol: string;
       shape: Shape;
@@ -454,6 +461,29 @@ export default function Terminal({
     () => ({ ...p, ...effective(p, systemLight) }),
     [p, systemLight],
   );
+  function select(id: string) {
+    selectOne(id);
+    setGroup([]);
+  }
+  const align = useRef<Record<number, (s: Shape) => Shape["points"]>>({});
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      holdControl(e.ctrlKey || e.metaKey);
+      holdShift(e.shiftKey);
+    };
+    const reset = () => {
+      holdControl(false);
+      holdShift(false);
+    };
+    window.addEventListener("keydown", key);
+    window.addEventListener("keyup", key);
+    window.addEventListener("blur", reset);
+    return () => {
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("keyup", key);
+      window.removeEventListener("blur", reset);
+    };
+  }, []);
   const book = useRules(user.can_alert, events, notice),
     magnet = p.magnetMode !== "Off";
   const watchWidth = p.watchWidth;
@@ -467,6 +497,9 @@ export default function Terminal({
         )
       : shapes,
     active = visibleShapes.find((x) => x.id === selected);
+  const program = p.programs.find((pr) => pr.id === p.links[index]);
+  const scriptKey = index + ":" + p.links[index];
+  const options = p.scriptOptions[scriptKey] ?? {};
   const preview =
     panel === "Object settings" &&
     drawingPreview?.symbol === symbol &&
@@ -609,6 +642,16 @@ export default function Terminal({
     draw("Select");
   }
   function remove() {
+    if (group.length && !locked && !hidden) {
+      const ids = new Set(
+        visibleShapes
+          .filter((s) => !s.locked && !s.hidden && group.includes(s.id))
+          .map((s) => s.id),
+      );
+      if (ids.size) save(shapes.filter((s) => !ids.has(s.id)));
+      selectTool("Cursor");
+      return;
+    }
     if (active && !active.locked && !locked) {
       save(shapes.filter((s) => s !== active));
       selectTool("Cursor");
@@ -736,6 +779,7 @@ export default function Terminal({
           "Settings",
           "Screener",
           "Object settings",
+          "Script settings",
         ].includes(panel)
       )
         return;
@@ -1881,7 +1925,7 @@ export default function Terminal({
                 "Magnet",
                 Magnet,
                 () => update({ magnetMode: magnet ? "Off" : "Weak" }),
-                magnet,
+                magnet || control,
               )}
               <button
                 className="expandTools"
@@ -1919,7 +1963,7 @@ export default function Terminal({
             {entry("Drawings", SlidersHorizontal)}
             <button
               title="Remove selection"
-              disabled={!active || active.locked || locked}
+              disabled={(!group.length && (!active || active.locked)) || locked}
               onClick={remove}
             >
               <Trash2 />
@@ -2039,6 +2083,24 @@ export default function Terminal({
                 )}
             </Floating>
           )}
+        {!!group.length && !panel && (
+          <div
+            className="groupSelection"
+            role="toolbar"
+            aria-label="Selected drawings"
+          >
+            <span>{group.length} selected</span>
+            <button title="Delete selected drawings" onClick={remove}>
+              <Trash2 />
+            </button>
+            <button
+              title="Clear selection"
+              onClick={() => selectTool("Cursor")}
+            >
+              <X />
+            </button>
+          </div>
+        )}
         {active &&
           !(phone && watch) &&
           !active.hidden &&
@@ -2054,10 +2116,37 @@ export default function Terminal({
                 update(phone ? { phoneEditorSpot: editorSpot } : { editorSpot })
               }
             >
-              {entry("Drawing templates", Layers3, () => {
-                browse("drawing");
-                open("Templates");
-              })}
+              <DrawingMenu
+                key={active.id}
+                shape={active}
+                p={p}
+                save={update}
+                disabled={locked || active.locked}
+                apply={(style) =>
+                  amend({
+                    ...style,
+                    detail: style.detail,
+                    ...(active.label && !style.label
+                      ? { label: active.label }
+                      : {}),
+                  })
+                }
+              />
+              {active.tool === "Trend line" && (
+                <button
+                  title="Straight trend line (Shift)"
+                  aria-pressed={straight || shift}
+                  className={straight || shift ? "on" : ""}
+                  disabled={locked || active.locked}
+                  onClick={() => {
+                    if (!straight && align.current[index])
+                      amend({ points: align.current[index](active) });
+                    setStraight(!straight);
+                  }}
+                >
+                  <DraftingCompass />
+                </button>
+              )}
               <label
                 className="inkPicker"
                 title="Drawing colour"
@@ -2272,7 +2361,39 @@ export default function Terminal({
                   tool={tool}
                   hidden={hidden}
                   locked={locked}
-                  magnet={magnet}
+                  magnet={magnet || control}
+                  group={group}
+                  selectGroup={(ids) => {
+                    selectOne("");
+                    setGroup(ids);
+                    draw("Cursor");
+                  }}
+                  straight={straight}
+                  bindStraight={(fn) => {
+                    align.current[j] = fn;
+                  }}
+                  folded={p.foldedStudies[j]}
+                  collapse={(v) =>
+                    update({ foldedStudies: { ...p.foldedStudies, [j]: v } })
+                  }
+                  scriptSettings={() => {
+                    activate(j);
+                    open("Script settings");
+                  }}
+                  setScriptVisible={(visible) => {
+                    const key = j + ":" + p.links[j];
+                    update({
+                      scriptOptions: {
+                        ...p.scriptOptions,
+                        [key]: { ...p.scriptOptions[key], hidden: !visible },
+                      },
+                    });
+                  }}
+                  detach={() => {
+                    const links = { ...p.links };
+                    delete links[j];
+                    update({ links });
+                  }}
                   book={user.can_alert && !replay && !pick ? book : undefined}
                   openTree={() => open("Drawings")}
                   editObject={(id) => {
@@ -2666,9 +2787,29 @@ export default function Terminal({
               }}
             />
           </Picker>
+        ) : panel === "Script settings" && program ? (
+          <Picker title={program.title} close={() => open("")}>
+            <ScriptSettings
+              program={program}
+              initial={options}
+              close={() => open("")}
+              save={(value) => {
+                update({
+                  scriptOptions: { ...p.scriptOptions, [scriptKey]: value },
+                });
+                open("");
+              }}
+            />
+          </Picker>
         ) : panel === "Indicators" ? (
-          <Picker title="Indicators" close={() => open("")}>
+          <Picker
+            title={
+              cell.studies.find((s) => s.id === studyEdit)?.name ?? "Indicators"
+            }
+            close={() => open("")}
+          >
             <Indicators
+              close={() => open("")}
               preferences={p.studyDefaults}
               remember={(studyDefaults) => {
                 update({ studyDefaults });
@@ -2831,6 +2972,9 @@ function ShortcutReference() {
     ["Shift + drag", "Measure temporarily"],
     ["H", "Horizontal line"],
     ["Delete", "Remove selection"],
+    ["Ctrl + drag", "Select multiple drawings from empty space"],
+    ["Hold Ctrl", "Snap drawing points to candles"],
+    ["Hold Shift", "Constrain trend line to 45° increments"],
     ["Ctrl / ⌘ C, V", "Copy and paste a drawing on this symbol"],
     ["Ctrl / ⌘ Z", "Undo"],
     ["Ctrl / ⌘ Shift Z", "Redo"],

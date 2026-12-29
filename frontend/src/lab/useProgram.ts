@@ -1,5 +1,6 @@
 import { priceDigits } from "../prices";
-import { useRef, useEffect, useState, type RefObject } from "react";
+import { configuredSource, inputFields } from "./inputs";
+import { useMemo, useRef, useEffect, useState, type RefObject } from "react";
 import {
   LineSeries,
   HistogramSeries,
@@ -52,7 +53,27 @@ export function useProgram(
     null,
   );
   const [error, warn] = useState("");
-  const source = program?.source;
+  const prefs = p.scriptOptions[index + ":" + p.links[index]];
+  const hidden = !!prefs?.hidden;
+  const visible = !hidden && (!prefs?.frame || prefs.frame === frame);
+  const source = useMemo(
+    () =>
+      visible && program
+        ? configuredSource(program.source, prefs?.inputs)
+        : undefined,
+    [visible, program, prefs?.inputs],
+  );
+  const summary = useMemo(
+    () =>
+      source && prefs?.status
+        ? inputFields(source)
+            .map((f) => f.value)
+            .join(" · ")
+        : "",
+    [source, prefs?.status],
+  );
+  const showBoxes = prefs?.boxes !== false,
+    showLines = prefs?.lines !== false;
   const imports = source?.includes("import ")
     ? JSON.stringify(
         p.programs
@@ -70,7 +91,17 @@ export function useProgram(
         for (const s of lines.current) ch.removeSeries(s);
       lines.current = [];
     };
-  }, [chart, ready, source, imports, p.scaleSide, p.lineColor, p.axisColor]);
+  }, [
+    chart,
+    ready,
+    source,
+    showBoxes,
+    showLines,
+    imports,
+    p.scaleSide,
+    p.lineColor,
+    p.axisColor,
+  ]);
   useEffect(() => {
     const currentChart = () => chart.current;
     const ch = currentChart();
@@ -177,7 +208,21 @@ export function useProgram(
           );
         }
         const times = data.map((b) => b.time);
-        layer.update(r, times, p.axisColor);
+        layer.update(
+          {
+            ...r,
+            visuals: {
+              ...r.visuals,
+              marks: r.visuals.marks.filter(
+                (m) =>
+                  (showBoxes || m.kind !== "box") &&
+                  (showLines || m.kind !== "line"),
+              ),
+            },
+          },
+          times,
+          p.axisColor,
+        );
         set({ result: r, times });
         if (
           !markerOnly &&
@@ -200,6 +245,8 @@ export function useProgram(
     };
   }, [
     source,
+    showBoxes,
+    showLines,
     imports,
     ready,
     chart,
@@ -232,6 +279,8 @@ export function useProgram(
     });
   }, [
     source,
+    showBoxes,
+    showLines,
     imports,
     ready,
     chart,
@@ -246,6 +295,8 @@ export function useProgram(
   ]);
   return {
     program,
+    hidden,
+    summary,
     forming: values?.result.forming,
     error,
     at: (t: number) => {

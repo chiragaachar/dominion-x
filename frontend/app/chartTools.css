@@ -1,0 +1,355 @@
+.terminal .quickTemplates,
+.groupSelection {
+  position: fixed;
+  z-index: 55;
+  background: var(--paper);
+  color: var(--text);
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  box-shadow: 0 6px 24px #0005;
+  padding: 5px;
+}
+.quickTemplates {
+  width: min(248px, calc(100vw - 12px));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.quickTemplates > div,
+.quickTemplates form,
+.groupSelection {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.quickTemplates form {
+  flex-wrap: wrap;
+}
+.quickTemplates form input {
+  flex: 1;
+  min-width: 0;
+  width: 65%;
+}
+.quickTemplates small {
+  display: block;
+  width: 100%;
+  padding: 6px;
+}
+.terminal .quickTemplates button {
+  justify-content: flex-start;
+  padding: 9px;
+  min-height: 37px;
+  border-radius: 5px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.quickTemplates > button {
+  width: 100%;
+}
+.quickTemplates > div button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.quickTemplates hr {
+  border: 0;
+  border-top: 1px solid var(--edge);
+  margin: 4px;
+}
+.groupSelection {
+  left: 50%;
+  top: 90px;
+  transform: translateX(-50%);
+  padding-left: 12px;
+}
+.terminal .alertLayer {
+  overflow: visible;
+}
+.terminal .alertHit {
+  position: absolute;
+  left: 0;
+  top: -7px;
+  width: 100%;
+  height: 14px;
+  min-height: 0;
+  padding: 0;
+  pointer-events: auto;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+.alertHit::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: 100%;
+  border-block: 6px solid transparent;
+  border-right: 9px solid var(--chart-fg);
+}
+.Left .alertHit::after {
+  left: auto;
+  right: 100%;
+  border-right: none;
+  border-left: 9px solid var(--chart-fg);
+}
+.terminal .alertTag {
+  white-space: nowrap;
+  max-width: 100%;
+}
+.terminal .alertTag button {
+  min-height: 30px;
+}
+.terminal .chartMenu.quickMenu {
+  z-index: 15;
+}
+.terminal .quickMenu button {
+  min-height: 42px;
+}
+.terminal .customPlot > button:first-child,
+.terminal .studyChip > span:first-child {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+  text-align: left;
+}
+.terminal .studyChip .chipActions {
+  flex-shrink: 0;
+}
+.terminal .picker:has(.indicatorEditor) {
+  width: min(500px, 96vw);
+}
+.terminal .picker:has(.indicatorEditor) .pickerBody {
+  height: min(720px, 92dvh);
+}
+.terminal .picker:has(.indicatorEditor) .panelTitle {
+  padding: 20px 20px 14px;
+  border: none;
+  font-size: 19px;
+}
+.indicatorEditor {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  padding: 0 20px;
+}
+.terminal .indicatorEditor .studySwitch {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 0;
+  margin: 0;
+  background: none;
+  border: 0;
+  border-bottom: 3px solid var(--edge);
+  border-radius: 0;
+  flex-shrink: 0;
+}
+.terminal .indicatorEditor .studySwitch button {
+  font-size: 16px;
+  font-weight: 600;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  padding: 10px 0 9px;
+  position: relative;
+}
+.terminal .indicatorEditor .studySwitch button.on {
+  color: var(--text);
+}
+.indicatorEditor .studySwitch button.on:after {
+  position: absolute;
+  bottom: -3px;
+  content: "";
+  height: 4px;
+  left: 0;
+  right: 0;
+  background: currentColor;
+  border-radius: 4px;
+}
+.terminal .indicatorEditor .editorScroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  min-height: 0;
+  margin: 0 -18px;
+  padding: 0 18px 20px;
+  scrollbar-width: thin;
+}
+.terminal .indicatorEditor h4 {
+  font-size: 11px;
+  text-transform: uppercase;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  margin: 24px 0 17px;
+  color: var(--muted);
+}
+.indicatorEditor .editorScroll > div:first-child h4,
+.indicatorEditor .editorScroll > h4:first-child {
+  margin-top: 7px;
+}
+.terminal .indicatorEditor .formGrid {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.terminal .indicatorEditor label,
+.terminal .indicatorEditor .rangeTimes {
+  display: grid;
+  grid-template-columns: 36% minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  min-height: 38px;
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.25;
+  font-weight: 400;
+  color: var(--text);
+}
+.terminal .indicatorEditor label.check {
+  display: flex;
+  gap: 10px;
+}
+.terminal .indicatorEditor :is(input, select) {
+  min-width: 0;
+  width: 130px;
+  max-width: 100%;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid var(--edge);
+  padding: 0 9px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+}
+.terminal .indicatorEditor input[type="checkbox"] {
+  width: 19px;
+  height: 19px;
+  flex: none;
+  accent-color: var(--text);
+}
+.terminal .indicatorEditor input[type="color"] {
+  width: 36px;
+  padding: 4px;
+}
+.indicatorEditor .rangeTimes div {
+  display: flex;
+  gap: 5px;
+  min-width: 0;
+}
+.terminal .indicatorEditor input[type="time"] {
+  flex: 1;
+  width: 0;
+  padding: 0 3px;
+  font-size: 13px;
+  color-scheme: dark;
+}
+.terminal.light .indicatorEditor input[type="time"] {
+  color-scheme: light;
+}
+.editorFooter,
+.defaultsRow {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.editorFooter {
+  padding: 14px 0 max(18px, env(safe-area-inset-bottom));
+  flex-shrink: 0;
+}
+.terminal .editorFooter button,
+.terminal .defaultsRow button {
+  padding: 9px 14px;
+  border-radius: 9px;
+  border: 1px solid var(--edge);
+  font-size: 14px;
+}
+.terminal .editorFooter button.primary {
+  background: var(--text);
+  color: var(--inverse);
+}
+.terminal .editorFooter .spacer {
+  flex: 1;
+}
+@media (max-width: 700px) {
+  .terminal .picker:has(.indicatorEditor) {
+    width: 100vw;
+    border-radius: 0;
+  }
+  .terminal .picker:has(.indicatorEditor) .pickerBody {
+    height: 100dvh;
+  }
+  .terminal .chart .pricePlus {
+    height: 32px;
+    width: 32px;
+    padding: 4px;
+    border-radius: 50%;
+    touch-action: manipulation;
+    z-index: 10;
+  }
+  .terminal .pricePlus.Right {
+    left: calc(var(--paneWidth) - 34px);
+  }
+  .terminal .quickMenu kbd {
+    display: none;
+  }
+  .terminal .alertTag button {
+    min-height: 37px;
+  }
+  .terminal .chart .plotNote:has(.studyChip) {
+    max-width: calc(100% - 56px);
+  }
+  .terminal .plotNote .studyChip .chipActions button {
+    padding: 6px;
+    min-width: 29px;
+  }
+}
+@media (max-width: 365px) {
+  .terminal .indicatorEditor .rangeTimes {
+    grid-template-columns: 1fr;
+  }
+  .indicatorEditor {
+    padding-inline: 14px;
+  }
+}
+.terminal .editorFooter button.primary {
+  width: auto;
+  min-width: 52px;
+}
+.terminal .indicatorEditor .editorFooter {
+  flex-wrap: nowrap;
+}
+.terminal .indicatorEditor .editorFooter button {
+  flex-shrink: 0;
+}
+.terminal .indicatorEditor select {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.terminal .indicatorEditor .rangeTimes div {
+  gap: 6px;
+}
+.terminal .indicatorEditor .dxColour {
+  background-color: var(--bg);
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+}
+.terminal .indicatorEditor .dxColour::-webkit-color-swatch-wrapper {
+  padding: 0;
+  background: repeating-conic-gradient(#555 0 25%, #222 0 50%) 0/12px 12px;
+  border-radius: 4px;
+}
+.terminal .indicatorEditor .dxColour::-webkit-color-swatch {
+  opacity: var(--alpha, 1);
+  border-radius: 4px;
+}
+.terminal .chart .alertHit:hover {
+  background: transparent;
+}
+.terminal .alertHit:focus-visible {
+  outline: 1px solid var(--chart-fg);
+}

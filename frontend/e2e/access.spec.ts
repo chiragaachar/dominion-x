@@ -1300,6 +1300,8 @@ test("price-axis menu creates moves and confirms removal of private price alerts
   await page.mouse.move(b.x + b.width - 55, b.y + 150);
   await page.getByTitle("Price actions").click();
   await page.getByText(/Add alert on XAUUSD/).click();
+  await expect(page.locator(".alertTag")).toHaveCount(0);
+  await page.getByTitle("Select price alert").click();
   await expect(page.locator(".alertTag")).toBeVisible();
   const before = Number(rows[0].level);
   const prices = await page.evaluate(
@@ -1736,7 +1738,7 @@ test("position grips, cursor re-selection, drawing swatches and candle opacity",
   if (process.env.DX_DRAW_SHOTS)
     await page.screenshot({ path: "/tmp/long.png" });
   await page.getByTitle("Deselect drawing").click();
-  await expect(page.locator(".planTags")).toBeHidden();
+  await expect(page.locator(".planTags span:visible")).toHaveCount(3);
   await page.mouse.move(x + 70, y + 35);
   await expect(page.locator(".planTags")).toBeVisible();
   await shift(x + 70, y + 35, 50, -20);
@@ -2649,4 +2651,178 @@ test("live candle price and countdown share a single scale label", async ({
   const before = await label.locator("span").last().textContent();
   await expect(label.locator("span").last()).not.toHaveText(before!);
   expect(t.errors).toEqual([]);
+});
+
+test("chart fixes · Shift, temporary magnet, templates, Ctrl selection and undo", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1660, height: 960 });
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  const b = (await page.locator(".ink").boundingBox())!;
+  const items = () =>
+    (t.body()?.draw as Record<string, import("../src/domain").Shape[]>)
+      ?.XAUUSD ?? [];
+  const mouse = page.mouse,
+    k = page.keyboard;
+  await page.getByTitle("Favorite tool · Trend line").click();
+  await mouse.move(b.x + 160, b.y + 230);
+  await mouse.down();
+  await mouse.move(b.x + 395, b.y + 260, { steps: 5 });
+  await k.down("Shift");
+  await mouse.up();
+  await k.up("Shift");
+  await expect.poll(() => items().length).toBe(1);
+  expect(items()[0].points[0].p).toBe(items()[0].points[1].p);
+  await k.down("Control");
+  await expect(page.getByTitle("Magnet", { exact: true })).toHaveClass(/on/);
+  await k.up("Control");
+  await expect(page.getByTitle("Magnet", { exact: true })).not.toHaveClass(
+    /on/,
+  );
+  await page.getByTitle("Drawing templates", { exact: true }).click();
+  await page.getByText("Save drawing template as…").click();
+  await page.getByLabel("Template name").fill("My line");
+  await page.locator(".quickTemplates form button").click();
+  await page.getByLabel("Drawing thickness").selectOption("5");
+  await page.getByTitle("Drawing templates", { exact: true }).click();
+  await page.getByText("My line", { exact: true }).click();
+  await expect(page.getByLabel("Drawing thickness")).toHaveValue("2");
+  await page.getByTitle("Favorite tool · Rectangle").click();
+  await mouse.move(b.x + 200, b.y + 330);
+  await mouse.down();
+  await mouse.move(b.x + 380, b.y + 421, { steps: 4 });
+  await mouse.up();
+  await expect.poll(() => items().length).toBe(2);
+  await page.getByTitle("Deselect drawing").click();
+  await k.down("Control");
+  await mouse.move(b.x + 100, b.y + 150);
+  await mouse.down();
+  await mouse.move(b.x + 450, b.y + 470, { steps: 6 });
+  await mouse.up();
+  await k.up("Control");
+  await expect(page.locator(".groupSelection")).toContainText("2 selected");
+  await k.press("Delete");
+  await expect.poll(() => items().length).toBe(0);
+  await k.press("Control+z");
+  await expect.poll(() => items().length).toBe(2);
+  expect(t.errors).toEqual([]);
+});
+
+test("chart fixes · independent symbols, folded studies and persistent position prices", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1918, height: 946 });
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Indicators", { exact: true }).click();
+  await page.getByText("RSI", { exact: true }).click();
+  await page.getByTitle("Close", { exact: true }).click();
+  await page.getByTitle("Collapse studies").click();
+  await page.getByTitle("Favorite tool · Long position").click();
+  const box = (await page.locator(".ink").boundingBox())!;
+  await page.mouse.click(box.x + 300, box.y + 310);
+  await page.getByTitle("Deselect drawing").click();
+  await expect(page.locator(".planTags span:visible")).toHaveCount(3);
+  await page.locator(".favs").getByText("5m", { exact: true }).click();
+  await expect(page.getByTitle("Expand studies")).toBeVisible();
+  await expect(page.locator(".planTags span:visible")).toHaveCount(3);
+  await page.getByTitle("Layout", { exact: true }).click();
+  await page.getByText("2 charts", { exact: true }).click();
+  const names = page.locator(".legendName b");
+  await expect(names).toHaveText(["XAUUSD", "XAGUSD"]);
+  await page.locator(".legendName").nth(1).click();
+  await page
+    .getByRole("dialog", { name: "Symbol search" })
+    .getByRole("button", { name: /^BTCUSD/ })
+    .click();
+  await expect(names).toHaveText(["XAUUSD", "BTCUSD"]);
+  await expect
+    .poll(
+      () => (t.body()?.cells as { symbol: string }[] | undefined)?.[1].symbol,
+    )
+    .toBe("BTCUSD");
+  await page.reload();
+  await expect(names).toHaveText(["XAUUSD", "BTCUSD"]);
+  await expect(page.getByTitle("Expand studies")).toBeVisible();
+  expect(t.errors).toEqual([]);
+});
+
+test.describe("chart fixes · mobile", () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 390, height: 844 },
+  });
+  test("hold crosshair and tap plus for price actions, export chart", async ({
+    page,
+  }) => {
+    const t = await fixture(page);
+    await expect(page.locator(".ohlc")).toBeVisible();
+    const b = (await page.locator(".ink").boundingBox())!;
+    const client = await page.context().newCDPSession(page);
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: b.x + 145, y: b.y + 310 }],
+    });
+    await expect(page.getByTitle("Price actions")).toBeVisible();
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    await page.getByTitle("Price actions").tap({ timeout: 3500 });
+    await expect(page.getByText(/Add alert on XAUUSD/)).toBeVisible();
+    await page.getByText(/Horizontal line at/).tap();
+    await expect(page.locator(".drawingBar")).toBeVisible();
+    await page.getByTitle("Deselect drawing").tap();
+    await page.getByTitle("Image options").tap();
+    const file = page.waitForEvent("download");
+    await page.getByText("Save chart image").tap();
+    const image = await file;
+    expect(image.suggestedFilename()).toBe("XAUUSD-15m.png");
+    const png = readFileSync(await image.path());
+    expect(png.readUInt32BE(16)).toBeGreaterThan(b.width);
+    expect(png.readUInt32BE(20)).toBeGreaterThan(b.height + 80);
+    if (process.env.DX_SHOTS) await image.saveAs("../../check/snapshot.png");
+    expect(t.errors).toEqual([]);
+  });
+  test("Midnight OR inputs, graphic style, visibility and cancel", async ({
+    page,
+  }) => {
+    const source = readFileSync("tests/fixtures/midnight.pine", "utf8"),
+      title = "Midnight OR - Auto STDV Zones";
+    const t = await fixture(page, "approved", "minute-study", {
+      rev: 1,
+      body: {
+        schemaVersion: 2,
+        programs: [{ id: "a", source, title }],
+        links: { 0: "a" },
+      },
+    });
+    const gear = page.getByTitle(title + " settings");
+    await gear.tap({ timeout: 6000 });
+    await expect(page.getByLabel("Timezone Mode")).toBeVisible();
+    if (process.env.DX_SHOTS)
+      await page.screenshot({
+        animations: "disabled",
+        path: "../../check/inputs.png",
+      });
+    await page.getByLabel("Midnight Opening Range start").fill("00:05");
+    await page.getByText("Cancel", { exact: true }).tap();
+    await gear.tap();
+    await expect(page.getByLabel("Midnight Opening Range start")).toHaveValue(
+      "00:01",
+    );
+    await page.getByLabel("Extend Zones (Hours)").fill("12");
+    await page.locator(".studySwitch").getByText("Style").tap();
+    await page.getByLabel("Boxes", { exact: true }).uncheck();
+    await page.locator(".studySwitch").getByText("Visibility").tap();
+    await page.getByLabel("Visible on").selectOption("15m");
+    await page.getByRole("button", { name: "Ok", exact: true }).tap();
+    await expect
+      .poll(() => JSON.stringify(t.body()?.scriptOptions))
+      .toContain('Extend Zones (Hours)":12');
+    await expect(page.locator(".customPlot")).toContainText(title);
+    expect(t.errors).toEqual([]);
+  });
 });

@@ -376,6 +376,7 @@ export type Look = {
   favorite?: boolean;
 };
 export type Template = {
+  tool?: string;
   kind: "layout" | "indicators" | "drawing";
   title: string;
   body: Layout | Study[] | Style;
@@ -394,6 +395,8 @@ export const defaults = {
   schemaVersion: 2,
   programs: [] as Program[],
   links: {} as Record<number, string>,
+  scriptOptions: {} as Record<string, import("./lab/inputs").ScriptOptions>,
+  foldedStudies: {} as Record<number, boolean>,
   paper: {} as Record<string, Paper>,
   dockHeight: 330,
   cells: Array.from({ length: 16 }, (_, i) => ({

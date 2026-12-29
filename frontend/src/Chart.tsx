@@ -1,3 +1,10 @@
+import {
+  interpolateX,
+  straighten,
+  inMarquee,
+  positionLabels,
+} from "./chartTools";
+import { snapshot } from "./snapshot";
 import { priceDigits } from "./prices";
 import { zoomPriceAxis } from "./priceWheel";
 import { anchorCount, freePaths, notes, strokes } from "./toolkit";
@@ -75,7 +82,6 @@ import {
   positionHandle,
   positionMetrics,
   positionStyle,
-  positionInk,
   drawing,
   dist,
   newDrawing,
@@ -127,6 +133,15 @@ type Props = {
   now: number;
   tool: string;
   magnet: boolean;
+  straight: boolean;
+  bindStraight: (fn: (s: Shape) => Point[]) => void;
+  group: string[];
+  selectGroup: (ids: string[]) => void;
+  folded?: boolean;
+  collapse: (folded: boolean) => void;
+  scriptSettings: () => void;
+  setScriptVisible: (visible: boolean) => void;
+  detach: () => void;
   hidden: boolean;
   locked: boolean;
   selected: string;
@@ -157,7 +172,11 @@ export default function Chart(props: Props) {
     [hover, setHover] = useState<Bar>(),
     [ready, setReady] = useState(0),
     [issue, setIssue] = useState("");
-  const [folded, collapse] = useState<boolean>();
+  const { folded, collapse } = props;
+  const marquee = useRef<{ id: number; start: XY; end: XY } | null>(null);
+  const lastPointer = useRef<{ v: XY; id: number } | null>(null);
+  const [alertId, selectAlert] = useState("");
+  const labelList = useRef<HTMLDivElement>(null);
   const [context, menu] = useState<{
     x: number;
     y: number;
@@ -551,7 +570,7 @@ export default function Chart(props: Props) {
           (lo && a[lo] ? a[lo].time - b.time : period(live.current.cell.frame));
     }
     return {
-      x: tscale.logicalToCoordinate(u as Logical) ?? NaN,
+      x: interpolateX(u, (i) => tscale.logicalToCoordinate(i as Logical)),
       y: main.current!.priceToCoordinate(q.p) ?? NaN,
     };
   }, []);
@@ -613,6 +632,10 @@ export default function Chart(props: Props) {
     [frame],
   );
   useEffect(() => {
+    live.current.bindStraight((s) => [
+      s.points[0],
+      straighten(s.points[0], s.points[1], xy, point),
+    ]);
     const node = host.current!,
       overlay = canvas.current!;
     const ch = createChart(node, {
@@ -850,6 +873,31 @@ export default function Chart(props: Props) {
       const tags = priceTags.current;
       if (tags) tags.hidden = true;
       if (!v.hidden && raw.current.length) {
+        const plans = (v.p.draw[v.cell.symbol] || []).filter(
+          (d) =>
+            d.tool.endsWith("position") &&
+            d.id !== draft.current?.id &&
+            !d.hidden &&
+            (!d.frame || d.frame === frame) &&
+            (!v.replay ||
+              d.points.every((pt) => pt.t <= raw.current.at(-1)!.time)),
+        );
+        if (draft.current?.tool.endsWith("position")) plans.push(draft.current);
+        const count =
+          tags && labelList.current && v.p.scaleVisible
+            ? positionLabels(
+                labelList.current,
+                plans,
+                xy,
+                h,
+                precisionRef.current,
+                timerLabel.current,
+              )
+            : 0;
+        if (tags) {
+          tags.hidden = !count;
+          tags.querySelectorAll("time").forEach((t) => (t.hidden = true));
+        }
         const current =
           draft.current ??
           v.p.draw[v.cell.symbol]?.find(
@@ -867,9 +915,6 @@ export default function Chart(props: Props) {
           positionStyle(current).showPrices &&
           positionMetrics(current)
         ) {
-          tags.hidden = false;
-          const cfg = positionStyle(current);
-          const colors = [current.color, cfg.stopColor, cfg.targetColor];
           const dates = tags.querySelectorAll("time");
           const start = xy(current.points[0]).x,
             end = xy(current.points[1]).x;
@@ -889,20 +934,6 @@ export default function Chart(props: Props) {
               !narrow,
             ).slice(0, -3);
           });
-          const pos = current.points
-            .map((pt, i) => ({ pt, i, y: xy(pt).y }))
-            .sort((a, b) => a.y - b.y);
-          let prev = -20;
-          for (const { pt, i, y } of pos) {
-            const tag = tags.children[i] as HTMLElement;
-            tag.hidden = !Number.isFinite(y) || y < 0 || y > h;
-            if (tag.hidden) continue;
-            prev = Math.max(y, prev + 17);
-            tag.style.top = prev + "px";
-            tag.style.backgroundColor = colors[i];
-            tag.style.color = positionInk(colors[i]);
-            tag.textContent = pt.p.toFixed(precisionRef.current);
-          }
         }
         for (const d of v.p.draw[v.cell.symbol] || [])
           if (
@@ -918,12 +949,23 @@ export default function Chart(props: Props) {
               xy,
               w,
               h,
-              v.active && d.id === v.selected,
+              v.active && (d.id === v.selected || v.group.includes(d.id)),
               undefined,
               precisionRef.current,
               raw.current,
               v.active && overPosition.current === d.id && !v.selected,
             );
+        if (marquee.current) {
+          const { start: a, end: b } = marquee.current;
+          ctx.save();
+          ctx.fillStyle = ctx.strokeStyle = v.p.axisColor;
+          ctx.globalAlpha = 0.14;
+          ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
+          ctx.globalAlpha = 1;
+          ctx.setLineDash([4, 3]);
+          ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+          ctx.restore();
+        }
         const measure =
           draft.current?.tool === "Measure" ? draft.current : ruler.current;
         if (draft.current && draft.current.tool !== "Measure")
@@ -1026,10 +1068,22 @@ export default function Chart(props: Props) {
     });
     const sync = (e: Event) => {
       const { index: i, time, range } = (e as CustomEvent).detail;
-      if (index === i || !raw.current.length) return;
+      if (
+        index === i ||
+        chart.current !== ch ||
+        !raw.current.length ||
+        first.current
+      )
+        return;
       ignore = true;
       try {
-        if (range && live.current.p.syncTime) scale.setVisibleRange(range);
+        // A sibling pane may still be mounting or replacing its series.
+        if (range && live.current.p.syncTime) {
+          const from = scale.timeToIndex(range.from, true),
+            to = scale.timeToIndex(range.to, true);
+          if (from !== null && to !== null && to > from)
+            scale.setVisibleLogicalRange({ from, to });
+        }
         if (!range && live.current.p.syncCross) {
           const idx = time && scale.timeToIndex(time, true),
             b = typeof idx === "number" ? shown.current[idx] : null;
@@ -1046,10 +1100,22 @@ export default function Chart(props: Props) {
     ch.subscribeCrosshairMove((e) => {
       if (ignore) return;
       if (e.point && !e.paneIndex) cursor.current = e.point;
+      else if (
+        plus.current &&
+        !live.current.phone &&
+        !e.point &&
+        !plus.current.matches(":hover")
+      )
+        plus.current.style.visibility = "hidden";
       if (plus.current && e.point && !e.paneIndex) {
         plus.current.style.top =
-          Math.max(0, Math.min(ch.paneSize().height - 20, e.point.y - 10)) +
-          "px";
+          Math.max(
+            0,
+            Math.min(
+              ch.paneSize().height - plus.current.offsetHeight,
+              e.point.y - plus.current.offsetHeight / 2,
+            ),
+          ) + "px";
         plus.current.style.visibility = "visible";
       }
       setHover(
@@ -1135,18 +1201,17 @@ export default function Chart(props: Props) {
     });
     screenshot.current = (action) => {
       paint();
-      const shot = ch.takeScreenshot();
-      const ctx = shot.getContext("2d")!;
-      ctx.drawImage(
+      const v = live.current;
+      const shot = snapshot(
+        ch.takeScreenshot(),
         overlay,
-        Math.round(ch.priceScale("left").width() * window.devicePixelRatio),
-        0,
+        plot,
+        v.p,
+        symbol,
+        frame,
+        shown.current.at(-1)?.close.toFixed(precisionRef.current) ?? "",
+        v.now,
       );
-      if (live.current.p.brandSnapshot) {
-        ctx.fillStyle = live.current.p.axisColor;
-        ctx.font = "bold 18px sans-serif";
-        ctx.fillText("Dominion X · " + symbol + " · " + frame, 20, 30);
-      }
       const filename = symbol + "-" + frame + ".png";
       if (action) {
         const report = live.current.notify;
@@ -1718,6 +1783,7 @@ export default function Chart(props: Props) {
   }, [
     p.draw,
     props.selected,
+    props.group,
     props.hidden,
     active,
     props.book?.rules,
@@ -1736,6 +1802,8 @@ export default function Chart(props: Props) {
       !props.pick
     )
       return;
+    marquee.current = null;
+    lastPointer.current = null;
     draft.current = null;
     drag.current = null;
     markStep(0);
@@ -1872,8 +1940,21 @@ export default function Chart(props: Props) {
     if (e.button !== 0) return;
     if (!bars.length || props.locked || props.hidden || props.pick) return;
     const v = at ?? pos(e),
-      q = point(v, props.magnet);
+      q = point(v, props.magnet || e.ctrlKey || e.metaKey);
     if (!e.isPrimary || (drag.current && !drag.current.awaiting)) return;
+    if (
+      (e.ctrlKey || e.metaKey) &&
+      !drag.current &&
+      !measuring &&
+      ["Cursor", "Select"].includes(tool) &&
+      !hit &&
+      !findDrawing(v)
+    ) {
+      e.preventDefault();
+      canvas.current!.setPointerCapture(e.pointerId);
+      marquee.current = { id: e.pointerId, start: v, end: v };
+      return;
+    }
     if (drag.current?.awaiting) {
       if (
         freePaths.includes(tool) &&
@@ -1910,7 +1991,7 @@ export default function Chart(props: Props) {
       s = newDrawing(
         measuring ? "Measure" : tool,
         q,
-        styleForTool(p, measuring ? "Measure" : tool, frame),
+        styleForTool(p, measuring ? "Measure" : tool),
       );
       if (notes.includes(tool) && !s.label) {
         s.label =
@@ -1925,6 +2006,7 @@ export default function Chart(props: Props) {
       }
     }
     if (!at) canvas.current!.setPointerCapture(e.pointerId);
+    lastPointer.current = null;
     drag.current = {
       pointerId: e.pointerId,
       s,
@@ -1945,11 +2027,26 @@ export default function Chart(props: Props) {
     repaint.current();
   }
   function move(e: React.PointerEvent, at?: XY) {
-    const d = drag.current;
-    if (!d || !draft.current || (!d.awaiting && d.pointerId !== e.pointerId))
+    const v = at ?? pos(e);
+    if (marquee.current?.id === e.pointerId) {
+      marquee.current.end = v;
+      repaint.current();
       return;
-    const v = at ?? pos(e),
-      q = point(v, props.magnet);
+    }
+    updateDrag(v, e.pointerId, e.ctrlKey || e.metaKey, e.shiftKey);
+  }
+  function updateDrag(v: XY, id: number, ctrl: boolean, shift: boolean) {
+    const d = drag.current;
+    if (!d || !draft.current || (!d.awaiting && d.pointerId !== id)) return;
+    lastPointer.current = { v, id };
+    let q = point(v, props.magnet || ctrl);
+    if (
+      d.s.tool === "Trend line" &&
+      (props.straight || shift) &&
+      (d.create || d.handle >= 0)
+    ) {
+      q = straighten(d.s.points[d.create ? 0 : 1 - d.handle], q, xy, point);
+    }
     if (
       d.create &&
       !strokes.includes(tool) &&
@@ -2000,9 +2097,32 @@ export default function Chart(props: Props) {
     repaint.current();
   }
   function end(e: React.PointerEvent, at?: XY) {
+    if (marquee.current?.id === e.pointerId) {
+      const { start } = marquee.current;
+      marquee.current = null;
+      const { width, height } = chart.current!.paneSize();
+      const ids = inMarquee(
+        start,
+        pos(e),
+        shapes.filter(
+          (d) =>
+            (!d.frame || d.frame === frame) &&
+            (!replay || d.points.every((pt) => pt.t <= bars.at(-1)!.time)),
+        ),
+        xy,
+        width,
+        height,
+        precision,
+        bars,
+      );
+      props.selectGroup(ids);
+      repaint.current();
+      return;
+    }
     const session = drag.current;
     if (!session || session.awaiting || session.pointerId !== e.pointerId)
       return;
+    if (lastPointer.current && !strokes.includes(session.s.tool)) move(e, at);
     if (
       session.create &&
       (session.s.points.length > 2 || freePaths.includes(tool)) &&
@@ -2123,7 +2243,7 @@ export default function Chart(props: Props) {
     const line = newDrawing(
       "Horizontal line",
       at,
-      styleForTool(p, "Horizontal line", frame),
+      styleForTool(p, "Horizontal line"),
     );
     props.save([...shapes, line]);
     props.select(line.id);
@@ -2152,7 +2272,7 @@ export default function Chart(props: Props) {
     const r = canvasEl.getBoundingClientRect();
     if (v.x < 0 || v.y < 0 || v.x >= r.width || v.y >= r.height) return;
     props.activate();
-    const height = quick ? 102 : 424,
+    const height = quick ? 124 : 424,
       width = 310;
     menu({
       x: canvasEl.offsetLeft + Math.max(0, Math.min(v.x, r.width - width)),
@@ -2177,6 +2297,8 @@ export default function Chart(props: Props) {
         return;
       }
       if (e.key === "Escape") {
+        marquee.current = null;
+        selectAlert("");
         markStep(0);
         ruler.current = null;
         measure(false);
@@ -2201,8 +2323,25 @@ export default function Chart(props: Props) {
         if (!replay || q.t <= bars.at(-1)!.time) horizontal(q);
       }
     };
+    const modifiers = (e: KeyboardEvent) => {
+      const last = lastPointer.current;
+      if (last && drag.current && ["Shift", "Control", "Meta"].includes(e.key))
+        updateDrag(last.v, last.id, e.ctrlKey || e.metaKey, e.shiftKey);
+    };
+    const reset = () => {
+      marquee.current = null;
+      repaint.current();
+    };
+    window.addEventListener("blur", reset);
+    window.addEventListener("keydown", modifiers);
+    window.addEventListener("keyup", modifiers);
     window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("blur", reset);
+      window.removeEventListener("keydown", modifiers);
+      window.removeEventListener("keyup", modifiers);
+      window.removeEventListener("keydown", key);
+    };
   });
   const priceText = context?.point.p.toFixed(precision);
   const removable = shapes.filter(
@@ -2212,7 +2351,11 @@ export default function Chart(props: Props) {
   );
   return (
     <div
-      onPointerDownCapture={props.activate}
+      onPointerDownCapture={(e) => {
+        props.activate();
+        if (!(e.target as Element).closest(".priceAlert,dialog"))
+          selectAlert("");
+      }}
       className={
         "chart " +
         (active ? "focused" : "") +
@@ -2425,12 +2568,14 @@ export default function Chart(props: Props) {
           )
             return;
           const hit = findDrawing(point);
-          if (!hit || hit.locked) return;
+          if ((!hit && !e.ctrlKey && !e.metaKey) || hit?.locked) return;
           e.stopPropagation();
           e.preventDefault();
           down(e, hit);
         }}
-        onPointerLeave={() => {
+        onPointerLeave={(e) => {
+          // Touch pointers leave on finger lift, before the next tap on +.
+          if (e.pointerType === "touch") return;
           if (plus.current) plus.current.style.visibility = "hidden";
           cursor.current = null;
           overPosition.current = "";
@@ -2469,7 +2614,11 @@ export default function Chart(props: Props) {
           />
         )}
         {context && (
-          <div className="chartMenu" role="menu" onClick={() => menu(null)}>
+          <div
+            className={"chartMenu" + (context.quick ? " quickMenu" : "")}
+            role="menu"
+            onClick={() => menu(null)}
+          >
             <div
               style={{
                 left: context.x,
@@ -2615,15 +2764,29 @@ export default function Chart(props: Props) {
               ref={plus}
               className={"pricePlus " + p.scaleSide}
               title="Price actions"
+              onPointerDown={(e) => e.stopPropagation()}
               onClick={() => {
-                if (cursor.current) showMenu(cursor.current, true);
+                if (cursor.current)
+                  showMenu(
+                    {
+                      ...cursor.current,
+                      x: Math.max(
+                        0,
+                        Math.min(
+                          cursor.current.x,
+                          canvas.current!.clientWidth - 1,
+                        ),
+                      ),
+                    },
+                    true,
+                  );
               }}
             >
               <Plus />
             </button>
           )}
         {p.alertLines && props.book && !!bars.length && (
-          <div className="alertLayer" ref={levels}>
+          <div className={"alertLayer " + p.scaleSide} ref={levels}>
             {props.book.rules
               .filter(
                 (r) =>
@@ -2635,6 +2798,8 @@ export default function Chart(props: Props) {
                 <AlertLine
                   key={rule.id}
                   rule={rule}
+                  selected={active && alertId === rule.id}
+                  select={() => selectAlert(rule.id ?? "")}
                   digits={precision}
                   notice={props.notify}
                   book={props.book!}
@@ -2749,9 +2914,7 @@ export default function Chart(props: Props) {
           hidden
           aria-label="Position price levels"
         >
-          <span title="Entry" />
-          <span title="Stop" />
-          <span title="Target" />
+          <div ref={labelList} />
           <time title="Start" />
           <time title="End" />
         </div>
@@ -2772,6 +2935,11 @@ export default function Chart(props: Props) {
           onPointerMove={moveAim}
           onPointerUp={releaseAim}
           onPointerCancel={(e) => {
+            if (marquee.current) {
+              marquee.current = null;
+              repaint.current();
+              return;
+            }
             if (aiming && e.pointerType === "touch") {
               if (aimingFinger.current?.id === e.pointerId)
                 aimingFinger.current = null;
@@ -2828,7 +2996,7 @@ export default function Chart(props: Props) {
             {!collapsed && custom.program && (
               <span className="studyChip customPlot">
                 <button title="Open script editor" onClick={props.openLab}>
-                  {custom.program.title} ·{" "}
+                  {custom.program.title} {custom.summary} ·{" "}
                   {custom.forming ? "Developing" : "Script"}{" "}
                   {custom.error ||
                     (p.studyValues && at
@@ -2838,6 +3006,26 @@ export default function Chart(props: Props) {
                           .join(" ")
                       : "")}
                 </button>
+                <span className="chipActions">
+                  <button
+                    title={custom.hidden ? "Show script" : "Hide script"}
+                    onClick={() => props.setScriptVisible(custom.hidden)}
+                  >
+                    {custom.hidden ? <EyeOff /> : <Eye />}
+                  </button>
+                  <button
+                    title={custom.program.title + " settings"}
+                    onClick={props.scriptSettings}
+                  >
+                    <Settings />
+                  </button>
+                  <button
+                    title="Remove script from chart"
+                    onClick={props.detach}
+                  >
+                    <X />
+                  </button>
+                </span>
               </span>
             )}
             {!collapsed &&
