@@ -706,6 +706,45 @@ export function useRules(
   notice: Notice,
 ) {
   const [rules, refresh] = useState<Rule[]>([]);
+  const [health, setHealth] = useState<{
+    worker: string;
+    states: Record<string, string>;
+  } | null>(null);
+  useEffect(() => {
+    if (!allowed) return;
+    let running = false,
+      alive = true;
+    async function poll() {
+      if (running) return;
+      running = true;
+      try {
+        const result = await get("/alerts/status");
+        if (alive)
+          setHealth(
+            typeof result.worker === "string" && result.states ? result : null,
+          );
+      } catch {
+        if (alive) setHealth(null);
+      } finally {
+        running = false;
+      }
+    }
+    void poll();
+    const timer = setInterval(poll, 15000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [allowed]);
+  function statusFor(symbol: string) {
+    if (!health) return "Monitoring status unavailable";
+    if (health.worker !== "Monitoring")
+      return "Alert worker · " + health.worker;
+    const state = health.states[symbol];
+    if (state === "Live") return "Server monitoring active";
+    if (state === "Market closed") return "Waiting for market to open";
+    return "Waiting for live prices" + (state ? " · " + state : "");
+  }
   const version = useRef(0);
   const load = useCallback(async () => {
     if (!allowed) return;
@@ -745,7 +784,7 @@ export function useRules(
       busy.current = false;
     }
   }
-  return { rules, change };
+  return { rules, change, statusFor };
 }
 export function Alerts({
   book,
@@ -773,7 +812,10 @@ export function Alerts({
   const [r, edit] = useState<Rule>(empty);
   const { rules, change } = book;
   async function save(rule: Rule, remove = false) {
-    if (await change(rule, remove)) edit(empty);
+    if (await change(rule, remove)) {
+      edit(empty);
+      if (!remove) notice("Alert saved · " + book.statusFor(rule.symbol));
+    }
   }
   return (
     <>
@@ -873,6 +915,12 @@ export function Alerts({
           {r.id ? "Update alert" : "Create alert"}
         </button>
       </form>
+      <p role="status">{book.statusFor(r.symbol)}</p>
+      <p>
+        Alerts run on the server while this app is closed. Triggered alerts are
+        saved in History. Device notifications require an open or backgrounded
+        app and notification permission.
+      </p>
       {typeof Notification !== "undefined" && (
         <button
           onClick={async () =>
@@ -881,7 +929,7 @@ export function Alerts({
             )
           }
         >
-          Browser notifications
+          Enable device notifications while app is open
         </button>
       )}
       {rules.map((x) => (

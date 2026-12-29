@@ -202,6 +202,11 @@ async function fixture(
   });
   await page.route("https://test-dx.example/**", async (route) => {
     const url = new URL(route.request().url());
+    if (url.pathname === "/alerts/status") {
+      return route.fulfill({
+        json: { worker: "Monitoring", states: { XAUUSD: "Live" } },
+      });
+    }
     if (mode === "admin" && url.pathname === "/admin/health") {
       return route.fulfill({
         json: {
@@ -1266,6 +1271,32 @@ test("recorded two-click tools, eight-handle box, transient ruler and floating b
   expect(drawings().length).toBe(2);
   expect(t.errors).toEqual([]);
 });
+test("saved server alert appears in History on reopening the app", async ({
+  page,
+}) => {
+  await fixture(page, "approved", "precision");
+  await page.route("**/rest/v1/notifications**", (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: 41,
+          message: "XAUUSD Price above 123 · 124.5",
+          created: new Date().toISOString(),
+        },
+      ],
+    }),
+  );
+  await page.reload();
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.locator(".topAlert").click();
+  await expect(
+    page.getByText("Server monitoring active", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("XAUUSD Price above 123.000 · 124.500"),
+  ).toBeVisible();
+});
+
 test("price-axis menu creates moves and confirms removal of private price alerts", async ({
   page,
 }) => {
@@ -1300,6 +1331,9 @@ test("price-axis menu creates moves and confirms removal of private price alerts
   await page.mouse.move(b.x + b.width - 55, b.y + 150);
   await page.getByTitle("Price actions").click();
   await page.getByText(/Add alert on XAUUSD/).click();
+  await expect(
+    page.getByText("Alert saved · Server monitoring active"),
+  ).toBeVisible();
   await expect(page.locator(".alertTag")).toHaveCount(0);
   await page.getByTitle("Select price alert").click();
   await expect(page.locator(".alertTag")).toBeVisible();

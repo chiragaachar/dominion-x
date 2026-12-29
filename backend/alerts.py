@@ -60,31 +60,63 @@ class Alerts:
         self.jobs = asyncio.Queue(2048)
         self.notifications = asyncio.Queue(512)
         self.errors = 0
+        self.refreshed = None
+        self.pending = set()
+        self.delivered = 0
+        self.delivery_failed = False
+
+    def configured(self):
+        return bool(
+            self.feed.enabled
+            and approved("EXN_DISTRIBUTION_APPROVED")
+            and os.getenv("ALERT_WORKER_SECRET")
+        )
+
+    def status(self):
+        if not self.configured():
+            return "Unavailable"
+        if self.refreshed is None or time.monotonic() - self.refreshed > 20:
+            return "Connecting"
+        if self.delivery_failed:
+            return "Delivery retrying"
+        return "Monitoring"
+
+    async def refresh_once(self):
+        if not self.configured():
+            self.rules = []
+            self.prev.clear()
+            self.refreshed = None
+            return
+        try:
+            rules = await self.rpc({})
+            if not isinstance(rules, list):
+                raise ValueError("Invalid worker response")
+            keep = {r["version"] for r in rules}
+            self.prev = {k: v for k, v in self.prev.items() if k in keep}
+            active = {(r["symbol"], r["frame"]) for r in rules}
+            self.cache = {k: v for k, v in self.cache.items() if k in active}
+            self.retry_after = {
+                k: v for k, v in self.retry_after.items() if k in active
+            }
+            self.rules = rules
+            self.refreshed = time.monotonic()
+        except Exception:
+            # Keep existing rules during transient failures. The DB still
+            # checks each rule's current version and owner before delivery.
+            self.errors += 1
 
     async def refresh(self):
         while True:
-            try:
-                if (
-                    self.feed.enabled
-                    and approved("EXN_DISTRIBUTION_APPROVED")
-                    and os.getenv("ALERT_WORKER_SECRET")
-                ):
-                    self.rules = await self.rpc({})
-                    keep = {r["version"] for r in self.rules}
-                    self.prev = {k: v for k, v in self.prev.items() if k in keep}
-                    active = {(r["symbol"], r["frame"]) for r in self.rules}
-                    self.cache = {k: v for k, v in self.cache.items() if k in active}
-                    self.retry_after = {
-                        k: v for k, v in self.retry_after.items() if k in active
-                    }
-            except Exception:
-                self.rules = []
-                self.errors += 1
-            await asyncio.sleep(15)
+            await self.refresh_once()
+            await asyncio.sleep(5)
 
     async def evaluate(self, t):
         for r in self.rules:
-            if r["symbol"] != t["symbol"] or not r["enabled"]:
+            if (
+                r["symbol"] != t["symbol"]
+                or not r["enabled"]
+                or (not r["recurring"] and r["version"] in self.pending)
+            ):
                 continue
             try:
                 await self.evaluate_rule(r, t)
@@ -124,12 +156,20 @@ class Alerts:
             x = value(r, bars)
         if x is None:
             return
-        if crossed(r["direction"], self.prev.get(v), x, r["level"]):
-            note = f"{s} {r['source']} {r['direction']} {r['level']:g} · {x:.8g}"
+        previous = self.prev.get(v)
+        # Above/below conditions may already be true on the first fresh tick.
+        # Touch and explicit cross conditions always require two observations.
+        first_match = previous is None and (
+            (r["direction"] == "above" and x > r["level"])
+            or (r["direction"] == "below" and x < r["level"])
+        )
+        if first_match or crossed(r["direction"], previous, x, r["level"]):
+            note = f"{s} {r['source']} {r['direction']} {r['level']:.15g} · {x:.15g}"
             self.notifications.put_nowait(
                 dict(rule_id=r["id"], ver=v, ts=t["stamp"], note=note)
             )
             if not r["recurring"]:
+                self.pending.add(v)
                 r["enabled"] = False
         self.prev[v] = x
 
@@ -140,13 +180,27 @@ class Alerts:
                 await asyncio.sleep(delay)
             try:
                 await self.rpc(event)
-                return
+                self.pending.discard(event["ver"])
+                # A refresh may have happened during delivery.
+                for r in self.rules:
+                    if r["version"] == event["ver"] and not r["recurring"]:
+                        r["enabled"] = False
+                self.delivered += 1
+                self.delivery_failed = False
+                return True
             except Exception:
                 self.errors += 1
+                self.delivery_failed = True
+        return False
 
     async def send(self):
         while True:
-            await self.deliver(await self.notifications.get())
+            event = await self.notifications.get()
+            # Preserve the same idempotency key through transient outages.
+            # Keep one event in hand, so a full queue cannot discard it.
+            while self.configured() and not await self.deliver(event):
+                await asyncio.sleep(5)
+            self.pending.discard(event["ver"])
 
     async def work(self):
         while True:

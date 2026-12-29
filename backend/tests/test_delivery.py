@@ -141,3 +141,97 @@ def test_admin_health_distinguishes_live_stale_and_closed(monkeypatch):
     with pytest.raises(main.HTTPException) as err:
         asyncio.run(main.metrics({"role": "member"}))
     assert err.value.status_code == 403
+
+
+def test_first_threshold_and_refresh_during_pending_delivery(monkeypatch):
+    f = market.Feed()
+    f.enabled = True
+    monkeypatch.setenv("EXN_DISTRIBUTION_APPROVED", "true")
+    monkeypatch.setenv("ALERT_WORKER_SECRET", "isolated-test")
+    rule = dict(
+        id=1,
+        version="v1",
+        enabled=True,
+        source="Price",
+        frame="1m",
+        direction="above",
+        level=5,
+        recurring=False,
+        symbol="EURUSD",
+        period=2,
+    )
+    deliveries = []
+
+    async def rpc(args):
+        if not args:
+            return [rule.copy()]
+        deliveries.append(args)
+
+    worker = alerts.Alerts(f, rpc)
+
+    async def run():
+        assert worker.status() == "Connecting"
+        await worker.refresh_once()
+        assert worker.status() == "Monitoring"
+        t = dict(symbol="EURUSD", stamp=1720000000000, price=6)
+        await worker.evaluate(t)
+        assert worker.notifications.qsize() == 1
+        await worker.refresh_once()
+        await worker.evaluate({**t, "price": 7})
+        assert worker.notifications.qsize() == 1
+        assert await worker.deliver(worker.notifications.get_nowait())
+        assert not worker.pending and not worker.rules[0]["enabled"]
+        assert worker.delivered == 1
+
+    asyncio.run(run())
+    assert len(deliveries) == 1
+
+
+def test_background_worker_uses_fresh_feed_without_clients(monkeypatch):
+    f = market.Feed()
+    f.enabled = True
+    f.mapping = {"XAUUSD": "Gold"}
+    f.state = "Live"
+    monkeypatch.setenv("EXN_DISTRIBUTION_APPROVED", "true")
+    monkeypatch.setenv("ALERT_WORKER_SECRET", "isolated-test")
+    rule = dict(
+        id=1,
+        version="v1",
+        enabled=True,
+        source="Price",
+        frame="1m",
+        direction="touch",
+        level=10,
+        recurring=False,
+        symbol="XAUUSD",
+        period=2,
+    )
+    posted = asyncio.Event()
+
+    async def rpc(args):
+        if not args:
+            return [rule.copy()]
+        assert args["rule_id"] == 1
+        posted.set()
+
+    worker = alerts.Alerts(f, rpc)
+    monkeypatch.setattr(main, "alerts", worker)
+    monkeypatch.setattr(main, "clients", set())
+    f.send = main.broadcast
+
+    async def run():
+        await worker.refresh_once()
+        tasks = [asyncio.create_task(worker.work()), asyncio.create_task(worker.send())]
+        try:
+            start = int(time.time() * 1000) - 100
+            f.accept(dict(instrument="Gold", bid=9, timestamp=start))
+            f.accept(dict(instrument="Gold", bid=11, timestamp=start + 1))
+            await asyncio.wait_for(posted.wait(), 2)
+            assert worker.delivered == 1
+            assert not main.clients
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    asyncio.run(run())

@@ -2264,7 +2264,7 @@ export default function Chart(props: Props) {
         recurring: false,
       }))
     )
-      props.notify("Alert saved · Delivery requires an authorized feed");
+      props.notify("Alert saved · " + props.book.statusFor(symbol));
   }
   function showMenu(v: XY, quick = false) {
     const canvasEl = canvas.current;

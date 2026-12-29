@@ -49,7 +49,7 @@ async def verify(token):
         user = await http.get(base + "/auth/v1/user", headers=headers)
         if user.status_code != 200 or not user.json().get("email_confirmed_at"):
             raise HTTPException(401)
-        params = dict(id="eq." + user.json()["id"], select="id,status,role")
+        params = dict(id="eq." + user.json()["id"], select="id,status,role,can_alert")
         result = await http.get(
             base + "/rest/v1/profiles", headers=headers, params=params
         )
@@ -200,6 +200,16 @@ async def health():
     return {"ok": True, "version": "4.0"}
 
 
+@app.get("/alerts/status")
+async def alert_status(user=Depends(member)):
+    if not user.get("can_alert") or not permitted(user):
+        raise HTTPException(403)
+    return {
+        "worker": alerts.status(),
+        "states": {s: feed.status(s) for s in SYMBOLS},
+    }
+
+
 @app.get("/admin/health")
 async def metrics(user=Depends(member)):
     if user["role"] != "admin":
@@ -222,6 +232,8 @@ async def metrics(user=Depends(member)):
         reconnects=feed.reconnects,
         gaps=feed.gaps,
         alertErrors=alerts.errors,
+        alertWorker=alerts.status(),
+        alertDispatches=alerts.delivered,
         received={k: v["stamp"] for k, v in feed.prices.copy().items()},
     )
 
