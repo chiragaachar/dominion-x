@@ -4,17 +4,28 @@ import { applyTick, Bar, Quote } from "./domain";
 // the batch. The short window also covers React merging adjacent renders.
 export type QuoteWindow = Quote & { seconds: Quote[] };
 
+// A second snapshot can widen the range without changing its last trade.
+export function advancesBar(prev: Quote | undefined, q: Quote) {
+  if (!prev || q.stamp > prev.stamp) return true;
+  if (q.stamp < prev.stamp) return false;
+  return (
+    q.price !== prev.price ||
+    !!(
+      q.bar &&
+      (q.bar.high > (prev.bar?.high ?? prev.price) ||
+        q.bar.low < (prev.bar?.low ?? prev.price))
+    )
+  );
+}
+
 export function appendQuote(
   prev: QuoteWindow | undefined,
   q: Quote,
 ): QuoteWindow {
   if (
     prev &&
-    (q.stamp < prev.stamp ||
-      (q.stamp === prev.stamp &&
-        q.price === prev.price &&
-        q.ask === prev.ask &&
-        (!q.bar || prev.bar)))
+    !advancesBar(prev, q) &&
+    (q.stamp < prev.stamp || q.ask === prev.ask)
   )
     return prev;
   const time = Math.floor(q.stamp / 1000);

@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { appendQuote, applyUpdates, mergeHistory } from "../src/stream";
+import {
+  advancesBar,
+  appendQuote,
+  applyUpdates,
+  mergeHistory,
+} from "../src/stream";
 import { frames, Quote, validFrame } from "../src/domain";
 import { fillBand } from "../src/cloudBand";
 import { project } from "../src/indicators";
@@ -149,4 +154,31 @@ test("cloud switches fill at a crossing without bridging missing samples", () =>
   );
   assert.deepEqual(colors, ["up", "down"]);
   assert.deepEqual(vertices[0], [0.5, 3]);
+});
+
+test("equal timestamp snapshots can extend highs and lows without moving the close", () => {
+  const first = appendQuote(undefined, tick(60010, 12));
+  const correction = {
+    ...tick(60010, 12),
+    bar: { time: 60, open: 12, high: 16, low: 9, close: 12 },
+  };
+  const next = appendQuote(first, correction);
+  assert.ok(advancesBar(first, next));
+  assert.equal(appendQuote(next, correction), next);
+  assert.equal(
+    appendQuote(next, { ...correction, stamp: 60009, ask: 17 }),
+    next,
+  );
+  assert.equal(appendQuote(next, { ...correction, ask: 17 }).ask, 17);
+  for (const frame of ["1s", "1m", "5m"]) {
+    const updated = applyUpdates(
+      applyUpdates([], first.seconds, frame),
+      next.seconds,
+      frame,
+    );
+    assert.equal(updated.length, 1);
+    assert.equal(updated[0].high, 16);
+    assert.equal(updated[0].low, 9);
+    assert.equal(updated[0].close, 12);
+  }
 });

@@ -90,7 +90,7 @@ import {
   stretch,
   XY,
 } from "./drawing";
-import { QuoteWindow, applyUpdates, mergeHistory } from "./stream";
+import { QuoteWindow, advancesBar, applyUpdates, mergeHistory } from "./stream";
 import { get, api } from "./cloud";
 type Main =
   | ISeriesApi<"Candlestick">
@@ -467,12 +467,7 @@ export default function Chart(props: Props) {
     )
       return;
     const prev = lastUpdate.current;
-    const updates = quote.seconds.filter(
-      (q) =>
-        !prev ||
-        q.stamp > prev.stamp ||
-        (q.stamp === prev.stamp && q.price !== prev.price),
-    );
+    const updates = quote.seconds.filter((q) => advancesBar(prev, q));
     if (!updates.length) return;
     lastUpdate.current = updates.at(-1);
     markApplied(lastUpdate.current?.stamp);

@@ -534,7 +534,10 @@ export default function Terminal({
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
   }, [fly]);
-  const toggle = (x: string) => open((v) => (v === x ? "" : x));
+  const toggle = (x: string) => {
+    if (x === "Intervals") input("");
+    open((v) => (v === x ? "" : x));
+  };
   function openDrawingSettings() {
     previewDrawing(null);
     open("Object settings");
@@ -563,10 +566,15 @@ export default function Terminal({
       cells: p.cells.map((c, j) =>
         j === index
           ? { ...c, ...patch }
-          : {
-              ...c,
-              ...(p.syncFrame && patch.frame ? { frame: patch.frame } : {}),
-            },
+          : j >= p.count
+            ? c
+            : {
+                ...c,
+                ...(p.syncFrame && patch.frame ? { frame: patch.frame } : {}),
+                ...(p.syncSymbol && patch.symbol
+                  ? { symbol: patch.symbol }
+                  : {}),
+              },
       ),
     });
     if (patch.symbol || patch.frame) selectTool("Cursor");
@@ -652,7 +660,7 @@ export default function Terminal({
       selectTool("Cursor");
       return;
     }
-    if (active && !active.locked && !locked) {
+    if (active && !active.locked && !active.hidden && !locked && !hidden) {
       save(shapes.filter((s) => s !== active));
       selectTool("Cursor");
     }
@@ -791,6 +799,8 @@ export default function Terminal({
         selectTool("Cursor");
         choose(false);
       }
+      // Menus own keyboard focus. Do not mutate drawings behind a panel.
+      if (panel || e.defaultPrevented || e.isComposing) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
         browse("layout");
@@ -829,7 +839,18 @@ export default function Terminal({
         selectTool("Fib retracement");
         return;
       }
-      if (e.key === "Delete") remove();
+      if (e.key === "Delete" || e.key === "Backspace") {
+        if (active || group.length) {
+          e.preventDefault();
+          remove();
+        }
+        return;
+      }
+      if (e.ctrlKey && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        undo(true);
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         undo(e.shiftKey);
@@ -1196,6 +1217,9 @@ export default function Terminal({
       ))}
     </>
   );
+  const intervalQuery = custom
+    .trim()
+    .replace(/[SHDW]$/, (unit) => unit.toLowerCase());
   const menu = (
     <>
       <div className="panelTitle">
@@ -1210,7 +1234,8 @@ export default function Terminal({
               className="row"
               onSubmit={(e) => {
                 e.preventDefault();
-                const f = /^\d+$/.test(custom) ? custom + "m" : custom;
+                const value = intervalQuery;
+                const f = /^\d+$/.test(value) ? value + "m" : value;
                 if (!validFrame(f))
                   return notice("Use a valid interval such as 7m or 2M");
                 setCell({ frame: f });
@@ -1250,7 +1275,7 @@ export default function Terminal({
               Tick intervals need a complete tick history and are unavailable.
             </p>
             <IntervalList
-              query={custom}
+              query={intervalQuery}
               current={cell.frame}
               stars={p.favFrames}
               fav={(favFrames) => update({ favFrames })}
@@ -1269,7 +1294,7 @@ export default function Terminal({
                 key={count}
                 className={p.count === count ? "on" : ""}
                 onClick={() => {
-                  update({ count, syncSymbol: false });
+                  update({ count });
                   zoomChart(false);
                   selectTool("Cursor");
                   activate(0);
@@ -1300,7 +1325,28 @@ export default function Terminal({
                 <Options items={["Grid", "Rows", "Columns"]} />
               </select>
             </label>
-            <p>Large grids use more memory. Adjust sync in Settings.</p>
+            <p>Sync across charts</p>
+            {(
+              [
+                ["syncSymbol", "Symbol"],
+                ["syncFrame", "Interval"],
+                ["syncCross", "Crosshair"],
+                ["syncTime", "Time range"],
+              ] as const
+            ).map(([key, name]) => (
+              <label className="arrange" key={key}>
+                {name}
+                <input
+                  type="checkbox"
+                  checked={p[key]}
+                  onChange={(event) => update({ [key]: event.target.checked })}
+                />
+              </label>
+            ))}
+            <p>
+              Symbol and interval changes apply to the current grid. Large grids
+              use more memory.
+            </p>
           </>
         )}
 
@@ -2962,13 +3008,13 @@ function ShortcutReference() {
     ["Alt A", "Add a price alert at cursor"],
     ["Shift + drag", "Measure temporarily"],
     ["H", "Horizontal line"],
-    ["Delete", "Remove selection"],
+    ["Delete / Backspace", "Remove selection"],
     ["Ctrl + drag", "Select multiple drawings from empty space"],
     ["Hold Ctrl", "Snap drawing points to candles"],
     ["Hold Shift", "Constrain trend line to 45° increments"],
     ["Ctrl / ⌘ C, V", "Copy and paste a drawing on this symbol"],
     ["Ctrl / ⌘ Z", "Undo"],
-    ["Ctrl / ⌘ Shift Z", "Redo"],
+    ["Ctrl / ⌘ Shift Z or Ctrl Y", "Redo"],
     ["Ctrl / ⌘ S", "Save a layout or template"],
     ["Space", "Play or pause replay"],
     ["← / →", "Previous / next replay candle"],
