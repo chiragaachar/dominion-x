@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { test, expect, Page } from "@playwright/test";
-import { symbols } from "../src/domain";
+import { chartTypes } from "../src/appearance";
+import { frames, symbols } from "../src/domain";
 import { toolGroups, anchorCount, strokes, freePaths } from "../src/toolkit";
 const profile = {
   id: "00000000-0000-4000-8000-000000000003",
@@ -2811,10 +2812,16 @@ test("chart fixes · Shift, temporary magnet, templates, Ctrl selection and undo
   await mouse.up();
   await k.up("Control");
   await expect(page.locator(".groupSelection")).toContainText("2 selected");
+  await page.getByTitle("Layout", { exact: true }).click();
+  await k.press("Delete");
+  await k.press("Escape");
+  await expect(page.locator(".groupSelection")).toContainText("2 selected");
   await k.press("Delete");
   await expect.poll(() => items().length).toBe(0);
   await k.press("Control+z");
   await expect.poll(() => items().length).toBe(2);
+  await k.press("Control+y");
+  await expect.poll(() => items().length).toBe(0);
   expect(t.errors).toEqual([]);
 });
 
@@ -2934,4 +2941,82 @@ test.describe("chart fixes · mobile", () => {
     await expect(page.locator(".customPlot")).toContainText(title);
     expect(t.errors).toEqual([]);
   });
+});
+
+test("opt-in interval and instrument sync leaves inactive slots unchanged", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1918, height: 946 });
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  await page.getByTitle("Chart settings", { exact: true }).click();
+  await page
+    .getByRole("button", { name: "Synchronization", exact: true })
+    .click();
+  for (const name of ["Instrument", "Interval"])
+    await page.getByRole("checkbox", { name, exact: true }).check();
+  await page.getByRole("button", { name: "OK", exact: true }).click();
+  await page.getByTitle("Layout", { exact: true }).click();
+  await page.getByText("2 charts", { exact: true }).click();
+  await page.locator(".legendName").nth(1).click();
+  await page
+    .getByRole("dialog", { name: "Symbol search" })
+    .getByRole("button", { name: /^EURUSD/ })
+    .click();
+  await expect(page.locator(".legendName b")).toHaveText(["EURUSD", "EURUSD"]);
+  await page.locator(".favs").getByText("5m", { exact: true }).click();
+  await expect
+    .poll(() =>
+      (t.body()?.cells as { symbol: string; frame: string }[] | undefined)
+        ?.slice(0, 3)
+        .map((c) => [c.symbol, c.frame]),
+    )
+    .toEqual([
+      ["EURUSD", "5m"],
+      ["EURUSD", "5m"],
+      [symbols[2], "15m"],
+    ]);
+  expect(t.errors).toEqual([]);
+});
+
+test("toolbar cycles every configured symbol, chart type and preset interval", async ({
+  page,
+}) => {
+  test.setTimeout(180000);
+  await page.setViewportSize({ width: 1918, height: 946 });
+  const t = await fixture(page, "approved", "precision");
+  const loaded = async () => expect(page.locator(".ohlc")).toBeVisible();
+  await loaded();
+  for (const symbol of symbols) {
+    await page.getByTitle("Symbol search", { exact: true }).click();
+    await page.getByRole("searchbox", { name: "Search symbols" }).fill(symbol);
+    await page
+      .locator(".symbolRows")
+      .getByRole("button", { name: new RegExp("^" + symbol + "\\b") })
+      .click();
+    await expect(page.locator(".legendName b")).toHaveText(symbol);
+    await loaded();
+  }
+  for (const type of chartTypes) {
+    const selector = page.getByTitle("Chart type", { exact: true });
+    await selector.selectOption(type);
+    await expect(selector).toHaveValue(type);
+    await loaded();
+  }
+  const intervals = page.getByTitle("Intervals", { exact: true });
+  const input = page.getByLabel("Search or enter interval");
+  await intervals.click();
+  await input.fill("invalid");
+  await input.press("Escape");
+  for (const frame of [...frames, " 7H "]) {
+    await intervals.click();
+    await expect(input).toHaveValue("");
+    await input.fill(frame);
+    await input.press("Enter");
+    await expect(page.locator(".venue")).toContainText(
+      frame === " 7H " ? "7h" : frame,
+    );
+    await loaded();
+  }
+  expect(t.errors).toEqual([]);
 });
