@@ -2091,12 +2091,12 @@ export default function Terminal({
                 })}
           </div>
         )}
-        {p.showFavorites &&
-          !(phone && watch) &&
+        {!(phone && watch) &&
           !panel &&
           !pick &&
           !hidden &&
-          !locked && (
+          !locked &&
+          (p.showFavorites ? (
             <Floating
               name="Favorite drawing tools"
               spot={phone ? p.phoneFavoriteSpot : p.favoriteSpot}
@@ -2119,7 +2119,17 @@ export default function Terminal({
                   ),
                 )}
             </Floating>
-          )}
+          ) : (
+            <button
+              className="favoriteTools restoreFavorites"
+              title="Restore favorite drawing tools"
+              aria-label="Restore favorite drawing tools"
+              onClick={() => update({ showFavorites: true })}
+            >
+              <Star size={18} />
+              Favorites
+            </button>
+          ))}
         {!!group.length && !panel && (
           <div
             className="groupSelection"
