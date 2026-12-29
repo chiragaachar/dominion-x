@@ -1271,6 +1271,81 @@ test("recorded two-click tools, eight-handle box, transient ruler and floating b
   expect(drawings().length).toBe(2);
   expect(t.errors).toEqual([]);
 });
+test("mobile push device opt-in, delayed test, and revocation", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    let sub: any = null;
+    Object.defineProperty(Notification, "permission", {
+      configurable: true,
+      get: () => "granted",
+    });
+    Notification.requestPermission = async () => "granted";
+    const registration = {
+      pushManager: {
+        getSubscription: async () => sub,
+        subscribe: async (options: PushSubscriptionOptionsInit) => {
+          sub = {
+            options,
+            toJSON: () => ({
+              endpoint: "https://fcm.googleapis.com/fcm/send/isolated",
+              keys: { p256dh: "test", auth: "test" },
+            }),
+            unsubscribe: async () => {
+              sub = null;
+              return true;
+            },
+          };
+          return sub;
+        },
+      },
+    };
+    Object.defineProperty(navigator.serviceWorker, "ready", {
+      get: () => Promise.resolve(registration),
+    });
+    navigator.serviceWorker.getRegistration = async () =>
+      registration as unknown as ServiceWorkerRegistration;
+    navigator.serviceWorker.register = async () =>
+      registration as unknown as ServiceWorkerRegistration;
+  });
+  await fixture(page, "approved", "precision");
+  let enabled = false,
+    tested = false;
+  await page.route("**/push/config", (r) =>
+    r.fulfill({ json: { publicKey: "BA" + "A".repeat(85) } }),
+  );
+  await page.route("**/push/device", async (r) => {
+    const body = r.request().postDataJSON();
+    expect(body.device.endpoint).toBe(
+      "https://fcm.googleapis.com/fcm/send/isolated",
+    );
+    if (body.action === "enable") enabled = true;
+    if (body.action === "disable") enabled = false;
+    if (body.action === "test") tested = true;
+    await r.fulfill({
+      json: { active: enabled, testState: tested ? "Queued" : "Not tested" },
+    });
+  });
+  await expect(page.locator(".ohlc")).toBeVisible();
+  // The mobile menu exposes the same Alerts panel.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.locator(".topAlert").click();
+  const panel = page.getByRole("region", { name: "Web Push" });
+  await panel
+    .getByRole("button", { name: "Enable push notifications" })
+    .click();
+  await expect(panel.getByText("Push enabled on this device")).toBeVisible();
+  await panel.getByRole("button", { name: "Send test notification" }).click();
+  await expect(panel.getByText(/Test queued for 15 seconds/)).toBeVisible();
+  expect(tested).toBe(true);
+  await panel.getByRole("button", { name: "Disable push" }).click();
+  await expect(
+    panel.getByText("Push notifications disabled on this device."),
+  ).toBeVisible();
+  expect(enabled).toBe(false);
+});
+
 test("saved server alert appears in History on reopening the app", async ({
   page,
 }) => {

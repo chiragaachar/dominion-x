@@ -1,3 +1,4 @@
+import { PushSettings } from "./PushSettings";
 import { StudyTabs } from "./ScriptSettings";
 import { priceText, alertText } from "./prices";
 import { Colour } from "./Colour";
@@ -917,21 +918,10 @@ export function Alerts({
       </form>
       <p role="status">{book.statusFor(r.symbol)}</p>
       <p>
-        Alerts run on the server while this app is closed. Triggered alerts are
-        saved in History. Device notifications require an open or backgrounded
-        app and notification permission.
+        Alerts run on the server even when the app is closed. Triggered alerts
+        are saved in History.
       </p>
-      {typeof Notification !== "undefined" && (
-        <button
-          onClick={async () =>
-            notice(
-              "Notifications · " + (await Notification.requestPermission()),
-            )
-          }
-        >
-          Enable device notifications while app is open
-        </button>
-      )}
+      <PushSettings />
       {rules.map((x) => (
         <div className="row" key={x.id}>
           <input

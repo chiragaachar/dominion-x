@@ -49,6 +49,23 @@ async function request(path: string, token: string) {
     );
   return r.json();
 }
+export async function post(path: string, body: unknown) {
+  if (!api) throw Error("Service unavailable");
+  const token = (await db?.auth.getSession())?.data.session?.access_token;
+  if (!token) throw Error("Session expired");
+  const r = await fetch(api + path, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+    cache: "no-store",
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!r.ok) throw Error("Push service unavailable");
+  return r.json();
+}
 export function recent(key: string, value?: string[]) {
   return new Promise<string[]>((resolve) => {
     if (!("indexedDB" in window)) return resolve([]);

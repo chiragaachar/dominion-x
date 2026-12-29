@@ -11,6 +11,7 @@ import {
   Clock3,
 } from "lucide-react";
 import { Brand, Motto, Opening } from "../src/Brand";
+import { disablePush, unsubscribeLocal } from "../src/PushSettings";
 import { db, User } from "../src/cloud";
 const Terminal = dynamic(() => import("../src/Terminal"), {
   ssr: false,
@@ -66,6 +67,7 @@ export default function Access() {
     const sub = db?.auth.onAuthStateChange((event) => {
       if (event === "PASSWORD_RECOVERY") setMode("New password");
       if (event === "SIGNED_OUT") {
+        void unsubscribeLocal();
         version++;
         setUser(null);
         setSigned(false);
@@ -87,6 +89,7 @@ export default function Access() {
     setUser(null);
     setSigned(false);
     setMessage("");
+    await disablePush().catch(() => {});
     await db?.auth.signOut({ scope: "local" });
     location.replace("/");
   }

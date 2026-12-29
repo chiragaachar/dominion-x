@@ -722,28 +722,6 @@ export default function Terminal({
         for (const e of data)
           if (e.id > last) {
             notice(alertText(e.message));
-            if (
-              typeof Notification !== "undefined" &&
-              Notification.permission === "granted" &&
-              document.hidden
-            )
-              void (async () => {
-                const options = {
-                  body: alertText(e.message),
-                  tag: "dx-" + e.id,
-                };
-                try {
-                  const registration =
-                    await navigator.serviceWorker?.getRegistration();
-                  if (registration?.active) {
-                    await registration.showNotification("Dominion X", options);
-                  } else {
-                    new Notification("Dominion X", options);
-                  }
-                } catch {
-                  // A blocked device notification must not interrupt the inbox.
-                }
-              })();
           }
       if (last !== data[0]?.id) inbox(data);
       last = data[0]?.id ?? 0;

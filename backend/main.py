@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import os
 import threading
@@ -14,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 import providers
 from alerts import Alerts
 from market import SYMBOLS, Feed, Limited, approved, frame
+from push import PushWorker, endpoint_ok, public_key, valid_subscription
 
 for name in ("httpx", "httpcore", "websocket"):
     logging.getLogger(name).disabled = True
@@ -90,6 +92,18 @@ async def dispatch(args):
 alerts = Alerts(feed, dispatch)
 
 
+async def push_rpc(args):
+    r = await http.post(
+        base + "/rest/v1/rpc/push_worker",
+        headers={"apikey": pub},
+        json={"secret": os.environ["ALERT_WORKER_SECRET"], **args},
+    )
+    return r.raise_for_status().json()
+
+
+push_worker = PushWorker(push_rpc, lambda: bool(public_key()))
+
+
 def broadcast(t):
     if alerts.rules:
         try:
@@ -151,13 +165,21 @@ async def lifespan(app):
         thread.start()
         tasks = [
             asyncio.create_task(job())
-            for job in (alerts.refresh, alerts.work, alerts.send, maintain)
+            for job in (
+                alerts.refresh,
+                alerts.work,
+                alerts.send,
+                maintain,
+                push_worker.run,
+            )
         ]
-        if "[verify-history]" in os.getenv("RAILWAY_GIT_COMMIT_MESSAGE",""):
+        if "[verify-history]" in os.getenv("RAILWAY_GIT_COMMIT_MESSAGE", ""):
             from history_check import verify
+
             tasks.append(asyncio.create_task(verify(feed)))
         if "[check-pages]" in os.getenv("RAILWAY_GIT_COMMIT_MESSAGE", ""):
             from history_check import verify_pages
+
             tasks.append(asyncio.create_task(verify_pages(feed)))
         yield
         feed.stop.set()
@@ -170,8 +192,8 @@ app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
-    allow_methods=["GET"],
-    allow_headers=["Authorization"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 
@@ -210,6 +232,40 @@ async def alert_status(user=Depends(member)):
     }
 
 
+@app.get("/push/config")
+async def push_config(user=Depends(member)):
+    if not user.get("can_alert") or not permitted(user):
+        raise HTTPException(403)
+    return {"publicKey": public_key()}
+
+
+@app.post("/push/device")
+async def push_device(request: Request, user=Depends(member)):
+    if not public_key():
+        raise HTTPException(503, "Push unavailable")
+    try:
+        raw = await request.body()
+        if len(raw) > 4096:
+            raise ValueError()
+        data = json.loads(raw)
+        action, device = data["action"], data["device"]
+        if action not in ("enable", "disable", "status", "test") or not endpoint_ok(
+            device["endpoint"]
+        ):
+            raise ValueError()
+        if action == "enable" and not valid_subscription(device):
+            raise ValueError()
+    except (ValueError, TypeError, KeyError):
+        raise HTTPException(400, "Invalid device") from None
+    if not user.get("can_alert") or not permitted(user):
+        raise HTTPException(403)
+    limit("push:" + user["id"], 20)
+    try:
+        return await push_rpc({"action": action, "actor": user["id"], "device": device})
+    except Exception:
+        raise HTTPException(503, "Push unavailable") from None
+
+
 @app.get("/admin/health")
 async def metrics(user=Depends(member)):
     if user["role"] != "admin":
@@ -234,6 +290,9 @@ async def metrics(user=Depends(member)):
         alertErrors=alerts.errors,
         alertWorker=alerts.status(),
         alertDispatches=alerts.delivered,
+        pushConfigured=bool(public_key()),
+        pushAccepted=push_worker.accepted,
+        pushErrors=push_worker.errors,
         received={k: v["stamp"] for k, v in feed.prices.copy().items()},
     )
 
@@ -310,7 +369,9 @@ async def stream(ws: WebSocket):
                         v for s, v in feed.prices.copy().items() if states[s] == "Live"
                     ]
                 )
-                snapshot = dict(states=states, quotes=quotes, previous=feed.daily.copy())
+                snapshot = dict(
+                    states=states, quotes=quotes, previous=feed.daily.copy()
+                )
                 metrics = feed.screen.copy()
                 if metrics != previous_screen:
                     snapshot["screen"] = metrics
