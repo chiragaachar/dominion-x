@@ -152,6 +152,8 @@ def resample(rows, f):
 
 def history_error(exc):
     if isinstance(exc, urllib.error.HTTPError):
+        if hasattr(exc, "exness_reason"):
+            return exc.exness_reason
         reason = "http_" + str(exc.code)
         try:
             body = json.loads(exc.read(8192))
@@ -184,6 +186,7 @@ def history_error(exc):
                     reason += "_" + term.replace(" ", "_")
         except Exception:
             pass
+        exc.exness_reason = reason
         return reason
     if isinstance(exc, urllib.error.URLError):
         exc = exc.reason
@@ -256,6 +259,8 @@ class Feed:
         self.history_failures = 0
         self.history_refresh_after = 0.0
         self.history_host = None
+        self.rest_clocks = {}
+        self.clock_retry_after = {}
         self.stage = "configuration"
         self.reported = set()
         self.requests = deque(maxlen=50000)
@@ -393,7 +398,7 @@ class Feed:
         while self.cache and next(iter(self.cache.values()))[0] < time.monotonic():
             self.cache.popitem(last=False)
 
-    def rest(self, path, host=None):
+    def rest(self, path, host=None, *, retry_clock=True, clock_offset=None):
         now = time.monotonic()
         if self.state == "Rate limited":
             raise Limited()
@@ -429,12 +434,51 @@ class Feed:
         if wait:
             raise Limited(wait)
         self.requests.append((now, uri))
+        target = host or self.host
+        if clock_offset is None:
+            offset, expires = self.rest_clocks.get(target, (0, 0))
+            clock_offset = offset if expires > now else 0
         try:
-            return get(host or self.host, path, self.api, self.key)[0]
+            return get(target, path, self.api, self.key, clock_offset_ms=clock_offset)[
+                0
+            ]
         except urllib.error.HTTPError as e:
             if e.code == 429:
                 self.state = "Rate limited"
                 raise Limited() from None
+            reason = history_error(e)
+            # Never retry other authentication or permission failures. Only the
+            # explicit Exness signature/timestamp rejection gets one recovery.
+            if (
+                retry_clock
+                and e.code == 401
+                and reason.startswith("http_401_1001_")
+                and "timestamp" in reason
+                and now >= self.clock_retry_after.get(target, 0)
+            ):
+                self.clock_retry_after[target] = now + 60
+                candidate = getattr(e, "exness_clock_offset_ms", clock_offset)
+                self.event("rest_timestamp_recovery")
+                # Re-enter the same limiter so the extra signed call is counted.
+                self.rest_clocks[target] = (candidate, now + 60)
+                try:
+                    result = self.rest(
+                        path, target, retry_clock=False, clock_offset=candidate
+                    )
+                except Limited as limited:
+                    # If the local limiter needs a pause, history_async can
+                    # resume with the hint on its next scheduled attempt.
+                    if limited.wait is None:
+                        self.rest_clocks.pop(target, None)
+                    raise
+                except Exception:
+                    self.rest_clocks.pop(target, None)
+                    raise
+                self.rest_clocks[target] = (candidate, time.monotonic() + 300)
+                self.event("rest_timestamp_recovered")
+                return result
+            if e.code == 401:
+                self.rest_clocks.pop(target, None)
             raise
 
     async def history_async(self, symbol, interval, before=None):

@@ -8,6 +8,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from email.utils import parsedate_to_datetime
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -86,13 +87,32 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def get(host, path, api_key, key):
+def get(host, path, api_key, key, *, clock_offset_ms=0):
+    # Build the transport before signing, and sign the exact transmitted selector.
+    opener = urllib.request.build_opener(NoRedirect)
+    req = urllib.request.Request(origin(host) + path, method="GET")
     start = time.monotonic()
-    req = urllib.request.Request(
-        host + path, headers=headers(api_key, key, path), method="GET"
-    )
-    with urllib.request.build_opener(NoRedirect).open(req, timeout=15) as res:
-        data = json.load(res)
+    sent = time.time_ns() // 1_000_000
+    for name, value in headers(
+        api_key, key, req.selector, sent + clock_offset_ms
+    ).items():
+        req.add_header(name, value)
+    try:
+        with opener.open(req, timeout=15) as res:
+            data = json.load(res)
+    except urllib.error.HTTPError as exc:
+        # The HTTPS peer's Date is a coarse clock hint, not a candle timestamp.
+        # Accept only fast responses with a plausible, bounded clock difference.
+        elapsed = time.monotonic() - start
+        try:
+            date = parsedate_to_datetime(exc.headers["Date"])
+            if date.tzinfo and elapsed <= 2:
+                offset = round(date.timestamp() * 1000 + 500 - sent - elapsed * 500)
+                if abs(offset) <= 120_000:
+                    exc.exness_clock_offset_ms = offset
+        except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+            pass
+        raise
     return data, round((time.monotonic() - start) * 1000)
 
 
