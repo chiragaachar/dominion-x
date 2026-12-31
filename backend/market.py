@@ -12,7 +12,9 @@ import urllib.error
 import urllib.parse as url
 import uuid
 from collections import OrderedDict, deque
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
+from datetime import time as clock_time
+from zoneinfo import ZoneInfo
 
 import websocket
 
@@ -74,6 +76,25 @@ def timestamp(v):
     )
 
 
+NY = ZoneInfo("America/New_York")
+SESSION_EPOCH = date(1970, 1, 1)
+
+
+def session_aligned(n, unit):
+    return (unit == "h" and n in (2, 3, 4, 6, 8, 12)) or (
+        unit == "d" and n in (1, 2, 3)
+    )
+
+
+def session_date(t):
+    local = datetime.fromtimestamp(t, NY)
+    return local.date() - timedelta(days=local.hour < 17)
+
+
+def session_start(day):
+    return int(datetime.combine(day, clock_time(17), NY).timestamp())
+
+
 def frame(f):
     if not re.fullmatch(r"[1-9]\d{0,3}[smhdwM]", f):
         raise ValueError("interval")
@@ -83,6 +104,10 @@ def frame(f):
             raise ValueError("interval")
         return "MN", n
     sec = UNITS[u] * n
+    # Native Exness H4/D1 candles cannot be shifted without changing their OHLC.
+    # Build the requested day-aligned candles from genuine hourly bid bars.
+    if session_aligned(n, u):
+        return "H1", sec // 3600
     if sec > 366 * 86400:
         raise ValueError("interval")
     step = max(
@@ -102,6 +127,14 @@ def bucket(t, f):
         idx = d.year * 12 + d.month - 1
         y, m = divmod(idx - idx % n, 12)
         return int(datetime(y, m + 1, 1, tzinfo=UTC).timestamp())
+    if session_aligned(n, u):
+        day = session_date(t)
+        if u == "d":
+            index = (day - SESSION_EPOCH).days
+            return session_start(day - timedelta(days=index % n))
+        start = session_start(day)
+        width = n * 3600
+        return start + (t - start) // width * width
     width = n * UNITS[u]
     offset = 345600 if u == "w" else 0
     return (t - offset) // width * width + offset
