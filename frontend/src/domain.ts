@@ -466,6 +466,47 @@ export function period(f: string) {
     )[f.slice(-1)]
   );
 }
+// Common NY 17:00 trading-day alignment, independent of display timezone.
+// Hourly historical source bars and live ticks must use the same boundaries.
+const nyCalendar = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  hourCycle: "h23",
+});
+const nySessionCache = new Map<number, number>();
+function dayAligned(n: number, unit: string) {
+  return (
+    (unit === "h" && [2, 3, 4, 6, 8, 12].includes(n)) ||
+    (unit === "d" && [1, 2, 3].includes(n))
+  );
+}
+function nyParts(t: number) {
+  const parts = nyCalendar.formatToParts(new Date(t * 1000));
+  const num = (type: string) =>
+    Number(parts.find((p) => p.type === type)?.value);
+  return {
+    day: Date.UTC(num("year"), num("month") - 1, num("day")) / 86400000,
+    hour: num("hour"),
+  };
+}
+function nySessionDay(t: number) {
+  const { day, hour } = nyParts(t);
+  return day - (hour < 17 ? 1 : 0);
+}
+function nySessionStart(day: number) {
+  const cached = nySessionCache.get(day);
+  if (cached !== undefined) return cached;
+  // At 17:00 New York the UTC offset is either four or five hours.
+  // Resolve it from IANA timezone data, never from the device timezone.
+  const candidate = day * 86400 + 21 * 3600;
+  const result = nyParts(candidate).hour === 17 ? candidate : candidate + 3600;
+  if (nySessionCache.size >= 4096) nySessionCache.clear();
+  nySessionCache.set(day, result);
+  return result;
+}
 export function bucket(t: number, f: string) {
   const n = +f.slice(0, -1),
     unit = f.slice(-1);
@@ -476,10 +517,23 @@ export function bucket(t: number, f: string) {
       Date.UTC(0 + Math.floor((i - (i % n)) / 12), (i - (i % n)) % 12, 1) / 1000
     );
   }
+  if (dayAligned(n, unit)) {
+    const day = nySessionDay(t);
+    if (unit === "d") return nySessionStart(day - (((day % n) + n) % n));
+    const start = nySessionStart(day);
+    return start + Math.floor((t - start) / period(f)) * period(f);
+  }
   const offset = unit === "w" ? 345600 : 0;
   return Math.floor((t - offset) / period(f)) * period(f) + offset;
 }
 export function closeAt(t: number, f: string) {
+  const n = +f.slice(0, -1),
+    unit = f.slice(-1);
+  if (dayAligned(n, unit)) {
+    const day = nySessionDay(t);
+    if (unit === "d") return nySessionStart(day - (((day % n) + n) % n) + n);
+    return Math.min(t + period(f), nySessionStart(day + 1));
+  }
   if (f.endsWith("M")) {
     const d = new Date(t * 1000);
     d.setUTCMonth(d.getUTCMonth() + parseInt(f));
