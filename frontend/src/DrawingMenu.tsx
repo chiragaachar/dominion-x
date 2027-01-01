@@ -54,7 +54,7 @@ export function DrawingMenu({
     };
   }, [rect]);
   const items = p.templates.filter(
-    (t) => t.kind === "drawing" && (!t.tool || t.tool === shape.tool),
+    (t) => t.kind === "drawing" && t.tool === shape.tool,
   );
   const def = items.find((t) => t.title === p.defaultDrawing);
   function choose(s: Style) {

@@ -277,6 +277,8 @@ export type Detail = {
   percent?: boolean;
   trend?: boolean;
   labels?: boolean;
+  textX?: "Left" | "Middle" | "Right";
+  textY?: "Top" | "Middle" | "Bottom";
   align?: "Left" | "Center" | "Right";
   extension?: "None" | "Left" | "Right" | "Both";
   levelColors?: string[];
@@ -297,6 +299,14 @@ export function validDetail(value: Detail) {
           );
         case "fillColor":
           return typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+        case "textX":
+          return (
+            typeof v === "string" && ["Left", "Middle", "Right"].includes(v)
+          );
+        case "textY":
+          return (
+            typeof v === "string" && ["Top", "Middle", "Bottom"].includes(v)
+          );
         case "align":
           return (
             typeof v === "string" && ["Left", "Center", "Right"].includes(v)

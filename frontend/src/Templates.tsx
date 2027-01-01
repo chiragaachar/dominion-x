@@ -10,7 +10,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { db, User } from "./cloud";
-import { Pref, Cell, Template, Look, Style } from "./domain";
+import { tools, Pref, Cell, Template, Look, Style } from "./domain";
 import {
   presets,
   appearanceSnapshot,
@@ -38,6 +38,7 @@ export function Templates({
   notice,
   apply,
   style,
+  drawingTool,
   initial,
 }: {
   p: Pref;
@@ -47,6 +48,7 @@ export function Templates({
   notice: (s: string) => void;
   apply: (v: Snapshot) => void;
   style: Style;
+  drawingTool: string;
   initial: Kind;
 }) {
   const [kind, choose] = useState<Kind>(initial),
@@ -55,6 +57,8 @@ export function Templates({
     [menu, expand] = useState<Snapshot | null>(null),
     [list, refresh] = useState<Share[]>([]),
     [message, say] = useState("");
+  const [selected, selectTool] = useState("");
+  const tool = tools.includes(drawingTool) ? drawingTool : selected;
   const key =
     kind === "chart"
       ? "defaultLook"
@@ -64,7 +68,12 @@ export function Templates({
           ? "defaultLayout"
           : "defaultDrawing";
   const items: Snapshot[] =
-    kind === "chart" ? p.looks : p.templates.filter((t) => t.kind === kind);
+    kind === "chart"
+      ? p.looks
+      : p.templates.filter(
+          (t) =>
+            t.kind === kind && (kind !== "drawing" || (t.tool ?? "") === tool),
+        );
   const fixed = kind === "chart" ? presets : [];
   const match = (t: Snapshot) =>
     t.title.toLowerCase().includes(q.toLowerCase());
@@ -80,13 +89,21 @@ export function Templates({
       return;
     }
     refresh(
-      r.data.filter((t) => {
-        try {
-          return !!checkedTemplate(t);
-        } catch {
-          return false;
-        }
-      }),
+      r.data
+        .map((t: Share) => {
+          if (t.kind !== "drawing" || !t.body || !("tool" in t.body)) return t;
+          const { tool, ...body } = t.body;
+          return typeof tool === "string" && tools.includes(tool)
+            ? { ...t, tool, body: body as Style }
+            : t;
+        })
+        .filter((t) => {
+          try {
+            return !!checkedTemplate(t);
+          } catch {
+            return false;
+          }
+        }),
     );
   }, []);
   useEffect(() => {
@@ -100,11 +117,15 @@ export function Templates({
     say("");
   }
   function current(title: string): Snapshot {
-    const { width, opacity, color, dash, size, levels, label, detail } = style;
+    const { width, opacity, color, dash, size, levels, label, detail } =
+      kind === "drawing" && !("points" in style)
+        ? (p.toolStyles[tool] ?? style)
+        : style;
     return kind === "chart"
       ? appearanceSnapshot(p, cell, title)
       : {
           kind,
+          ...(kind === "drawing" ? { tool } : {}),
           title,
           body:
             kind === "layout"
@@ -161,6 +182,8 @@ export function Templates({
     try {
       if (file.size > 250000) throw Error();
       const next = decodeTemplate(await file.text());
+      if ("kind" in next && next.kind === "drawing" && !next.tool && tool)
+        next.tool = tool;
       write(next);
     } catch {
       say("Invalid or incompatible template. No settings were changed.");
@@ -179,7 +202,14 @@ export function Templates({
       checkedTemplate(t);
       const { error } = await db!
         .from("shares")
-        .insert({ title: t.title, kind: t.kind, body: t.body });
+        .insert({
+          title: t.title,
+          kind: t.kind,
+          body:
+            t.kind === "drawing" && t.tool
+              ? { ...t.body, tool: t.tool }
+              : t.body,
+        });
       if (error) throw error;
       await load();
       say("Shared");
@@ -203,6 +233,7 @@ export function Templates({
           <button
             className="templateTitle"
             title={"Apply " + t.title}
+            disabled={kind === "drawing" && !tool}
             onClick={() => apply(t)}
           >
             {t.title} {def === t && <Check aria-label="Default" />}
@@ -232,6 +263,20 @@ export function Templates({
                   Rename
                 </button>
               </div>
+            )}
+            {"kind" in t && t.kind === "drawing" && !t.tool && (
+              <select
+                aria-label="Assign drawing tool"
+                value=""
+                onChange={(e) => write({ ...t, tool: e.target.value }, t)}
+              >
+                <option value="" disabled>
+                  Assign to…
+                </option>
+                {tools.map((name) => (
+                  <option key={name}>{name}</option>
+                ))}
+              </select>
             )}
             <button
               onClick={() => {
@@ -322,7 +367,25 @@ export function Templates({
               ? "Save a style for new drawings without copying coordinates."
               : "Save the active chart’s studies independently."}
       </p>
-      {!menu && (
+      {kind === "drawing" &&
+        (tools.includes(drawingTool) ? (
+          <h3>{tool}</h3>
+        ) : (
+          <select
+            aria-label="Drawing tool"
+            value={selected}
+            onChange={(e) => {
+              selectTool(e.target.value);
+              change(kind);
+            }}
+          >
+            <option value="">Unassigned styles</option>
+            {tools.map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
+        ))}
+      {!menu && (kind !== "drawing" || tool) && (
         <form
           className="row"
           onSubmit={(e) => {
@@ -386,10 +449,20 @@ export function Templates({
         </>
       )}
       {list
-        .filter((t) => t.kind === kind && match(t))
+        .filter(
+          (t) =>
+            t.kind === kind &&
+            (kind !== "drawing" || (t.tool ?? "") === tool) &&
+            match(t),
+        )
         .map((t) => (
           <div className="row" key={t.id}>
-            <button onClick={() => apply(t)}>Shared · {t.title}</button>
+            <button
+              disabled={kind === "drawing" && !tool}
+              onClick={() => apply(t)}
+            >
+              Shared · {t.title}
+            </button>
             {t.owner === user.id && (
               <button
                 onClick={async () => {

@@ -680,9 +680,12 @@ export default function Terminal({
       activate(0);
     }
     if (t.kind === "drawing") {
+      if (!t.tool || (active && t.tool !== active.tool))
+        return notice("Choose a matching drawing tool");
       if (active && !active.locked && !locked)
         amend({ detail: undefined, ...(t.body as Style) });
-      else update({ style: t.body as Style });
+      else if (t.tool)
+        update({ toolStyles: { ...p.toolStyles, [t.tool]: t.body as Style } });
     }
     if (t.kind === "indicators") setCell({ studies: t.body as Study[] });
     open("");
@@ -1433,6 +1436,7 @@ export default function Terminal({
         {panel === "Templates" && (
           <Templates
             initial={category}
+            drawingTool={active?.tool ?? tool}
             key={category}
             p={p}
             cell={cell}

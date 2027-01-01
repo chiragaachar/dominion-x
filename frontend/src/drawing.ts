@@ -668,7 +668,43 @@ export function drawing(
   }
   ctx.fillStyle = ctx.strokeStyle = d.color;
   ctx.textAlign = "left";
-  if (d.label && !notes.includes(t)) ctx.fillText(d.label, a.x + 5, a.y + 17);
+  if (d.label && !notes.includes(t)) {
+    const horizontal = t === "Horizontal line" || t === "Horizontal ray";
+    const vertical = t === "Vertical line";
+    const xs = ps.map((p) => p.x),
+      ys = ps.map((p) => p.y);
+    const left = t === "Horizontal line" ? 0 : Math.min(...xs),
+      right = horizontal ? w : Math.max(...xs);
+    const top = vertical ? 0 : Math.min(...ys),
+      bottom = vertical ? h : Math.max(...ys);
+    const mid = opt.textX === "Middle",
+      end = opt.textX === "Right";
+    const inset = Math.min(5, (right - left) / 2);
+    const x = mid ? (left + right) / 2 : end ? right - inset : left + inset;
+    const lineLabel =
+      ps.length === 2 && /\b(line|ray|arrow|angle)\b/i.test(t) && a.x !== b.x;
+    const y = lineLabel
+      ? a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x)
+      : opt.textY === "Top"
+        ? top
+        : opt.textY === "Middle"
+          ? (top + bottom) / 2
+          : bottom;
+    ctx.save();
+    ctx.textAlign = mid ? "center" : end ? "right" : "left";
+    ctx.textBaseline =
+      opt.textY === "Top"
+        ? "bottom"
+        : opt.textY === "Middle"
+          ? "middle"
+          : "top";
+    ctx.fillText(
+      d.label,
+      x,
+      y + (opt.textY === "Top" ? -4 : opt.textY === "Middle" ? 0 : 4),
+    );
+    ctx.restore();
+  }
   if (selected || (hovered && t.endsWith("position"))) {
     ctx.globalAlpha = 1;
     ctx.setLineDash([]);

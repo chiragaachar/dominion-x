@@ -253,8 +253,15 @@ export function decodeTemplate(text: string): Look | Template {
       studies: checkedStudies(t.studies),
     };
   }
-  allowed(t, ["title", "kind", "body", "favorite"]);
-  return checkedTemplate({ kind: t.kind, title: t.title, body: t.body });
+  allowed(t, ["title", "kind", "body", "favorite", "tool"]);
+  if (t.tool !== undefined && (t.kind !== "drawing" || !tools.includes(t.tool)))
+    throw Error("Invalid tool");
+  return checkedTemplate({
+    ...(t.tool ? { tool: t.tool } : {}),
+    kind: t.kind,
+    title: t.title,
+    body: t.body,
+  });
 }
 export function download(name: string, body: unknown) {
   const href = URL.createObjectURL(
