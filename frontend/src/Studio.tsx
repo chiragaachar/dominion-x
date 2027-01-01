@@ -1,3 +1,4 @@
+import { notes } from "./toolkit";
 import { Colour } from "./Colour";
 import { useEffect, useState, useRef, type ReactNode } from "react";
 import { GripVertical, ChevronDown, Check, Plus, X } from "lucide-react";
@@ -542,6 +543,36 @@ export function DrawingEditor({
               update={edit}
               levels={d.tool.startsWith("Fib") && !fib}
             />
+            {!notes.includes(d.tool) && (
+              <div className="formGrid">
+                <label>
+                  Horizontal text
+                  <select
+                    value={opt.textX ?? "Left"}
+                    onChange={(e) =>
+                      change({ textX: e.target.value as Detail["textX"] })
+                    }
+                  >
+                    <option>Left</option>
+                    <option>Middle</option>
+                    <option>Right</option>
+                  </select>
+                </label>
+                <label>
+                  Vertical text
+                  <select
+                    value={opt.textY ?? "Bottom"}
+                    onChange={(e) =>
+                      change({ textY: e.target.value as Detail["textY"] })
+                    }
+                  >
+                    <option>Top</option>
+                    <option>Middle</option>
+                    <option>Bottom</option>
+                  </select>
+                </label>
+              </div>
+            )}
           </>
         ) : tab === "Inputs" && position ? (
           <>
@@ -690,7 +721,7 @@ export function DrawingEditor({
               Apply defaults
             </button>
             {templates
-              .filter((t) => t.kind === "drawing")
+              .filter((t) => t.kind === "drawing" && t.tool === d.tool)
               .map((t) => (
                 <button
                   key={t.title}

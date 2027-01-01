@@ -803,7 +803,12 @@ export default function Chart(props: Props) {
         ctx.save();
         ctx.fillStyle = v.p.axisColor;
         ctx.globalAlpha = v.p.watermarkOpacity / 100;
-        ctx.font = "500 " + Math.min(w / 17, h / 5) + "px Arial";
+        ctx.font =
+          "500 " +
+          (Math.min(w / 17, h / 5) *
+            (v.phone ? v.p.watermarkMobileSize : v.p.watermarkSize)) /
+            100 +
+          "px Arial";
         ctx.textAlign = "center";
         ctx.fillText(
           symbol + (v.p.watermarkFrame ? ", " + frame.replace(/m$/, "") : ""),
@@ -1108,17 +1113,21 @@ export default function Chart(props: Props) {
     };
     bus?.addEventListener("range", sync);
     bus?.addEventListener("cross", sync);
+    let hidePlus: number | undefined;
     ch.subscribeCrosshairMove((e) => {
       if (ignore) return;
       if (e.point && !e.paneIndex) cursor.current = e.point;
       else if (
         plus.current &&
-        !live.current.phone &&
-        !e.point &&
-        !plus.current.matches(":hover")
+        (live.current.phone || !plus.current.matches(":hover"))
       )
         plus.current.style.visibility = "hidden";
-      if (plus.current && e.point && !e.paneIndex) {
+      if (
+        plus.current &&
+        e.point &&
+        !e.paneIndex &&
+        (!live.current.phone || e.sourceEvent)
+      ) {
         plus.current.style.top =
           Math.max(
             0,
@@ -1128,6 +1137,11 @@ export default function Chart(props: Props) {
             ),
           ) + "px";
         plus.current.style.visibility = "visible";
+        window.clearTimeout(hidePlus);
+        if (live.current.phone)
+          hidePlus = window.setTimeout(() => {
+            if (plus.current) plus.current.style.visibility = "hidden";
+          }, 3500);
       }
       setHover(
         e.logical != null ? shown.current[Math.round(e.logical)] : undefined,
@@ -1257,6 +1271,7 @@ export default function Chart(props: Props) {
     live.current.register(screenshot.current);
     return () => {
       cancelAnimationFrame(raf);
+      window.clearTimeout(hidePlus);
       observer.disconnect();
       node.removeEventListener("touchstart", claimTouch, true);
       node.removeEventListener("pointermove", track);
@@ -2773,10 +2788,13 @@ export default function Chart(props: Props) {
           (props.book || (!props.locked && !props.hidden)) && (
             <button
               ref={plus}
+              style={{ borderRadius: 0, visibility: "hidden" }}
               className={"pricePlus " + p.scaleSide}
               title="Price actions"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={() => {
+                if (props.phone && plus.current)
+                  plus.current.style.visibility = "hidden";
                 if (cursor.current)
                   showMenu(
                     {

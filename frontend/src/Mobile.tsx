@@ -104,6 +104,15 @@ export function Scrubber({
       stop();
     };
   }, [cancel, stop]);
+  const lastRow = useRef(0);
+  function previewRow(a: WheelDrag, position: number) {
+    const row = Math.round(position);
+    if (row !== lastRow.current && a.items.length > 1) {
+      lastRow.current = row;
+      navigator.vibrate?.(8);
+    }
+    show({ items: a.items, position });
+  }
   function track(e: React.PointerEvent) {
     const a = drag.current;
     if (!a || a.id !== e.pointerId) return;
@@ -120,7 +129,7 @@ export function Scrubber({
       a.prev = e.clientY;
     }
     a.position = a.initial + delta / 32;
-    show({ items: a.items, position: a.position });
+    previewRow(a, a.position);
   }
   function settle(e: React.PointerEvent) {
     const a = drag.current;
@@ -146,10 +155,7 @@ export function Scrubber({
       const t = duration
         ? Math.max(0, Math.min(1, (now - started) / duration))
         : 1;
-      show({
-        items: a.items,
-        position: target + (a.position - target) * (1 - t) ** 3,
-      });
+      previewRow(a, target + (a.position - target) * (1 - t) ** 3);
       if (t < 1) {
         animation.current = requestAnimationFrame(tick);
         return;
@@ -178,6 +184,7 @@ export function Scrubber({
               new Set(items.includes(value) ? items : [value, ...items]),
             );
           const initial = preview?.position ?? list.indexOf(value);
+          lastRow.current = Math.round(initial);
           drag.current = {
             items: list,
             initial,

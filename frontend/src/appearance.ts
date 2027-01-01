@@ -115,6 +115,8 @@ export const factory = {
   crossLabels: true,
   watermark: false,
   watermarkOpacity: 9,
+  watermarkSize: 100,
+  watermarkMobileSize: 100,
   navigation: true,
   rightSpace: 6,
   lineWidth: 2,
@@ -149,7 +151,9 @@ export const limits: Partial<Record<keyof Appearance, [number, number]>> = {
   crossWidth: [1, 4],
   lineWidth: [1, 4],
   rightSpace: [0, 60],
-  watermarkOpacity: [1, 50],
+  watermarkOpacity: [0, 100],
+  watermarkSize: [25, 300],
+  watermarkMobileSize: [25, 300],
   pricePrecision: [-1, 10],
 };
 export function appearanceOf(value: unknown, strict = false): Appearance {
