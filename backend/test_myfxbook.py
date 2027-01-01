@@ -1,5 +1,6 @@
-from providers import _parse_feed
 import pytest
+
+from providers import _parse_feed
 
 
 def test_rss():
