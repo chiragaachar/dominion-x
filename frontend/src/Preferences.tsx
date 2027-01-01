@@ -73,7 +73,7 @@ const sections: [string, typeof Settings2, [Key, string][]][] = [
       ["lastPrice", "Last price line"],
       ["priceStyle", "Price line style"],
       ["priceWidth", "Price line width"],
-      ["previousClose", "Previous UTC close"],
+      ["previousClose", "Previous daily close (5 PM New York)"],
       ["studyLabels", "Indicator labels"],
       ["showExtremes", "High and low"],
       ["showQuotes", "Bid and ask lines"],

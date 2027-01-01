@@ -477,11 +477,17 @@ const nyCalendar = new Intl.DateTimeFormat("en-US", {
   hourCycle: "h23",
 });
 const nySessionCache = new Map<number, number>();
-function dayAligned(n: number, unit: string) {
-  return (
-    (unit === "h" && [2, 3, 4, 6, 8, 12].includes(n)) ||
-    (unit === "d" && [1, 2, 3].includes(n))
-  );
+// Saved custom intervals, typed minutes and presets must use the same clock.
+const sessionPresets = new Map(
+  ["2h", "3h", "4h", "6h", "8h", "12h", "1d", "2d", "3d"].map(
+    (f) => [period(f), f] as const,
+  ),
+);
+export function canonicalFrame(f: string) {
+  return sessionPresets.get(period(f)) ?? f;
+}
+function sessionGroup(day: number, days: number) {
+  return day - (((day % days) + days) % days);
 }
 function nyParts(t: number) {
   const parts = nyCalendar.formatToParts(new Date(t * 1000));
@@ -517,29 +523,32 @@ export function bucket(t: number, f: string) {
       Date.UTC(0 + Math.floor((i - (i % n)) / 12), (i - (i % n)) % 12, 1) / 1000
     );
   }
-  if (dayAligned(n, unit)) {
+  const width = period(f);
+  if (sessionPresets.has(width)) {
     const day = nySessionDay(t);
-    if (unit === "d") return nySessionStart(day - (((day % n) + n) % n));
+    if (width >= 86400) return nySessionStart(sessionGroup(day, width / 86400));
     const start = nySessionStart(day);
-    return start + Math.floor((t - start) / period(f)) * period(f);
+    return start + Math.floor((t - start) / width) * width;
   }
   const offset = unit === "w" ? 345600 : 0;
-  return Math.floor((t - offset) / period(f)) * period(f) + offset;
+  return Math.floor((t - offset) / width) * width + offset;
 }
 export function closeAt(t: number, f: string) {
-  const n = +f.slice(0, -1),
-    unit = f.slice(-1);
-  if (dayAligned(n, unit)) {
-    const day = nySessionDay(t);
-    if (unit === "d") return nySessionStart(day - (((day % n) + n) % n) + n);
-    return Math.min(t + period(f), nySessionStart(day + 1));
-  }
   if (f.endsWith("M")) {
     const d = new Date(t * 1000);
     d.setUTCMonth(d.getUTCMonth() + parseInt(f));
     return +d / 1000;
   }
-  return t + period(f);
+  const width = period(f);
+  if (sessionPresets.has(width)) {
+    const day = nySessionDay(t);
+    if (width >= 86400) {
+      const days = width / 86400;
+      return nySessionStart(sessionGroup(day, days) + days);
+    }
+    return Math.min(t + width, nySessionStart(day + 1));
+  }
+  return t + width;
 }
 export function applyTick(a: Bar[], q: Quote, f: string) {
   const time = bucket(q.stamp / 1000, f),

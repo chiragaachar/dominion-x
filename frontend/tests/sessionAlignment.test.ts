@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyTick, bucket, closeAt } from "../src/domain";
+import { applyTick, bucket, canonicalFrame, closeAt } from "../src/domain";
 const at = (t: string) => Date.parse(t) / 1000;
 test("New York winter and summer 4h and daily boundaries", () => {
   for (const [now, start, daily, end] of [
@@ -48,4 +48,38 @@ test("live tick extends existing aligned candle then opens the next", () => {
     applyTick(updated, tick(start + 14400, 12), "4h")[1].time,
     start + 14400,
   );
+});
+
+test("typed minutes and hours match the same preset through session changes", () => {
+  for (const hours of [2, 3, 4, 6, 8, 12, 24, 48, 72]) {
+    const preset = hours < 24 ? hours + "h" : hours / 24 + "d";
+    for (const alias of [hours * 60 + "m", hours + "h"]) {
+      assert.equal(canonicalFrame(alias), preset);
+      for (const value of [
+        "2026-12-31T16:17Z",
+        "2026-07-01T16:17Z",
+        "2026-03-08T20:59Z",
+        "2026-11-01T21:30Z",
+      ]) {
+        const t = at(value),
+          start = bucket(t, preset);
+        const end = closeAt(start, preset);
+        assert.equal(bucket(t, alias), start, alias);
+        assert.equal(closeAt(start, alias), end, alias);
+        assert.equal(bucket(end - 1, alias), start, alias);
+        assert.equal(bucket(end, alias), end, alias);
+        const bar = { time: start, open: 11, high: 14, low: 10, close: 12 };
+        const quote = {
+          symbol: "XAUUSD",
+          stamp: t * 1000,
+          price: 13,
+          digits: 3,
+        };
+        assert.deepEqual(
+          applyTick([bar], quote, alias),
+          applyTick([bar], quote, preset),
+        );
+      }
+    }
+  }
 });

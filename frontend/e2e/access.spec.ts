@@ -453,6 +453,74 @@ test("unavailable history shows no prices and recovers from a phone", async ({
   expect(t.errors).toEqual([]);
 });
 
+test("retrying older history requests the failed page and clears the warning at the end", async ({
+  page,
+}) => {
+  const t = await fixture(page);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  const cursors: (string | null)[] = [];
+  await page.route("https://test-dx.example/history?**", async (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get("before");
+    cursors.push(cursor);
+    if (!cursor) return route.fallback();
+    if (cursors.length === 1)
+      return route.fulfill({ status: 503, json: { detail: "Unavailable" } });
+    return route.fulfill({ json: { bars: [] } });
+  });
+  await page.getByTitle("Fit loaded history").click();
+  const retry = page.getByRole("button", {
+    name: "History unavailable · Retry",
+  });
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await expect.poll(() => cursors.length).toBeGreaterThanOrEqual(2);
+  expect(cursors[0]).toBeTruthy();
+  expect(cursors[1]).toBe(cursors[0]);
+  await expect(retry).toHaveCount(0);
+  await expect(page.locator(".ohlc")).toBeVisible();
+  expect(t.errors).toEqual([]);
+});
+
+test("reconnecting repairs the missed candle close without erasing the new live price", async ({
+  page,
+}) => {
+  const boundary = (Math.floor(time / 900) + 1) * 900;
+  const first = (boundary - 1) * 1000;
+  await page.clock.setFixedTime(new Date(first));
+  const t = await fixture(page, "approved", "pine-live");
+  await expect(page.locator(".ohlc")).toBeVisible();
+  t.tick(133, first);
+  await expect(page.locator(".ohlc")).toContainText("133.000");
+  const later = (boundary + 30) * 1000;
+  await page.clock.setFixedTime(new Date(later));
+  await expect(page.locator(".legend")).toContainText("Market closed");
+  await page.route("https://test-dx.example/history?**", (route) =>
+    route.fulfill({
+      json: {
+        bars: [
+          { time: boundary - 900, open: 131, high: 135, low: 130, close: 134 },
+          { time: boundary, open: 137, high: 141, low: 136, close: 140 },
+        ],
+      },
+    }),
+  );
+  t.tick(145, later);
+  await expect(page.locator(".ohlc strong")).toHaveText([
+    "137.000",
+    "145.000",
+    "136.000",
+    "145.000",
+  ]);
+  await page
+    .locator(".surface")
+    .click({ button: "right", position: { x: 330, y: 170 } });
+  await page.getByText("Table view", { exact: true }).click();
+  await expect(
+    page.locator(".tableScroll tbody tr").nth(1).locator("td").nth(4),
+  ).toHaveText("134.000");
+  expect(t.errors).toEqual([]);
+});
+
 test("eight charts, chart export, and Ichimoku fill", async ({ page }) => {
   const t = await fixture(page);
   await expect(page.locator(".ohlc")).toBeVisible();
@@ -3008,14 +3076,18 @@ test("toolbar cycles every configured symbol, chart type and preset interval", a
   await intervals.click();
   await input.fill("invalid");
   await input.press("Escape");
-  for (const frame of [...frames, " 7H "]) {
+  const inputs: Record<string, string> = {
+    " 7H ": "7h",
+    "240": "4h",
+    "1440m": "1d",
+    "48H": "2d",
+  };
+  for (const frame of [...frames, ...Object.keys(inputs)]) {
     await intervals.click();
     await expect(input).toHaveValue("");
     await input.fill(frame);
     await input.press("Enter");
-    await expect(page.locator(".venue")).toContainText(
-      frame === " 7H " ? "7h" : frame,
-    );
+    await expect(page.locator(".venue")).toContainText(inputs[frame] ?? frame);
     await loaded();
   }
   expect(t.errors).toEqual([]);

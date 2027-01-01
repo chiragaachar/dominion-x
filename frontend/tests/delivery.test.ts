@@ -182,3 +182,19 @@ test("equal timestamp snapshots can extend highs and lows without moving the clo
     assert.equal(updated[0].close, 12);
   }
 });
+
+test("a later candle in history confirms the missed close after a gap", () => {
+  const live = [
+    { time: 60, open: 10, high: 14, low: 10, close: 14 },
+    { time: 120, open: 19, high: 20, low: 18, close: 20 },
+  ];
+  const page = [
+    { time: 60, open: 10, high: 17, low: 9, close: 15, volume: 25 },
+    { time: 120, open: 16, high: 18, low: 15, close: 17, volume: 4 },
+  ];
+  assert.deepEqual(mergeHistory(live, page, 60), [
+    page[0],
+    { ...page[1], high: 20, close: 20 },
+  ]);
+  assert.equal(page[1].close, 17);
+});

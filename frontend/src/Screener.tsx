@@ -32,7 +32,7 @@ const columns: Record<string, string> = {
   macd: "MACD 12/26",
   position: "Bid vs SMA 20 %",
   trend: "SMA 20 − 50",
-  day: "Daily bar · UTC",
+  day: "Session start · UTC",
 };
 type Row = {
   symbol: string;
@@ -392,9 +392,10 @@ export function Screener({
       </div>
       <p>
         Quotes update with the authorized stream. Change uses the prior daily
-        close. Technical values use completed UTC daily bars. Session measures
-        open to close. Volatility uses 20 log returns annualized over 252
-        sessions. Missing values appear as a dash.
+        close. Daily calculations use completed sessions ending at 5 PM New York
+        time. Session % measures the change from open to close. Volatility
+        uses 20 log returns annualized over 252 sessions. A dash means the
+        value is unavailable.
       </p>
     </section>
   );

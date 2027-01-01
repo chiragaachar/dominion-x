@@ -3,8 +3,9 @@
 import asyncio
 import os
 import time
+from dataclasses import dataclass
 
-from market import approved, bucket, frame
+from market import MAX_STUDY_PAGES, approved, bucket, frame
 
 
 def ema(xs, n):
@@ -14,11 +15,24 @@ def ema(xs, n):
     return seed
 
 
+def required_bars(rule):
+    # A change over n periods needs a baseline as well as the n closes.
+    return rule["period"] + (rule["source"] not in ("SMA", "EMA"))
+
+
+@dataclass
+class IndicatorHistory:
+    start: int
+    bars: list
+    depths: list[int]
+    exhausted: bool = False
+
+
 def value(rule, bars):
     n = rule["period"]
     xs = [b["close"] for b in bars]
     kind = rule["source"]
-    if not xs or len(xs) < n + 1:
+    if len(xs) < required_bars(rule):
         return None
     if kind == "SMA":
         return sum(xs[-n:]) / n
@@ -124,6 +138,46 @@ class Alerts:
                 # A broker or notification failure must not starve other rules.
                 self.errors += 1
 
+    async def indicator_value(self, rule, start, price):
+        symbol, interval = rule["symbol"], rule["frame"]
+        key = (symbol, interval)
+        window = self.cache.get(key)
+        needed = required_bars(rule)
+        if not window or window.start != start:
+            if self.retry_after.get(key, 0) > time.monotonic():
+                return None
+            page = await self.feed.history_async(symbol, interval)
+            bars = [b for b in page if b["time"] < start]
+            bars.append({"time": start, "close": price})
+            window = IndicatorHistory(start, bars, [len(bars)])
+            self.cache[key] = window
+            self.retry_after.pop(key, None)
+
+        # Fetch additional pages only for rules that cannot run yet. Shorter
+        # rules can continue even if an older page is temporarily unavailable.
+        window.bars[-1]["close"] = price
+        while len(window.bars) < needed:
+            if (
+                window.exhausted
+                or len(window.depths) >= MAX_STUDY_PAGES
+                or self.retry_after.get(key, 0) > time.monotonic()
+            ):
+                return None
+            before = window.bars[0]["time"]
+            older = await self.feed.history_async(symbol, interval, before)
+            if not older:
+                window.exhausted = True
+                return None
+            if older[-1]["time"] >= before:
+                raise ValueError("indicator history cursor did not advance")
+            window.bars[:0] = older
+            window.depths.append(len(window.bars))
+            self.retry_after.pop(key, None)
+
+        # Loading a longer rule must not silently reseed a shorter EMA or RSI.
+        depth = next(n for n in window.depths if n >= needed)
+        return value(rule, window.bars[-depth:])
+
     async def evaluate_rule(self, r, t):
         x = t["price"]
         f = r["frame"]
@@ -134,26 +188,12 @@ class Alerts:
                 frame(f)
             except ValueError:
                 return
-            key = (s, f)
             start = bucket(t["stamp"] // 1000, f)
-            if key not in self.cache or self.cache[key][0] != start:
-                if self.retry_after.get(key, 0) > time.monotonic():
-                    return
-                try:
-                    bars = await self.feed.history_async(s, f)
-                except Exception:
-                    self.retry_after[key] = time.monotonic() + 10
-                    raise
-                self.retry_after.pop(key, None)
-                self.cache[key] = (
-                    start,
-                    [b.copy() for b in bars if b["time"] <= start],
-                )
-            bars = self.cache[key][1]
-            if not bars or bars[-1]["time"] != start:
-                bars.append({"time": start, "close": x})
-            bars[-1]["close"] = x
-            x = value(r, bars)
+            try:
+                x = await self.indicator_value(r, start, x)
+            except Exception:
+                self.retry_after[(s, f)] = time.monotonic() + 10
+                raise
         if x is None:
             return
         previous = self.prev.get(v)

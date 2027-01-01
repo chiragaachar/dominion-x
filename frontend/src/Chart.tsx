@@ -365,13 +365,14 @@ export default function Chart(props: Props) {
   const [appliedStamp, markApplied] = useState<number>();
   const lastUpdate = useRef<Quote | undefined>(undefined),
     refresh = useRef(() => {}),
+    retryLoad = useRef(() => {}),
     duringLoad = useRef<number>(Infinity);
-  const [retry, retryLoad] = useState(0);
   useEffect(() => {
     if (playing) return;
     let stop = false,
       busy = false,
       done = false,
+      retryOlder = false,
       again = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
@@ -386,10 +387,16 @@ export default function Chart(props: Props) {
         return;
       }
       busy = true;
+      clearTimeout(timer);
+      timer = undefined;
       if (!more) {
-        duringLoad.current = lastUpdate.current
-          ? bucket(lastUpdate.current.stamp / 1000, frame)
-          : Infinity;
+        // A reconnect can skip the final ticks of the preceding candle.
+        // Protect only the current quote and updates received during this read.
+        const current = live.current.quote;
+        duringLoad.current =
+          current && live.current.state === "Live" && current.symbol === symbol
+            ? bucket(current.stamp / 1000, frame)
+            : Infinity;
         if (!raw.current.length) setMessage("Loading history…");
       }
       try {
@@ -406,21 +413,26 @@ export default function Chart(props: Props) {
           (b: Bar) => !before || b.time < before,
         );
 
-        clearTimeout(timer);
         failures = 0;
-        if (a.length) setMessage("");
         if (more) {
-          if (!a.length) done = true;
+          retryOlder = false;
+          setMessage("");
+          if (!a.length) {
+            done = true;
+            return;
+          }
           prepend.current = a.length;
           setHistory((v) => [...a, ...v]);
         } else {
           const liveFrom = duringLoad.current;
           setHistory((v) => mergeHistory(v, a, liveFrom));
           setMessage(a.length ? "" : "No history for this interval");
+          if (retryOlder) timer = setTimeout(() => void load(true), 0);
         }
       } catch (e) {
-        if (!stop && failures < 4) {
-          clearTimeout(timer);
+        if (stop) return;
+        retryOlder = more;
+        if (failures < 4) {
           const delay =
             e instanceof Error && e.message === "Request limit reached"
               ? 61000
@@ -428,12 +440,11 @@ export default function Chart(props: Props) {
           failures++;
           timer = setTimeout(() => void load(more), delay);
         }
-        if (!stop)
-          setMessage(
-            e instanceof Error && e.message === "Request limit reached"
-              ? e.message
-              : "Market data unavailable",
-          );
+        setMessage(
+          e instanceof Error && e.message === "Request limit reached"
+            ? e.message
+            : "Market data unavailable",
+        );
       } finally {
         busy = false;
         if (again && !stop) {
@@ -443,7 +454,12 @@ export default function Chart(props: Props) {
       }
     };
     older.current = () => {
-      if (raw.current.length) void load(true);
+      if (raw.current.length && !timer && !retryOlder) void load(true);
+    };
+    retryLoad.current = () => {
+      if (busy) return;
+      failures = 0;
+      void load(retryOlder);
     };
     refresh.current = () => void load();
     void load();
@@ -451,7 +467,7 @@ export default function Chart(props: Props) {
       clearTimeout(timer);
       stop = true;
     };
-  }, [symbol, frame, playing, retry]);
+  }, [symbol, frame, playing]);
   const hadLive = useRef(isLive);
   useEffect(() => {
     if (isLive && !hadLive.current && !playing) refresh.current();
@@ -2959,7 +2975,7 @@ export default function Chart(props: Props) {
               color: "var(--text, #fff)",
               padding: "4px 8px",
             }}
-            onClick={() => retryLoad((n) => n + 1)}
+            onClick={() => retryLoad.current()}
           >
             History unavailable · Retry
           </button>
@@ -2979,7 +2995,7 @@ export default function Chart(props: Props) {
                       ? "Wait a minute before trying again."
                       : "Waiting for a price feed for " + symbol + "."}
                 </span>
-                <button onClick={() => retryLoad((n) => n + 1)}>
+                <button onClick={() => retryLoad.current()}>
                   <RefreshCw /> Retry history
                 </button>
               </>

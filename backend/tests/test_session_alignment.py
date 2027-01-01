@@ -62,3 +62,14 @@ def test_pagination_excludes_partial_oldest():
         for i in range(1, 8)
     ]
     assert [b["time"] for b in resample(rows, "4h")] == [start + 14400]
+
+
+@pytest.mark.parametrize(
+    "preset", ["2h", "3h", "4h", "6h", "8h", "12h", "1d", "2d", "3d"]
+)
+def test_custom_intervals_share_source_and_session(preset):
+    hours = int(preset[:-1]) * (24 if preset.endswith("d") else 1)
+    for alias in (f"{hours * 60}m", f"{hours}h"):
+        assert frame(alias) == frame(preset) == ("H1", hours)
+        for t in ("2026-12-31T16:17Z", "2026-07-01T16:17Z", "2026-11-01T21:10Z"):
+            assert bucket(at(t), alias) == bucket(at(t), preset)

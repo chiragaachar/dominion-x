@@ -118,6 +118,7 @@ import {
   Layout,
   Style,
   validFrame,
+  canonicalFrame,
   closeAt,
   period,
 } from "./domain";
@@ -1238,7 +1239,7 @@ export default function Terminal({
                 const f = /^\d+$/.test(value) ? value + "m" : value;
                 if (!validFrame(f))
                   return notice("Use a valid interval such as 7m or 2M");
-                setCell({ frame: f });
+                setCell({ frame: canonicalFrame(f) });
                 input("");
                 open("");
               }}
