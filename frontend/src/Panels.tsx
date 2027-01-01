@@ -984,7 +984,6 @@ export function Sessions({ now, zone }: { now: number; zone: string }) {
 type Item = {
   at: string;
   title: string;
-  url: string;
   symbol: string;
   source: string;
   currency: string;
@@ -1015,7 +1014,7 @@ export function Feed({ kind, zone }: { kind: string; zone: string }) {
     let alive = true;
     refresh([]);
     setStatus("Loading…");
-    get("/feed/" + kind.toLowerCase() + "?day=" + day)
+    const fetchFeed = () => get("/feed/" + kind.toLowerCase() + "?day=" + day)
       .then((a) => {
         if (alive) {
           refresh(a);
@@ -1023,9 +1022,14 @@ export function Feed({ kind, zone }: { kind: string; zone: string }) {
         }
       })
       .catch(() => {
-        if (alive) setStatus(kind + " unavailable");
+        if (alive) { refresh([]); setStatus(kind + " unavailable"); }
       });
+    fetchFeed();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) fetchFeed();
+    }, 120000);
     return () => {
+      window.clearInterval(timer);
       alive = false;
     };
   }, [day, kind]);
@@ -1066,12 +1070,12 @@ export function Feed({ kind, zone }: { kind: string; zone: string }) {
         <section key={i}>
           <small>
             {stamp(Date.parse(a.at) / 1000, zone, true)} ·{" "}
-            {cal ? a.currency : a.source}
+            {cal ? [a.currency, a.source].filter(Boolean).join(" · ") : a.source}
           </small>
           {cal ? (
             <>
               <b>
-                {a.title} · {["", "Low", "Medium", "High"][a.impact]}
+                {a.title}{a.impact ? " · " + ["", "Low", "Medium", "High"][a.impact] : ""}
               </b>
               <p>
                 Previous {a.previous || "—"} · Forecast {a.forecast || "—"} ·
@@ -1079,9 +1083,7 @@ export function Feed({ kind, zone }: { kind: string; zone: string }) {
               </p>
             </>
           ) : (
-            <a href={a.url} target="_blank" rel="noreferrer">
-              {a.title} ↗
-            </a>
+            <b>{a.title}</b>
           )}
         </section>
       ))}
