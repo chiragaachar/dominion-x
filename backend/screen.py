@@ -11,7 +11,7 @@ def _smooth(xs, n, alpha):
 
 
 def screen_daily(bars, boundary):
-    # Only use completed UTC days. The live bid is a separate field in the UI.
+    # Only use completed trading sessions. The live bid is a separate UI field.
     rows = [b for b in bars if b["time"] < boundary]
     if not rows:
         return {}

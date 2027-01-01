@@ -235,3 +235,113 @@ def test_background_worker_uses_fresh_feed_without_clients(monkeypatch):
             await asyncio.gather(*tasks, return_exceptions=True)
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("source", ["SMA", "EMA"])
+def test_moving_average_alert_starts_at_its_period(source):
+    bars = [{"close": v} for v in [3, 6, 9]]
+    rule = {"period": 3, "source": source}
+    assert alerts.value(rule, bars[:2]) is None
+    assert alerts.value(rule, bars) == 6
+    for other in ("RSI", "Momentum", "ROC"):
+        assert alerts.value({**rule, "source": other}, bars) is None
+
+
+def test_daily_alert_uses_older_pages_and_keeps_shorter_rules_stable():
+    feed = market.Feed()
+    worker = alerts.Alerts(feed, None)
+    start = market.bucket(1798668000, "1d")
+    day = 86400
+    requests = []
+
+    async def page(s, f, before=None):
+        requests.append(before)
+        newest = before or (start + day)
+        # The latest 12 daily bars fit a 300-hour feed response.
+        return [
+            dict(time=newest - i * day, close=5 if before else 10)
+            for i in range(12, 0, -1)
+        ]
+
+    feed.history_async = page
+    rule = dict(
+        id=1,
+        version="long",
+        enabled=True,
+        source="SMA",
+        frame="1d",
+        symbol="BTCUSD",
+        direction="crossOver",
+        level=7,
+        recurring=True,
+        period=50,
+    )
+    worker.rules = [
+        {
+            **rule,
+            "id": 2,
+            "version": "short",
+            "source": "EMA",
+            "period": 5,
+            "level": 99,
+        },
+        rule,
+    ]
+
+    async def run():
+        tick = dict(symbol="BTCUSD", stamp=start * 1000, price=10)
+        await worker.evaluate(tick)
+        assert worker.prev["short"] == 10
+        assert worker.prev["long"] == pytest.approx((12 * 10 + 38 * 5) / 50)
+        assert requests == [None] + [start - n * day for n in (11, 23, 35, 47)]
+        await worker.evaluate({**tick, "stamp": tick["stamp"] + 1, "price": 60})
+        assert len(requests) == 5
+        assert worker.prev["short"] == pytest.approx(10 + 50 / 3)
+        assert worker.notifications.get_nowait()["ver"] == "long"
+        assert worker.notifications.empty()
+        assert worker.errors == 0
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("outcome", ["empty", "timeout", "short"])
+def test_backfill_is_bounded_and_does_not_block_short_alerts(outcome):
+    feed = market.Feed()
+    worker = alerts.Alerts(feed, None)
+    start = market.bucket(1798668000, "1d")
+    calls = []
+
+    async def page(s, f, before=None):
+        calls.append(before)
+        if before and outcome == "empty":
+            return []
+        if before and outcome == "timeout":
+            raise TimeoutError()
+        return [dict(time=(before or start) - 86400, close=8)]
+
+    feed.history_async = page
+    rule = dict(
+        id=1,
+        version="long",
+        enabled=True,
+        source="SMA",
+        frame="1d",
+        symbol="BTCUSD",
+        direction="above",
+        level=9,
+        recurring=True,
+        period=50,
+    )
+    worker.rules = [rule, {**rule, "id": 2, "version": "short", "period": 2}]
+
+    async def run():
+        tick = dict(symbol="BTCUSD", stamp=start * 1000, price=9)
+        await worker.evaluate(tick)
+        await worker.evaluate({**tick, "stamp": tick["stamp"] + 1, "price": 12})
+        assert len(calls) == (6 if outcome == "short" else 2)
+        assert worker.errors == (1 if outcome == "timeout" else 0)
+        assert worker.prev == {"short": 10}
+        assert worker.notifications.get_nowait()["ver"] == "short"
+        assert worker.notifications.empty()
+
+    asyncio.run(run())

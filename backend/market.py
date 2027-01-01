@@ -78,12 +78,11 @@ def timestamp(v):
 
 NY = ZoneInfo("America/New_York")
 SESSION_EPOCH = date(1970, 1, 1)
+MAX_STUDY_PAGES = 6
 
-
-def session_aligned(n, unit):
-    return (unit == "h" and n in (2, 3, 4, 6, 8, 12)) or (
-        unit == "d" and n in (1, 2, 3)
-    )
+# Match by duration so an interval entered in minutes (e.g. 240m) and its
+# preset (4h) use identical sources, session anchors and pagination.
+SESSION_WIDTHS = {hours * 3600 for hours in (2, 3, 4, 6, 8, 12, 24, 48, 72)}
 
 
 def session_date(t):
@@ -106,7 +105,7 @@ def frame(f):
     sec = UNITS[u] * n
     # Native Exness H4/D1 candles cannot be shifted without changing their OHLC.
     # Build the requested day-aligned candles from genuine hourly bid bars.
-    if session_aligned(n, u):
+    if sec in SESSION_WIDTHS:
         return "H1", sec // 3600
     if sec > 366 * 86400:
         raise ValueError("interval")
@@ -127,15 +126,14 @@ def bucket(t, f):
         idx = d.year * 12 + d.month - 1
         y, m = divmod(idx - idx % n, 12)
         return int(datetime(y, m + 1, 1, tzinfo=UTC).timestamp())
-    if session_aligned(n, u):
-        day = session_date(t)
-        if u == "d":
-            index = (day - SESSION_EPOCH).days
-            return session_start(day - timedelta(days=index % n))
-        start = session_start(day)
-        width = n * 3600
-        return start + (t - start) // width * width
     width = n * UNITS[u]
+    if width in SESSION_WIDTHS:
+        day = session_date(t)
+        if width >= 86400:
+            index = (day - SESSION_EPOCH).days
+            return session_start(day - timedelta(days=index % (width // 86400)))
+        start = session_start(day)
+        return start + (t - start) // width * width
     offset = 345600 if u == "w" else 0
     return (t - offset) // width * width + offset
 
@@ -277,6 +275,7 @@ class Feed:
         self.prices = {}
         self.daily = {}
         self.screen = {}
+        self.daily_session = None
         self.digits = {}
         self.closed = set()
         self.mapping = {}
@@ -548,6 +547,43 @@ class Feed:
             self.inflight[key] = task
         return await asyncio.shield(self.inflight[key])
 
+    def daily_snapshot(self):
+        # Keep the previous close and screener in the same session. Never
+        # publish yesterday's snapshot while waiting for the next refresh.
+        if self.daily_session != bucket(int(time.time()), "1d"):
+            return {}, {}
+        return self.daily.copy(), self.screen.copy()
+
+    async def refresh_daily(self, s):
+        boundary = bucket(int(time.time()), "1d")
+        if self.daily_session != boundary:
+            self.daily.clear()
+            self.screen.clear()
+            self.daily_session = boundary
+        if s in self.screen:
+            return
+
+        # Each daily candle now needs 23–25 hourly records. Fetch completed
+        # sessions only, through the shared limiter, until SMA 50 is covered.
+        # Limit the work per symbol even if the broker returns tiny pages.
+        before = boundary
+        bars = []
+        for _ in range(MAX_STUDY_PAGES):
+            page = await self.history_async(s, "1d", before)
+            if not page:
+                break
+            if page[-1]["time"] >= before:
+                raise ValueError("daily history cursor did not advance")
+            if not bars:
+                # The latest close is usable even if a later page fails.
+                self.daily[s] = page[-1]["close"]
+            bars = page + bars
+            if len(bars) >= 50:
+                break
+            before = page[0]["time"]
+        if bars:
+            self.screen[s] = screen_daily(bars[-50:], boundary)
+
     def history(self, s, f, before=None):
         frame(f)
         now = int(time.time())
@@ -559,13 +595,6 @@ class Feed:
                 return self.cache[key][1]
         bars = resample(self.source_history(s, f, before), f)
         with self.lock:
-            if not before and f == "1d" and len(bars) > 1:
-                self.screen[s] = screen_daily(bars, bucket(now, f))
-                self.daily[s] = (
-                    bars[-2]["close"]
-                    if bars[-1]["time"] == bucket(now, f)
-                    else bars[-1]["close"]
-                )
             if bars:
                 self.historical.add(s)
                 self.event("ohlc", s)

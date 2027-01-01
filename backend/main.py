@@ -123,7 +123,6 @@ def broadcast(t):
 
 async def maintain():
     i = 0
-    refreshed = {}
     while True:
         await asyncio.sleep(5)
         for k in list(windows):
@@ -148,9 +147,7 @@ async def maintain():
         except Exception:
             pass
         try:
-            if refreshed.get(s) != int(time.time() / 86400):
-                await feed.history_async(s, "1d")
-                refreshed[s] = int(time.time() / 86400)
+            await feed.refresh_daily(s)
         except Exception:
             continue
 
@@ -369,10 +366,8 @@ async def stream(ws: WebSocket):
                         v for s, v in feed.prices.copy().items() if states[s] == "Live"
                     ]
                 )
-                snapshot = dict(
-                    states=states, quotes=quotes, previous=feed.daily.copy()
-                )
-                metrics = feed.screen.copy()
+                previous, metrics = feed.daily_snapshot()
+                snapshot = dict(states=states, quotes=quotes, previous=previous)
                 if metrics != previous_screen:
                     snapshot["screen"] = metrics
                     previous_screen = metrics

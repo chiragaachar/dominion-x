@@ -57,12 +57,15 @@ export function applyUpdates(bars: Bar[], updates: Quote[], frame: string) {
 export function mergeHistory(current: Bar[], page: Bar[], liveFrom = Infinity) {
   if (!page.length) return current;
   if (!current.length) return page;
+  // Once the page includes a later candle the earlier close is confirmed.
+  // A pre-disconnect tick may have missed the last trade of that candle.
+  const developing = page[page.length - 1].time;
   const byTime = new Map(current.map((b) => [b.time, b]));
   for (const bar of page) {
     const recent = byTime.get(bar.time);
     byTime.set(
       bar.time,
-      recent && bar.time >= liveFrom
+      recent && bar.time === developing && bar.time >= liveFrom
         ? {
             ...bar,
             high: Math.max(bar.high, recent.high),
