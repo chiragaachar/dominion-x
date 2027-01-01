@@ -1,15 +1,14 @@
 """Server-only vendor adapters. A subscription alone does not grant redistribution."""
 
 import asyncio
+import datetime as dt
+import os
 import re
 from email.utils import parsedate_to_datetime
 from html import unescape
 from time import monotonic
-from xml.etree import ElementTree
-
-import datetime as dt
-import os
 from urllib.parse import urlsplit
+from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
 
 from market import approved
