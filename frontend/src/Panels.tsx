@@ -987,10 +987,10 @@ export function Feed({ kind }: { kind: string; zone: string }) {
   const [wide, expand] = useState(false);
   const title = calendar ? "Economic calendar" : "Forex news";
   const src = calendar
-    ? "https://widget.myfxbook.com/widget/calendar.html?lang=en&impacts=0,1,2,3&headerColor=161616&cellColor=090909&borderColor=353535&textColor=fafafa&timeColor=bbbbbb&impactColor=ffffff"
+    ? "https://widget.myfxbook.com/widget/calendar.html?lang=en&impacts=0,1,2,3&headerColor=eeeeee&cellColor=ffffff&borderColor=cccccc&textColor=111111&timeColor=444444&impactColor=222222"
     : "https://widget.myfxbook.com/widget/news.html";
   return (
-    <div style={{ minWidth: 0 }}>
+    <div style={{ minWidth: 0, background: "#000", color: "#fff", colorScheme: "dark" }}>
       <div className="row" style={{ flexWrap: "wrap", marginBottom: 8 }}>
         <button type="button" onClick={() => reload((n) => n + 1)}>
           Reload
@@ -1001,7 +1001,7 @@ export function Feed({ kind }: { kind: string; zone: string }) {
           </button>
         )}
       </div>
-      <div style={{ overflowX: "auto", borderRadius: 6 }}>
+      <div style={{ overflowX: "auto", borderRadius: 6, background: "#000" }}>
         <iframe
           key={revision}
           title={title + " by Myfxbook"}
@@ -1014,13 +1014,17 @@ export function Feed({ kind }: { kind: string; zone: string }) {
             minWidth: wide ? 760 : 0,
             height: "max(260px, calc(100dvh - 242px))",
             border: 0,
-            background: "#101010",
-            filter: "grayscale(1)",
+            // Render both provider pages in light mode before inverting the whole frame,
+            // including the fixed white areas outside the calendar table.
+            colorScheme: "light",
+            background: "#fff",
+            filter: "grayscale(1) invert(1) contrast(1.1)",
           }}
         />
       </div>
       <small style={{ display: "block", marginTop: 8 }}>
         <a
+          style={{ color: "#bdbdbd" }}
           href={calendar ? "https://www.myfxbook.com/forex-economic-calendar" : "https://www.myfxbook.com/news"}
           target="_blank"
           rel="noopener noreferrer"
