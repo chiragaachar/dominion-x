@@ -981,111 +981,54 @@ export function Sessions({ now, zone }: { now: number; zone: string }) {
     </>
   );
 }
-type Item = {
-  at: string;
-  title: string;
-  url: string;
-  symbol: string;
-  source: string;
-  currency: string;
-  impact: number;
-  previous: string;
-  forecast: string;
-  actual: string;
-};
-function dayOf(d: Date, zone: string) {
-  const p = new Intl.DateTimeFormat("en-CA", {
-    timeZone: zone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(d);
-  return ["year", "month", "day"]
-    .map((k) => p.find((x) => x.type === k)?.value)
-    .join("-");
-}
-export function Feed({ kind, zone }: { kind: string; zone: string }) {
-  const cal = kind === "Calendar",
-    [day, setDay] = useState(dayOf(new Date(), zone)),
-    [data, refresh] = useState<Item[]>([]),
-    [status, setStatus] = useState("Loading…"),
-    [filter, choose] = useState(""),
-    [impact, level] = useState("");
-  useEffect(() => {
-    let alive = true;
-    refresh([]);
-    setStatus("Loading…");
-    get("/feed/" + kind.toLowerCase() + "?day=" + day)
-      .then((a) => {
-        if (alive) {
-          refresh(a);
-          setStatus("No matching entries.");
-        }
-      })
-      .catch(() => {
-        if (alive) setStatus(kind + " unavailable");
-      });
-    return () => {
-      alive = false;
-    };
-  }, [day, kind]);
-  const rows = data.filter((a) =>
-    cal
-      ? dayOf(new Date(a.at), zone) === day &&
-        (!filter || a.currency === filter) &&
-        (!impact || +impact === a.impact)
-      : !filter || a.symbol === filter || a.title.includes(filter),
-  );
+export function Feed({ kind }: { kind: string; zone: string }) {
+  const calendar = kind === "Calendar";
+  const [revision, reload] = useState(0);
+  const [wide, expand] = useState(false);
+  const title = calendar ? "Economic calendar" : "Forex news";
+  const src = calendar
+    ? "https://widget.myfxbook.com/widget/calendar.html?lang=en&impacts=0,1,2,3&headerColor=161616&cellColor=090909&borderColor=353535&textColor=fafafa&timeColor=bbbbbb&impactColor=ffffff"
+    : "https://widget.myfxbook.com/widget/news.html";
   return (
-    <>
-      {cal && (
-        <input
-          type="date"
-          value={day}
-          onChange={(e) => setDay(e.target.value)}
-        />
-      )}
-      <div className="row">
-        <select value={filter} onChange={(e) => choose(e.target.value)}>
-          <option value="">All {cal ? "currencies" : "instruments"}</option>
-          <Options
-            items={cal ? [...new Set(data.map((a) => a.currency))] : symbols}
-          />
-        </select>
-        {cal && (
-          <select value={impact} onChange={(e) => level(e.target.value)}>
-            <option value="">All impact</option>
-            <option value="1">Low</option>
-            <option value="2">Medium</option>
-            <option value="3">High</option>
-          </select>
+    <div style={{ minWidth: 0 }}>
+      <div className="row" style={{ flexWrap: "wrap", marginBottom: 8 }}>
+        <button type="button" onClick={() => reload((n) => n + 1)}>
+          Reload
+        </button>
+        {calendar && (
+          <button type="button" aria-pressed={wide} onClick={() => expand(!wide)}>
+            {wide ? "Fit width" : "Full table"}
+          </button>
         )}
       </div>
-      {!rows.length && <p>{status}</p>}
-      {rows.map((a, i) => (
-        <section key={i}>
-          <small>
-            {stamp(Date.parse(a.at) / 1000, zone, true)} ·{" "}
-            {cal ? a.currency : a.source}
-          </small>
-          {cal ? (
-            <>
-              <b>
-                {a.title} · {["", "Low", "Medium", "High"][a.impact]}
-              </b>
-              <p>
-                Previous {a.previous || "—"} · Forecast {a.forecast || "—"} ·
-                Actual {a.actual || "—"}
-              </p>
-            </>
-          ) : (
-            <a href={a.url} target="_blank" rel="noreferrer">
-              {a.title} ↗
-            </a>
-          )}
-        </section>
-      ))}
-    </>
+      <div style={{ overflowX: "auto", borderRadius: 6 }}>
+        <iframe
+          key={revision}
+          title={title + " by Myfxbook"}
+          src={src}
+          referrerPolicy="no-referrer"
+          sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms"
+          style={{
+            display: "block",
+            width: "100%",
+            minWidth: wide ? 760 : 0,
+            height: "max(260px, calc(100dvh - 242px))",
+            border: 0,
+            background: "#101010",
+            filter: "grayscale(1)",
+          }}
+        />
+      </div>
+      <small style={{ display: "block", marginTop: 8 }}>
+        <a
+          href={calendar ? "https://www.myfxbook.com/forex-economic-calendar" : "https://www.myfxbook.com/news"}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {title} by Myfxbook ↗
+        </a>
+      </small>
+    </div>
   );
 }
 type Health = {
