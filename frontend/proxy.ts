@@ -17,6 +17,7 @@ export function proxy(request: NextRequest) {
       origin +
       " " +
       origin.replace(/^http/, "ws"),
+    "frame-src 'self' https://widget.myfxbook.com",
     "frame-ancestors 'none'",
     "object-src 'none'",
     "base-uri 'none'",
